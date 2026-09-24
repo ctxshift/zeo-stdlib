@@ -13,16 +13,16 @@ fn check_helpers() -> Result<bool, TextError> {
     const same: [u8; 3] = [b'A', 0, b'Z'];
     const different: [u8; 3] = [b'A', 0, b'Y'];
     const prefix: [u8; 2] = [b'A', 0];
-    const empty_view = try text.validate(&empty);
-    const word_view = try text.validate(&word);
-    const same_view = try text.validate(&same);
-    const different_view = try text.validate(&different);
-    const prefix_view = try text.validate(&prefix);
-    const e = text.bytes(empty_view);
-    const w = text.bytes(word_view);
-    const s = text.bytes(same_view);
-    const d = text.bytes(different_view);
-    const p = text.bytes(prefix_view);
+    const empty_view = try core.text.validate(&empty);
+    const word_view = try core.text.validate(&word);
+    const same_view = try core.text.validate(&same);
+    const different_view = try core.text.validate(&different);
+    const prefix_view = try core.text.validate(&prefix);
+    const e = core.text.bytes(empty_view);
+    const w = core.text.bytes(word_view);
+    const s = core.text.bytes(same_view);
+    const d = core.text.bytes(different_view);
+    const p = core.text.bytes(prefix_view);
     if !(bytes.equal(e, e) && bytes.equal(w, s)) { return Result.Ok(false); }
     if !(!bytes.equal(w, d) && !bytes.equal(w, p)) { return Result.Ok(false); }
     if !(bytes.starts_with(w, e) && bytes.starts_with(w, p)) { return Result.Ok(false); }

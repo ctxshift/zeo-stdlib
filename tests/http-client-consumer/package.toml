@@ -8,6 +8,7 @@ source-root = "src"
 
 [dependencies]
 http = { path = "../../packages/http" }
+std = { path = "../../packages/std" }
 
 [targets.app]
 kind = "executable"

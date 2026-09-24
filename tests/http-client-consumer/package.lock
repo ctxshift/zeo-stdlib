@@ -19,6 +19,7 @@ path = "."
 
 [packages.dependencies]
 http = "zeo-http@editable:cea19aa28d917feef7b344ed911810b32153c8c01971b1cbb6846728c31ca003"
+std = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
 
 [[packages]]
 id = "zeo-http@editable:cea19aa28d917feef7b344ed911810b32153c8c01971b1cbb6846728c31ca003"

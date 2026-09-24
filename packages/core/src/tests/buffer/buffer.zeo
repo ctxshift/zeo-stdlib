@@ -3,12 +3,12 @@ use buffer as bytes;
 
 fn check_buffers() -> Result<bool, AllocError> {
     var backing: [u8; 5] = [0; 5];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
     var output = try bytes.fixed(&mut allocator, 0);
     defer bytes.release(move output);
     try bytes.push(&mut output, b'A');
-    try bytes.append(&mut output, text.bytes("BCDE"));
+    try bytes.append(&mut output, core.text.bytes("BCDE"));
     if !(bytes.len(&output) == 5 && bytes.capacity(&output) == 5) { return Result.Ok(false); }
     {
         const view = bytes.view(&output);
@@ -23,13 +23,13 @@ fn check_buffers() -> Result<bool, AllocError> {
     bytes.clear(&mut output);
     if !(bytes.len(&output) == 0) { return Result.Ok(false); }
 
-    var heap = mem.heap();
-    defer mem.end(move heap);
+    var heap = core.mem.heap();
+    defer core.mem.end(move heap);
     var dynamic = try bytes.heap(&heap, 0);
     defer bytes.release(move dynamic);
     var index: usize = 0;
     while index < 20 {
-        try bytes.push(&mut dynamic, num.assert_exact(u8, index));
+        try bytes.push(&mut dynamic, core.num.assert_exact(u8, index));
         index = index + 1;
     }
     if !(bytes.len(&dynamic) == 20) { return Result.Ok(false); }

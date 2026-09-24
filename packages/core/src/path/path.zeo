@@ -1,10 +1,11 @@
+use core;
 const SEPARATOR: u8 = b'/';
 const EXTENSION_DOT: u8 = b'.';
 
 pub enum JoinError { AbsoluteRight, InsufficientCapacity }
 
 fn meaningful_end(bytes: Slice) -> usize {
-    var end = mem.len(bytes);
+    var end = core.mem.len(bytes);
     while end > 1 && bytes[end - 1] == SEPARATOR { end = end - 1; }
     return end;
 }
@@ -20,26 +21,26 @@ fn basename_start(bytes: Slice, end: usize) -> usize {
 }
 
 pub fn parent<'a>(value: Text<'a>) -> Result<Option<Text<'a>>, TextError> {
-    const bytes = text.bytes(value);
+    const bytes = core.text.bytes(value);
     const end = meaningful_end(bytes);
     if end == 0 || (end == 1 && bytes[0] == SEPARATOR) { return Result.Ok(Option.None); }
     const start = basename_start(bytes, end);
     if start == 0 { return Result.Ok(Option.None); }
     var parent_end = start - 1;
     while parent_end > 1 && bytes[parent_end - 1] == SEPARATOR { parent_end = parent_end - 1; }
-    const view = try text.validate(mem.subslice(bytes, 0, parent_end));
+    const view = try core.text.validate(core.mem.subslice(bytes, 0, parent_end));
     return Result.Ok(Option.Some(view));
 }
 
 pub fn basename<'a>(value: Text<'a>) -> Result<Text<'a>, TextError> {
-    const bytes = text.bytes(value);
+    const bytes = core.text.bytes(value);
     const end = meaningful_end(bytes);
     const start = basename_start(bytes, end);
-    return text.validate(mem.subslice(bytes, start, end - start));
+    return core.text.validate(core.mem.subslice(bytes, start, end - start));
 }
 
 pub fn extension<'a>(value: Text<'a>) -> Result<Option<Text<'a>>, TextError> {
-    const bytes = text.bytes(value);
+    const bytes = core.text.bytes(value);
     const end = meaningful_end(bytes);
     const start = basename_start(bytes, end);
     var index = end;
@@ -47,7 +48,7 @@ pub fn extension<'a>(value: Text<'a>) -> Result<Option<Text<'a>>, TextError> {
         index = index - 1;
         if bytes[index] == EXTENSION_DOT {
             if index == start || index + 1 == end { return Result.Ok(Option.None); }
-            const view = try text.validate(mem.subslice(bytes, index + 1, end - index - 1));
+            const view = try core.text.validate(core.mem.subslice(bytes, index + 1, end - index - 1));
             return Result.Ok(Option.Some(view));
         }
     }
@@ -55,14 +56,14 @@ pub fn extension<'a>(value: Text<'a>) -> Result<Option<Text<'a>>, TextError> {
 }
 
 pub fn join(left: Text, right: Text, output: SliceMut) -> Result<usize, JoinError> {
-    const a = text.bytes(left);
-    const b = text.bytes(right);
-    const a_length = mem.len(a);
-    const b_length = mem.len(b);
+    const a = core.text.bytes(left);
+    const b = core.text.bytes(right);
+    const a_length = core.mem.len(a);
+    const b_length = core.mem.len(b);
     if b_length > 0 && b[0] == SEPARATOR { return Result.Err(JoinError.AbsoluteRight); }
     var separator: usize = 0;
     if a_length > 0 && b_length > 0 && a[a_length - 1] != SEPARATOR { separator = 1; }
-    const capacity = mem.len(output);
+    const capacity = core.mem.len(output);
     if a_length > capacity { return Result.Err(JoinError.InsufficientCapacity); }
     if separator > capacity - a_length { return Result.Err(JoinError.InsufficientCapacity); }
     if b_length > capacity - a_length - separator { return Result.Err(JoinError.InsufficientCapacity); }

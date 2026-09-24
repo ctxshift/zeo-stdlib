@@ -3,8 +3,8 @@ use core.vector as vectors;
 use core.string_builder as strings;
 
 fn check_vector() -> Result<bool, AllocError> {
-    var backing = [region.storage(i32); 1];
-    var values = new vectors.Vec<i32> { data: storage.fixed(&mut backing) };
+    var backing = [core.region.storage(i32); 1];
+    var values = new vectors.Vec<i32> { data: core.storage.fixed(&mut backing) };
     defer vectors.release::<i32>(move values);
     match vectors.push::<i32>(&mut values, 41) {
         Result.Ok => {}
@@ -19,14 +19,14 @@ fn check_vector() -> Result<bool, AllocError> {
         Option.None => { return Result.Ok(false); }
     }
 
-    var heap = mem.heap();
-    defer mem.end(move heap);
+    var heap = core.mem.heap();
+    defer core.mem.end(move heap);
     var builder = try strings.heap(&heap, 0);
     defer strings.release(move builder);
     try strings.append(&mut builder, "hello ");
     try strings.append(&mut builder, "世界");
     match strings.view(&builder) {
-        Result.Ok(output) => { if !(text.len(output) == 12) { return Result.Ok(false); } }
+        Result.Ok(output) => { if !(core.text.len(output) == 12) { return Result.Ok(false); } }
         Result.Err(error) => { return Result.Ok(false); }
     }
     return Result.Ok(true);

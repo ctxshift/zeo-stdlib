@@ -1,3 +1,4 @@
+use std;
 use http.client as client;
 extern C fn zstd_test_fixture_port() -> i32;
 extern C fn zstd_test_proxy_port() -> i32;
@@ -13,22 +14,22 @@ fn read_response(incoming: client.Response, version: i32) -> i32 {
         return 10;
     }
     var storage: [u8; 1024] = [0; 1024];
-    var allocator = mem.fixed(&mut storage);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, 1024, 0);
-    defer mem.release(move buffer);
+    var allocator = std.mem.fixed(&mut storage);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, 1024, 0);
+    defer std.mem.release(move buffer);
     var total: usize = 0;
     while true {
         match client.read_some(&mut response, &mut buffer) {
             Result.Err(_) => { _ = client.close(move response); return 11; }
             Result.Ok(count) => {
                 if count == 0 { break; }
-                const data = mem.slice(&buffer);
+                const data = std.mem.slice(&buffer);
                 var i: usize = 0;
                 while i < count {
                     var expected: usize = 48 + (total + i) % 16;
                     if (total + i) % 16 >= 10 { expected = 97 + (total + i) % 16 - 10; }
-                    if data[i] != num.assert_exact(u8, expected) {
+                    if data[i] != std.num.assert_exact(u8, expected) {
                         _ = client.close(move response);
                         return 12;
                     }
@@ -65,17 +66,17 @@ fn upload_request(url: Text, ca: Text, force_http1: bool, version: i32,
             var capacity: usize = 1024;
             if force_http1 { capacity = 131072; }
             var storage: [u8; 131072] = [0; 131072];
-            var allocator = mem.fixed(&mut storage);
-            defer mem.end(move allocator);
-            var buffer = mem.allocate_or_panic(&mut allocator, capacity, 0);
-            defer mem.release(move buffer);
+            var allocator = std.mem.fixed(&mut storage);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, capacity, 0);
+            defer std.mem.release(move buffer);
             {
-                const bytes = mem.slice_mut(&mut buffer);
+                const bytes = std.mem.slice_mut(&mut buffer);
                 var index: usize = 0;
                 while index < capacity {
                     var expected: usize = 48 + index % 16;
                     if index % 16 >= 10 { expected = 97 + index % 16 - 10; }
-                    bytes[index] = num.assert_exact(u8, expected);
+                    bytes[index] = std.num.assert_exact(u8, expected);
                     index = index + 1;
                 }
             }
@@ -120,10 +121,10 @@ fn method_request(url: Text, ca: Text, method: client.Method, name: Text,
                             _ = client.close(move answer); return 53;
                         }
                         var storage: [u8; 1] = [0];
-                        var allocator = mem.fixed(&mut storage);
-                        defer mem.end(move allocator);
-                        var buffer = mem.allocate_or_panic(&mut allocator, 1, 0);
-                        defer mem.release(move buffer);
+                        var allocator = std.mem.fixed(&mut storage);
+                        defer std.mem.end(move allocator);
+                        var buffer = std.mem.allocate_or_panic(&mut allocator, 1, 0);
+                        defer std.mem.release(move buffer);
                         match client.read_some(&mut answer, &mut buffer) {
                             Result.Err(_) => { _ = client.close(move answer); return 54; }
                             Result.Ok(count) => {
@@ -155,10 +156,10 @@ fn cancel_upload(url: Text, ca: Text) -> i32 {
                 }
             }
             var storage: [u8; 1024] = [65; 1024];
-            var allocator = mem.fixed(&mut storage);
-            defer mem.end(move allocator);
-            var buffer = mem.allocate_or_panic(&mut allocator, 1024, 65);
-            defer mem.release(move buffer);
+            var allocator = std.mem.fixed(&mut storage);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 1024, 65);
+            defer std.mem.release(move buffer);
             match client.write_some(&mut outbound, &mut buffer) {
                 Result.Err(_) => { _ = client.close_request(move outbound); return 63; }
                 Result.Ok(count) => { if count != 1024 {
@@ -230,14 +231,14 @@ fn gzip_policy(url: Text, ca: Text) -> i32 {
                 Result.Ok(response) => {
                     var answer = move response;
                     var storage: [u8; 8] = [0; 8];
-                    var allocator = mem.fixed(&mut storage);
-                    defer mem.end(move allocator);
-                    var buffer = mem.allocate_or_panic(&mut allocator, 8, 0);
-                    defer mem.release(move buffer);
+                    var allocator = std.mem.fixed(&mut storage);
+                    defer std.mem.end(move allocator);
+                    var buffer = std.mem.allocate_or_panic(&mut allocator, 8, 0);
+                    defer std.mem.release(move buffer);
                     match client.read_some(&mut answer, &mut buffer) {
                         Result.Err(_) => { _ = client.close(move answer); return 82; }
                         Result.Ok(count) => {
-                            const bytes = mem.slice(&buffer);
+                            const bytes = std.mem.slice(&buffer);
                             if count < 2 || bytes[0] != 31 || bytes[1] != 139 {
                                 _ = client.close(move answer); return 83;
                             }
@@ -283,10 +284,10 @@ fn bad_gzip_policy(url: Text, ca: Text) -> i32 {
                 Result.Ok(response) => {
                     var answer = move response;
                     var storage: [u8; 8] = [0; 8];
-                    var allocator = mem.fixed(&mut storage);
-                    defer mem.end(move allocator);
-                    var buffer = mem.allocate_or_panic(&mut allocator, 8, 0);
-                    defer mem.release(move buffer);
+                    var allocator = std.mem.fixed(&mut storage);
+                    defer std.mem.end(move allocator);
+                    var buffer = std.mem.allocate_or_panic(&mut allocator, 8, 0);
+                    defer std.mem.release(move buffer);
                     match client.read_some(&mut answer, &mut buffer) {
                         Result.Ok(_) => { _ = client.close(move answer); return 93; }
                         Result.Err(error) => {
@@ -302,25 +303,25 @@ fn bad_gzip_policy(url: Text, ca: Text) -> i32 {
 }
 
 fn policy_path(base: Text, suffix: Text, ca: Text, kind: i32) -> i32 {
-    const base_bytes = text.bytes(base);
-    const suffix_bytes = text.bytes(suffix);
-    const length = mem.len(base_bytes) + mem.len(suffix_bytes);
+    const base_bytes = std.text.bytes(base);
+    const suffix_bytes = std.text.bytes(suffix);
+    const length = std.mem.len(base_bytes) + std.mem.len(suffix_bytes);
     if length > 128 { return 95; }
     var storage: [u8; 128] = [0; 128];
-    var allocator = mem.fixed(&mut storage);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
-    defer mem.release(move buffer);
+    var allocator = std.mem.fixed(&mut storage);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, length, 0);
+    defer std.mem.release(move buffer);
     {
-        const bytes = mem.slice_mut(&mut buffer);
+        const bytes = std.mem.slice_mut(&mut buffer);
         var i: usize = 0;
-        while i < mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
+        while i < std.mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
         var j: usize = 0;
-        while j < mem.len(suffix_bytes) {
+        while j < std.mem.len(suffix_bytes) {
             bytes[i + j] = suffix_bytes[j]; j = j + 1;
         }
     }
-    match text.validate(mem.slice(&buffer)) {
+    match std.text.validate(std.mem.slice(&buffer)) {
         Result.Err(_) => { return 96; }
         Result.Ok(url) => {
             if kind == 1 { return redirect_policy(url, ca); }
@@ -366,28 +367,28 @@ fn cookie_request(url: Text, ca: Text, jar: client.CookieJar,
 
 fn cookie_path(base: Text, suffix: Text, ca: Text, jar: client.CookieJar,
     expected: i32) -> Result<client.CookieJar, i32> {
-    const base_bytes = text.bytes(base);
-    const suffix_bytes = text.bytes(suffix);
-    const length = mem.len(base_bytes) + mem.len(suffix_bytes);
+    const base_bytes = std.text.bytes(base);
+    const suffix_bytes = std.text.bytes(suffix);
+    const length = std.mem.len(base_bytes) + std.mem.len(suffix_bytes);
     if length > 128 {
         _ = client.close_cookie_jar(move jar);
         return Result.Err(105);
     }
     var storage: [u8; 128] = [0; 128];
-    var allocator = mem.fixed(&mut storage);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
-    defer mem.release(move buffer);
+    var allocator = std.mem.fixed(&mut storage);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, length, 0);
+    defer std.mem.release(move buffer);
     {
-        const bytes = mem.slice_mut(&mut buffer);
+        const bytes = std.mem.slice_mut(&mut buffer);
         var i: usize = 0;
-        while i < mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
+        while i < std.mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
         var j: usize = 0;
-        while j < mem.len(suffix_bytes) {
+        while j < std.mem.len(suffix_bytes) {
             bytes[i + j] = suffix_bytes[j]; j = j + 1;
         }
     }
-    match text.validate(mem.slice(&buffer)) {
+    match std.text.validate(std.mem.slice(&buffer)) {
         Result.Err(_) => {
             _ = client.close_cookie_jar(move jar);
             return Result.Err(106);
@@ -435,23 +436,23 @@ fn cookie_policy(url: Text, ca: Text) -> i32 {
 
 fn proxy_step(base: Text, suffix: Text, ca: Text, proxy: Text,
     mode: i32, expected: i32) -> i32 {
-    const base_bytes = text.bytes(base);
-    const suffix_bytes = text.bytes(suffix);
-    const length = mem.len(base_bytes) + mem.len(suffix_bytes);
+    const base_bytes = std.text.bytes(base);
+    const suffix_bytes = std.text.bytes(suffix);
+    const length = std.mem.len(base_bytes) + std.mem.len(suffix_bytes);
     if length > 128 { return 111; }
     var storage: [u8; 128] = [0; 128];
-    var allocator = mem.fixed(&mut storage);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
-    defer mem.release(move buffer);
+    var allocator = std.mem.fixed(&mut storage);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, length, 0);
+    defer std.mem.release(move buffer);
     {
-        const bytes = mem.slice_mut(&mut buffer);
+        const bytes = std.mem.slice_mut(&mut buffer);
         var i: usize = 0;
-        while i < mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
+        while i < std.mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
         var j: usize = 0;
-        while j < mem.len(suffix_bytes) { bytes[i + j] = suffix_bytes[j]; j = j + 1; }
+        while j < std.mem.len(suffix_bytes) { bytes[i + j] = suffix_bytes[j]; j = j + 1; }
     }
-    match text.validate(mem.slice(&buffer)) {
+    match std.text.validate(std.mem.slice(&buffer)) {
         Result.Err(_) => { return 112; }
         Result.Ok(url) => {
             match client.begin_with_ca(client.open(), url, 2000, ca, false,
@@ -495,26 +496,26 @@ fn proxy_policy(base: Text, ca: Text) -> i32 {
     if port < 1 || port > 65535 { return 118; }
     var digits: [u8; 5] = [0; 5];
     var count: usize = 0;
-    var remaining = num.assert_exact(usize, port);
+    var remaining = std.num.assert_exact(usize, port);
     while remaining > 0 {
-        digits[4 - count] = num.assert_exact(u8, remaining % 10) + 48;
+        digits[4 - count] = std.num.assert_exact(u8, remaining % 10) + 48;
         remaining = remaining / 10;
         count = count + 1;
     }
-    const prefix = text.bytes("http://127.0.0.1:");
+    const prefix = std.text.bytes("http://127.0.0.1:");
     var storage: [u8; 128] = [0; 128];
-    var allocator = mem.fixed(&mut storage);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, mem.len(prefix) + count, 0);
-    defer mem.release(move buffer);
+    var allocator = std.mem.fixed(&mut storage);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, std.mem.len(prefix) + count, 0);
+    defer std.mem.release(move buffer);
     {
-        const bytes = mem.slice_mut(&mut buffer);
+        const bytes = std.mem.slice_mut(&mut buffer);
         var i: usize = 0;
-        while i < mem.len(prefix) { bytes[i] = prefix[i]; i = i + 1; }
+        while i < std.mem.len(prefix) { bytes[i] = prefix[i]; i = i + 1; }
         var j: usize = 0;
         while j < count { bytes[i + j] = digits[5 - count + j]; j = j + 1; }
     }
-    match text.validate(mem.slice(&buffer)) {
+    match std.text.validate(std.mem.slice(&buffer)) {
         Result.Err(_) => { return 119; }
         Result.Ok(proxy) => {
             const default_code = proxy_step(base, "proxy/check/1", ca, proxy, 0, 400);
@@ -561,13 +562,13 @@ fn mtls_request(url: Text, ca: Text, valid_identity: bool,
                         _ = client.close_request(move outbound); return 131;
                     }
                     var identity_storage: [u8; 128] = [0; 128];
-                    var identity_allocator = mem.fixed(&mut identity_storage);
-                    defer mem.end(move identity_allocator);
-                    var identity_buffer = mem.allocate_or_panic(&mut identity_allocator,
-                        num.assert_exact(usize, identity_length), 0);
-                    defer mem.release(move identity_buffer);
+                    var identity_allocator = std.mem.fixed(&mut identity_storage);
+                    defer std.mem.end(move identity_allocator);
+                    var identity_buffer = std.mem.allocate_or_panic(&mut identity_allocator,
+                        std.num.assert_exact(usize, identity_length), 0);
+                    defer std.mem.release(move identity_buffer);
                     {
-                        const bytes = mem.slice_mut(&mut identity_buffer);
+                        const bytes = std.mem.slice_mut(&mut identity_buffer);
                         var index: i32 = 0;
                         while index < identity_length {
                             var byte: i32 = 0;
@@ -575,11 +576,11 @@ fn mtls_request(url: Text, ca: Text, valid_identity: bool,
                             if byte < 0 || byte > 127 {
                                 _ = client.close_request(move outbound); return 132;
                             }
-                            bytes[num.assert_exact(usize, index)] = num.assert_exact(u8, byte);
+                            bytes[std.num.assert_exact(usize, index)] = std.num.assert_exact(u8, byte);
                             index = index + 1;
                         }
                     }
-                    match text.validate(mem.slice(&identity_buffer)) {
+                    match std.text.validate(std.mem.slice(&identity_buffer)) {
                         Result.Err(_) => { _ = client.close_request(move outbound); return 133; }
                         Result.Ok(selector) => {
                             match client.identity_store(&mut outbound, selector) {
@@ -618,32 +619,32 @@ fn mtls_policy(ca: Text) -> i32 {
     if port < 1 || port > 65535 { return 124; }
     var digits: [u8; 5] = [0; 5];
     var count: usize = 0;
-    var remaining = num.assert_exact(usize, port);
+    var remaining = std.num.assert_exact(usize, port);
     while remaining > 0 {
-        digits[4 - count] = num.assert_exact(u8, remaining % 10) + 48;
+        digits[4 - count] = std.num.assert_exact(u8, remaining % 10) + 48;
         remaining = remaining / 10;
         count = count + 1;
     }
-    const prefix = text.bytes("https://localhost:");
-    const suffix = text.bytes("/mtls");
-    const length = mem.len(prefix) + count + mem.len(suffix);
+    const prefix = std.text.bytes("https://localhost:");
+    const suffix = std.text.bytes("/mtls");
+    const length = std.mem.len(prefix) + count + std.mem.len(suffix);
     var storage: [u8; 128] = [0; 128];
-    var allocator = mem.fixed(&mut storage);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
-    defer mem.release(move buffer);
+    var allocator = std.mem.fixed(&mut storage);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, length, 0);
+    defer std.mem.release(move buffer);
     {
-        const bytes = mem.slice_mut(&mut buffer);
+        const bytes = std.mem.slice_mut(&mut buffer);
         var i: usize = 0;
-        while i < mem.len(prefix) { bytes[i] = prefix[i]; i = i + 1; }
+        while i < std.mem.len(prefix) { bytes[i] = prefix[i]; i = i + 1; }
         var j: usize = 0;
         while j < count { bytes[i + j] = digits[5 - count + j]; j = j + 1; }
         var k: usize = 0;
-        while k < mem.len(suffix) {
+        while k < std.mem.len(suffix) {
             bytes[i + count + k] = suffix[k]; k = k + 1;
         }
     }
-    match text.validate(mem.slice(&buffer)) {
+    match std.text.validate(std.mem.slice(&buffer)) {
         Result.Err(_) => { return 125; }
         Result.Ok(url) => {
             match client.begin_with_ca(client.open(), url, 2000, ca, false,
@@ -694,16 +695,16 @@ fn main() -> i32 {
     if port < 1 || port > 65535 { return 20; }
     var digits: [u8; 5] = [0; 5];
     var digit_count: usize = 0;
-    var remaining = num.assert_exact(usize, port);
+    var remaining = std.num.assert_exact(usize, port);
     while remaining > 0 {
-        digits[4 - digit_count] = num.assert_exact(u8, remaining % 10) + 48;
+        digits[4 - digit_count] = std.num.assert_exact(u8, remaining % 10) + 48;
         remaining = remaining / 10;
         digit_count = digit_count + 1;
     }
     var url_storage: [u8; 128] = [0; 128];
-    const prefix = text.bytes("https://localhost:");
+    const prefix = std.text.bytes("https://localhost:");
     var i: usize = 0;
-    while i < mem.len(prefix) { url_storage[i] = prefix[i]; i = i + 1; }
+    while i < std.mem.len(prefix) { url_storage[i] = prefix[i]; i = i + 1; }
     var j: usize = 0;
     while j < digit_count { url_storage[i + j] = digits[5 - digit_count + j]; j = j + 1; }
     const url_length = i + digit_count + 1;
@@ -716,29 +717,29 @@ fn main() -> i32 {
     slow_storage[url_length + 2] = 111;
     slow_storage[url_length + 3] = 119;
     var backing: [u8; 128] = [0; 128];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var url_buffer = mem.allocate_or_panic(&mut allocator, url_length, 0);
-    defer mem.release(move url_buffer);
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var url_buffer = std.mem.allocate_or_panic(&mut allocator, url_length, 0);
+    defer std.mem.release(move url_buffer);
     var slow_backing: [u8; 128] = [0; 128];
-    var slow_allocator = mem.fixed(&mut slow_backing);
-    defer mem.end(move slow_allocator);
-    var slow_buffer = mem.allocate_or_panic(&mut slow_allocator, url_length + 4, 0);
-    defer mem.release(move slow_buffer);
+    var slow_allocator = std.mem.fixed(&mut slow_backing);
+    defer std.mem.end(move slow_allocator);
+    var slow_buffer = std.mem.allocate_or_panic(&mut slow_allocator, url_length + 4, 0);
+    defer std.mem.release(move slow_buffer);
     {
-        const destination = mem.slice_mut(&mut url_buffer);
+        const destination = std.mem.slice_mut(&mut url_buffer);
         var index: usize = 0;
         while index < url_length { destination[index] = url_storage[index]; index = index + 1; }
     }
     {
-        const destination = mem.slice_mut(&mut slow_buffer);
+        const destination = std.mem.slice_mut(&mut slow_buffer);
         var index: usize = 0;
         while index < url_length + 4 { destination[index] = slow_storage[index]; index = index + 1; }
     }
-    match text.validate(mem.slice(&url_buffer)) {
+    match std.text.validate(std.mem.slice(&url_buffer)) {
         Result.Err(_) => { return 22; }
         Result.Ok(url) => {
-            match text.validate(mem.slice(&slow_buffer)) {
+            match std.text.validate(std.mem.slice(&slow_buffer)) {
                 Result.Err(_) => { return 23; }
                 Result.Ok(slow_url) => { return run(url, slow_url); }
             }
@@ -775,30 +776,30 @@ fn run(url: Text, slow_url: Text) -> i32 {
     }
     var echo_storage: [u8; 128] = [0; 128];
     var echo_index: usize = 0;
-    const base = text.bytes(url);
-    while echo_index < mem.len(base) {
+    const base = std.text.bytes(url);
+    while echo_index < std.mem.len(base) {
         echo_storage[echo_index] = base[echo_index]; echo_index = echo_index + 1;
     }
-    const suffix = text.bytes("echo");
+    const suffix = std.text.bytes("echo");
     var suffix_index: usize = 0;
-    while suffix_index < mem.len(suffix) {
+    while suffix_index < std.mem.len(suffix) {
         echo_storage[echo_index + suffix_index] = suffix[suffix_index];
         suffix_index = suffix_index + 1;
     }
     var echo_backing: [u8; 128] = [0; 128];
-    var echo_allocator = mem.fixed(&mut echo_backing);
-    defer mem.end(move echo_allocator);
-    var echo_buffer = mem.allocate_or_panic(&mut echo_allocator,
+    var echo_allocator = std.mem.fixed(&mut echo_backing);
+    defer std.mem.end(move echo_allocator);
+    var echo_buffer = std.mem.allocate_or_panic(&mut echo_allocator,
         echo_index + suffix_index, 0);
-    defer mem.release(move echo_buffer);
+    defer std.mem.release(move echo_buffer);
     {
-        const bytes = mem.slice_mut(&mut echo_buffer);
+        const bytes = std.mem.slice_mut(&mut echo_buffer);
         var index: usize = 0;
         while index < echo_index + suffix_index {
             bytes[index] = echo_storage[index]; index = index + 1;
         }
     }
-    match text.validate(mem.slice(&echo_buffer)) {
+    match std.text.validate(std.mem.slice(&echo_buffer)) {
         Result.Err(_) => { return 24; }
         Result.Ok(echo_url) => {
             const h2_code = upload_request(echo_url, ca, false, 3, client.Method.Post);

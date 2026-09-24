@@ -1,3 +1,4 @@
+use core;
 use core.ascii;
 use core.bytes;
 use core.text as core_text;
@@ -8,11 +9,11 @@ use core.url as core_url;
 fn main() -> i32 {
     if core_text.compare("Zeo", "Zeo") != 0 { return 27; }
     match core_path.basename("dir/file") {
-        Result.Ok(base) => { if text.len(base) != 4 { return 28; } }
+        Result.Ok(base) => { if core.text.len(base) != 4 { return 28; } }
         Result.Err(error) => { return 29; }
     }
     match core_url.parse("https://example.org/a") {
-        Result.Ok(parsed) => { if text.len(parsed.host) != 11 { return 30; } }
+        Result.Ok(parsed) => { if core.text.len(parsed.host) != 11 { return 30; } }
         Result.Err(error) => { return 31; }
     }
     match decimal.parse_u128("427") {
@@ -21,11 +22,11 @@ fn main() -> i32 {
     }
     const input: [u8; 3] = [90, 101, 111];
     const prefix: [u8; 1] = [90];
-    match text.validate(&input) {
+    match core.text.validate(&input) {
         Result.Ok(input_view) => {
-            match text.validate(&prefix) {
+            match core.text.validate(&prefix) {
                 Result.Ok(prefix_view) => {
-                    if !bytes.starts_with(text.bytes(input_view), text.bytes(prefix_view)) { return 3; }
+                    if !bytes.starts_with(core.text.bytes(input_view), core.text.bytes(prefix_view)) { return 3; }
                 }
                 Result.Err(error) => { return 2; }
             }
@@ -47,35 +48,35 @@ fn main() -> i32 {
             }
 
             var storage: [u8; 4] = [0; 4];
-            var allocator = mem.fixed(&mut storage);
-            match text.copy(&mut allocator, input_view) {
+            var allocator = core.mem.fixed(&mut storage);
+            match core.text.copy(&mut allocator, input_view) {
                 Result.Ok(owner) => {
-                    const copy_view = text.view(&owner);
-                    const equal = bytes.equal(text.bytes(copy_view), text.bytes(input_view));
-                    text.release(move owner);
-                    mem.end(move allocator);
+                    const copy_view = core.text.view(&owner);
+                    const equal = bytes.equal(core.text.bytes(copy_view), core.text.bytes(input_view));
+                    core.text.release(move owner);
+                    core.mem.end(move allocator);
                     if !equal { return 5; }
                 }
-                Result.Err(error) => { mem.end(move allocator); return 6; }
+                Result.Err(error) => { core.mem.end(move allocator); return 6; }
             }
 
             var small_storage: [u8; 2] = [0; 2];
-            var small_allocator = mem.fixed(&mut small_storage);
-            match text.copy(&mut small_allocator, input_view) {
-                Result.Ok(owner) => { text.release(move owner); mem.end(move small_allocator); return 7; }
+            var small_allocator = core.mem.fixed(&mut small_storage);
+            match core.text.copy(&mut small_allocator, input_view) {
+                Result.Ok(owner) => { core.text.release(move owner); core.mem.end(move small_allocator); return 7; }
                 Result.Err(error) => {
                     match error {
                         TextError.OutOfMemory => {}
-                        _ => { mem.end(move small_allocator); return 8; }
+                        _ => { core.mem.end(move small_allocator); return 8; }
                     }
                 }
             }
-            mem.end(move small_allocator);
+            core.mem.end(move small_allocator);
         }
         Result.Err(error) => { return 1; }
     }
     const digits: [u8; 3] = [52, 50, 55];
-    match text.validate(&digits) {
+    match core.text.validate(&digits) {
         Result.Ok(value) => {
             match decimal.parse_u128(value) {
                 Result.Ok(number) => { if number != 427 { return 14; } }
@@ -85,24 +86,24 @@ fn main() -> i32 {
         Result.Err(error) => { return 16; }
     }
     var numeric_backing: [u8; 3] = [0; 3];
-    var numeric_allocator = mem.fixed(&mut numeric_backing);
-    defer mem.end(move numeric_allocator);
-    var numeric_buffer = mem.allocate_or_panic(&mut numeric_allocator, 3, 0);
-    defer mem.release(move numeric_buffer);
-    match decimal.format_i128(-42, mem.slice_mut(&mut numeric_buffer)) {
+    var numeric_allocator = core.mem.fixed(&mut numeric_backing);
+    defer core.mem.end(move numeric_allocator);
+    var numeric_buffer = core.mem.allocate_or_panic(&mut numeric_allocator, 3, 0);
+    defer core.mem.release(move numeric_buffer);
+    match decimal.format_i128(-42, core.mem.slice_mut(&mut numeric_buffer)) {
         Result.Ok(length) => { if length != 3 { return 17; } }
         Result.Err(error) => { return 18; }
     }
-    const formatted = mem.slice(&numeric_buffer);
+    const formatted = core.mem.slice(&numeric_buffer);
     const valid = formatted[0] == 45 && formatted[1] == 52 && formatted[2] == 50;
     if !valid { return 19; }
     const lexical_path: [u8; 7] = [102, 111, 111, 47, 98, 97, 114];
-    match text.validate(&lexical_path) {
+    match core.text.validate(&lexical_path) {
         Result.Ok(value) => {
             match core_path.basename(value) {
                 Result.Ok(base) => {
-                    const name = text.bytes(base);
-                    if mem.len(name) != 3 || name[0] != 98 || name[2] != 114 { return 20; }
+                    const name = core.text.bytes(base);
+                    if core.mem.len(name) != 3 || name[0] != 98 || name[2] != 114 { return 20; }
                 }
                 Result.Err(error) => { return 21; }
             }
@@ -110,11 +111,11 @@ fn main() -> i32 {
         Result.Err(error) => { return 22; }
     }
     const web: [u8; 8] = [104, 116, 116, 112, 58, 47, 47, 97];
-    match text.validate(&web) {
+    match core.text.validate(&web) {
         Result.Ok(value) => {
             match core_url.parse(value) {
                 Result.Ok(parsed) => {
-                    if text.len(parsed.host) != 1 { return 23; }
+                    if core.text.len(parsed.host) != 1 { return 23; }
                     match parsed.scheme { core_url.Scheme.Http => {} _ => { return 24; } }
                 }
                 Result.Err(error) => { return 25; }

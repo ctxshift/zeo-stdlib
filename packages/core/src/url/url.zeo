@@ -1,3 +1,4 @@
+use core;
 use ascii;
 
 const COLON: u8 = b':';
@@ -71,10 +72,10 @@ fn sub_delim(byte: u8) -> bool {
 
 fn valid_component(bytes: Slice, kind: ComponentKind) -> Result<void, UrlError> {
     var index: usize = 0;
-    while index < mem.len(bytes) {
+    while index < core.mem.len(bytes) {
         const byte = bytes[index];
         if byte == PERCENT {
-            if index + 2 >= mem.len(bytes) { return Result.Err(UrlError.InvalidPercentEscape); }
+            if index + 2 >= core.mem.len(bytes) { return Result.Err(UrlError.InvalidPercentEscape); }
             match hex_value(bytes[index + 1]) { Option.Some(value) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
             match hex_value(bytes[index + 2]) { Option.Some(value) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
             index = index + 3;
@@ -97,7 +98,7 @@ fn valid_component(bytes: Slice, kind: ComponentKind) -> Result<void, UrlError> 
 }
 
 fn part<'a>(source: Text<'a>, start: usize, end: usize) -> Result<Text<'a>, UrlError> {
-    match text.validate(mem.subslice(text.bytes(source), start, end - start)) {
+    match core.text.validate(core.mem.subslice(core.text.bytes(source), start, end - start)) {
         Result.Ok(value) => { return Result.Ok(value); }
         Result.Err(error) => { return Result.Err(UrlError.InvalidUtf8Boundary); }
     }
@@ -112,7 +113,7 @@ struct ParsedScheme { scheme: Scheme, start: usize }
 struct ParsedAuthority { end: usize, host_end: usize, port: Option<u16> }
 
 fn parse_scheme(bytes: Slice) -> Result<ParsedScheme, UrlError> {
-    const length = mem.len(bytes);
+    const length = core.mem.len(bytes);
     if length >= HTTP_SCHEME_LENGTH && lower(bytes[0]) == b'h' && lower(bytes[1]) == b't'
         && lower(bytes[2]) == b't' && lower(bytes[3]) == b'p'
         && bytes[4] == COLON && bytes[5] == SLASH && bytes[6] == SLASH {
@@ -133,16 +134,16 @@ fn parse_port(bytes: Slice, start: usize, end: usize) -> Result<u16, UrlError> {
     while index < end {
         const byte = bytes[index];
         if byte < DIGIT_ZERO || byte > DIGIT_NINE { return Result.Err(UrlError.InvalidPort); }
-        const digit = num.assert_exact(u32, byte - DIGIT_ZERO);
+        const digit = core.num.assert_exact(u32, byte - DIGIT_ZERO);
         if number > (MAX_PORT - digit) / DECIMAL_RADIX { return Result.Err(UrlError.InvalidPort); }
         number = number * DECIMAL_RADIX + digit;
         index = index + 1;
     }
-    return Result.Ok(num.assert_exact(u16, number));
+    return Result.Ok(core.num.assert_exact(u16, number));
 }
 
 fn parse_authority(bytes: Slice, start: usize) -> Result<ParsedAuthority, UrlError> {
-    const length = mem.len(bytes);
+    const length = core.mem.len(bytes);
     var authority_end = start;
     while authority_end < length && bytes[authority_end] != SLASH
         && bytes[authority_end] != QUESTION_MARK && bytes[authority_end] != HASH {
@@ -177,7 +178,7 @@ fn parse_authority(bytes: Slice, start: usize) -> Result<ParsedAuthority, UrlErr
             index = index + 1;
         }
         if host_end == start { return Result.Err(UrlError.MissingHost); }
-        try valid_component(mem.subslice(bytes, start, host_end - start), ComponentKind.Host);
+        try valid_component(core.mem.subslice(bytes, start, host_end - start), ComponentKind.Host);
     }
     if host_end == start { return Result.Err(UrlError.MissingHost); }
     var port: Option<u16> = Option.None;
@@ -190,8 +191,8 @@ fn parse_authority(bytes: Slice, start: usize) -> Result<ParsedAuthority, UrlErr
 }
 
 pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
-    const bytes = text.bytes(source);
-    const length = mem.len(bytes);
+    const bytes = core.text.bytes(source);
+    const length = core.mem.len(bytes);
     const scheme = try parse_scheme(bytes);
     const authority = try parse_authority(bytes, scheme.start);
     const authority_end = authority.end;
@@ -199,7 +200,7 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
     var path_end = authority_end;
     while path_end < length && bytes[path_end] != QUESTION_MARK && bytes[path_end] != HASH { path_end = path_end + 1; }
     if path_end > authority_end && bytes[authority_end] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
-    try valid_component(mem.subslice(bytes, authority_end, path_end - authority_end), ComponentKind.Path);
+    try valid_component(core.mem.subslice(bytes, authority_end, path_end - authority_end), ComponentKind.Path);
     const path = try part(source, authority_end, path_end);
     var cursor = path_end;
     var query_start = cursor;
@@ -209,7 +210,7 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
         query_start = cursor + 1;
         cursor = query_start;
         while cursor < length && bytes[cursor] != HASH { cursor = cursor + 1; }
-        try valid_component(mem.subslice(bytes, query_start, cursor - query_start), ComponentKind.QueryOrFragment);
+        try valid_component(core.mem.subslice(bytes, query_start, cursor - query_start), ComponentKind.QueryOrFragment);
     }
     const query = try optional_part(source, has_query, query_start, cursor);
     var has_fragment = false;
@@ -217,7 +218,7 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
     if cursor < length && bytes[cursor] == HASH {
         has_fragment = true;
         fragment_start = cursor + 1;
-        try valid_component(mem.subslice(bytes, fragment_start, length - fragment_start), ComponentKind.QueryOrFragment);
+        try valid_component(core.mem.subslice(bytes, fragment_start, length - fragment_start), ComponentKind.QueryOrFragment);
     }
     const fragment = try optional_part(source, has_fragment, fragment_start, length);
     return Result.Ok(new Url {
@@ -227,8 +228,8 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
 }
 
 fn validate_host(host: Text) -> Result<void, UrlError> {
-    const bytes = text.bytes(host);
-    const length = mem.len(bytes);
+    const bytes = core.text.bytes(host);
+    const length = core.mem.len(bytes);
     if length == 0 { return Result.Err(UrlError.MissingHost); }
     if bytes[0] == OPEN_BRACKET {
         if length < 3 || bytes[length - 1] != CLOSE_BRACKET { return Result.Err(UrlError.InvalidAuthority); }
@@ -250,7 +251,7 @@ fn reserve(used: usize, extra: usize, capacity: usize) -> Result<usize, UrlError
 }
 
 fn port_digits(port: u16) -> usize {
-    var value = num.assert_exact(u32, port);
+    var value = core.num.assert_exact(u32, port);
     var length: usize = 1;
     while value >= DECIMAL_RADIX { value = value / DECIMAL_RADIX; length = length + 1; }
     return length;
@@ -258,15 +259,15 @@ fn port_digits(port: u16) -> usize {
 
 fn validate_format(value: Url) -> Result<void, UrlError> {
     try validate_host(value.host);
-    const path = text.bytes(value.path);
-    if mem.len(path) > 0 && path[0] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
+    const path = core.text.bytes(value.path);
+    if core.mem.len(path) > 0 && path[0] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
     try valid_component(path, ComponentKind.Path);
     match value.query {
-        Option.Some(query) => { try valid_component(text.bytes(query), ComponentKind.QueryOrFragment); }
+        Option.Some(query) => { try valid_component(core.text.bytes(query), ComponentKind.QueryOrFragment); }
         Option.None => {}
     }
     match value.fragment {
-        Option.Some(fragment) => { try valid_component(text.bytes(fragment), ComponentKind.QueryOrFragment); }
+        Option.Some(fragment) => { try valid_component(core.text.bytes(fragment), ComponentKind.QueryOrFragment); }
         Option.None => {}
     }
     return Result.Ok;
@@ -275,18 +276,18 @@ fn validate_format(value: Url) -> Result<void, UrlError> {
 fn formatted_length(value: Url, capacity: usize) -> Result<usize, UrlError> {
     var length: usize = HTTP_SCHEME_LENGTH;
     match value.scheme { Scheme.Http => {} Scheme.Https => { length = HTTPS_SCHEME_LENGTH; } }
-    length = try reserve(length, text.len(value.host), capacity);
+    length = try reserve(length, core.text.len(value.host), capacity);
     match value.port {
         Option.Some(port) => { length = try reserve(length, 1 + port_digits(port), capacity); }
         Option.None => {}
     }
-    length = try reserve(length, text.len(value.path), capacity);
+    length = try reserve(length, core.text.len(value.path), capacity);
     match value.query {
-        Option.Some(query) => { length = try reserve(length, 1 + text.len(query), capacity); }
+        Option.Some(query) => { length = try reserve(length, 1 + core.text.len(query), capacity); }
         Option.None => {}
     }
     match value.fragment {
-        Option.Some(fragment) => { length = try reserve(length, 1 + text.len(fragment), capacity); }
+        Option.Some(fragment) => { length = try reserve(length, 1 + core.text.len(fragment), capacity); }
         Option.None => {}
     }
     if length > capacity { return Result.Err(UrlError.InsufficientCapacity); }
@@ -309,7 +310,7 @@ fn write_scheme(output: &mut SliceMut, scheme: Scheme) -> usize {
 
 fn write_bytes(output: &mut SliceMut, start: usize, source: Slice) -> usize {
     var index: usize = 0;
-    while index < mem.len(source) {
+    while index < core.mem.len(source) {
         (*output)[start + index] = source[index];
         index = index + 1;
     }
@@ -319,11 +320,11 @@ fn write_bytes(output: &mut SliceMut, start: usize, source: Slice) -> usize {
 fn write_port(output: &mut SliceMut, start: usize, port: u16) -> usize {
     (*output)[start] = COLON;
     const digits = port_digits(port);
-    var remaining = num.assert_exact(u32, port);
+    var remaining = core.num.assert_exact(u32, port);
     var place = start + 1 + digits;
     while place > start + 1 {
         place = place - 1;
-        (*output)[place] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
+        (*output)[place] = core.num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
         remaining = remaining / DECIMAL_RADIX;
     }
     return start + 1 + digits;
@@ -331,25 +332,25 @@ fn write_port(output: &mut SliceMut, start: usize, port: u16) -> usize {
 
 pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
     try validate_format(value);
-    const length = try formatted_length(value, mem.len(output));
+    const length = try formatted_length(value, core.mem.len(output));
     var index = write_scheme(&mut output, value.scheme);
-    index = write_bytes(&mut output, index, text.bytes(value.host));
+    index = write_bytes(&mut output, index, core.text.bytes(value.host));
     match value.port {
         Option.Some(port) => { index = write_port(&mut output, index, port); }
         Option.None => {}
     }
-    index = write_bytes(&mut output, index, text.bytes(value.path));
+    index = write_bytes(&mut output, index, core.text.bytes(value.path));
     match value.query {
         Option.Some(query) => {
             output[index] = QUESTION_MARK;
-            index = write_bytes(&mut output, index + 1, text.bytes(query));
+            index = write_bytes(&mut output, index + 1, core.text.bytes(query));
         }
         Option.None => {}
     }
     match value.fragment {
         Option.Some(fragment) => {
             output[index] = HASH;
-            index = write_bytes(&mut output, index + 1, text.bytes(fragment));
+            index = write_bytes(&mut output, index + 1, core.text.bytes(fragment));
         }
         Option.None => {}
     }
@@ -362,11 +363,11 @@ fn hex_digit(value: u8) -> u8 {
 }
 
 pub fn percent_encode(value: Text, output: SliceMut) -> Result<usize, UrlError> {
-    const source = text.bytes(value);
-    const capacity = mem.len(output);
+    const source = core.text.bytes(value);
+    const capacity = core.mem.len(output);
     var length: usize = 0;
     var index: usize = 0;
-    while index < mem.len(source) {
+    while index < core.mem.len(source) {
         var amount: usize = 3;
         if unreserved(source[index]) { amount = 1; }
         length = try reserve(length, amount, capacity);
@@ -374,7 +375,7 @@ pub fn percent_encode(value: Text, output: SliceMut) -> Result<usize, UrlError> 
     }
     var written: usize = 0;
     index = 0;
-    while index < mem.len(source) {
+    while index < core.mem.len(source) {
         const byte = source[index];
         if unreserved(byte) {
             output[written] = byte;
@@ -391,13 +392,13 @@ pub fn percent_encode(value: Text, output: SliceMut) -> Result<usize, UrlError> 
 }
 
 pub fn percent_decode(value: Text, output: SliceMut) -> Result<usize, UrlError> {
-    const source = text.bytes(value);
-    const capacity = mem.len(output);
+    const source = core.text.bytes(value);
+    const capacity = core.mem.len(output);
     var length: usize = 0;
     var index: usize = 0;
-    while index < mem.len(source) {
+    while index < core.mem.len(source) {
         if source[index] == PERCENT {
-            if index + 2 >= mem.len(source) { return Result.Err(UrlError.InvalidPercentEscape); }
+            if index + 2 >= core.mem.len(source) { return Result.Err(UrlError.InvalidPercentEscape); }
             match hex_value(source[index + 1]) { Option.Some(digit) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
             match hex_value(source[index + 2]) { Option.Some(digit) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
             index = index + 3;
@@ -408,7 +409,7 @@ pub fn percent_decode(value: Text, output: SliceMut) -> Result<usize, UrlError> 
     }
     var written: usize = 0;
     index = 0;
-    while index < mem.len(source) {
+    while index < core.mem.len(source) {
         if source[index] == PERCENT {
             var high: u8 = 0;
             var low: u8 = 0;

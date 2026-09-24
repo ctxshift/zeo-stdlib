@@ -2,27 +2,27 @@ use std;
 
 fn check() -> i32 {
     const input: [u8; 2] = [79, 75];
-    match text.validate(&input) {
+    match std.text.validate(&input) {
         Result.Ok(input_view) => {
             if std.ascii.to_lower(input[0]) != 111 { return 2; }
 
             var storage: [u8; 3] = [0; 3];
-            var allocator = mem.fixed(&mut storage);
-            match text.c_string(&mut allocator, input_view) {
+            var allocator = std.mem.fixed(&mut storage);
+            match std.text.c_string(&mut allocator, input_view) {
                 Result.Ok(owner) => {
-                    const c_view = text.c_bytes(&owner);
+                    const c_view = std.text.c_bytes(&owner);
                     const expected: [u8; 3] = [79, 75, 0];
-                    match text.validate(&expected) {
+                    match std.text.validate(&expected) {
                         Result.Ok(expected_view) => {
-                            const equal = std.bytes.equal(c_view, text.bytes(expected_view));
-                            text.release(move owner);
-                            mem.end(move allocator);
+                            const equal = std.bytes.equal(c_view, std.text.bytes(expected_view));
+                            std.text.release(move owner);
+                            std.mem.end(move allocator);
                             if !equal { return 4; }
                         }
-                        Result.Err(error) => { text.release(move owner); mem.end(move allocator); return 3; }
+                        Result.Err(error) => { std.text.release(move owner); std.mem.end(move allocator); return 3; }
                     }
                 }
-                Result.Err(error) => { mem.end(move allocator); return 5; }
+                Result.Err(error) => { std.mem.end(move allocator); return 5; }
             }
         }
         Result.Err(error) => { return 1; }

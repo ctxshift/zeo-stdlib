@@ -1,10 +1,10 @@
 use std;
 
 fn check() -> Result<i32, AllocError> {
-    var heap = mem.heap();
-    defer mem.end(move heap);
-    var output = try mem.allocate_heap(&heap, 4096, 0);
-    defer mem.release(move output);
+    var heap = std.mem.heap();
+    defer std.mem.end(move heap);
+    var output = try std.mem.allocate_heap(&heap, 4096, 0);
+    defer std.mem.release(move output);
     match std.process.argument_count() {
         Result.Ok(count) => { if count != 2 { return Result.Ok(1); } }
         Result.Err(error) => { return Result.Ok(2); }
@@ -13,7 +13,7 @@ fn check() -> Result<i32, AllocError> {
         Result.Ok(value) => {
             match value {
                 Option.Some(argument) => {
-                    if !std.bytes.equal(text.bytes(argument), text.bytes("café")) { return Result.Ok(3); }
+                    if !std.bytes.equal(std.text.bytes(argument), std.text.bytes("café")) { return Result.Ok(3); }
                 }
                 Option.None => { return Result.Ok(4); }
             }
@@ -28,7 +28,7 @@ fn check() -> Result<i32, AllocError> {
         Result.Ok(value) => {
             match value {
                 Option.Some(found) => {
-                    if !std.bytes.equal(text.bytes(found), text.bytes("value Ω")) { return Result.Ok(8); }
+                    if !std.bytes.equal(std.text.bytes(found), std.text.bytes("value Ω")) { return Result.Ok(8); }
                 }
                 Option.None => { return Result.Ok(9); }
             }
@@ -40,11 +40,11 @@ fn check() -> Result<i32, AllocError> {
         Result.Err(error) => { return Result.Ok(12); }
     }
     match std.process.current_directory(&mut output) {
-        Result.Ok(path) => { if text.len(path) == 0 { return Result.Ok(13); } }
+        Result.Ok(path) => { if std.text.len(path) == 0 { return Result.Ok(13); } }
         Result.Err(error) => { return Result.Ok(14); }
     }
-    var small = try mem.allocate_heap(&heap, 1, 0);
-    defer mem.release(move small);
+    var small = try std.mem.allocate_heap(&heap, 1, 0);
+    defer std.mem.release(move small);
     match std.process.current_directory(&mut small) {
         Result.Ok(path) => { return Result.Ok(15); }
         Result.Err(error) => {

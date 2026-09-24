@@ -6,21 +6,21 @@ fn check_path_components() -> Result<bool, TextError> {
     const path = "/foo/bar.txt/";
     match try paths.parent(path) {
         Option.Some(value) => {
-            if !(bytes.equal(text.bytes(value), text.bytes("/foo"))) { return Result.Ok(false); }
+            if !(bytes.equal(core.text.bytes(value), core.text.bytes("/foo"))) { return Result.Ok(false); }
         }
         Option.None => { return Result.Ok(false); }
     }
     const base = try paths.basename(path);
-    if !(bytes.equal(text.bytes(base), text.bytes("bar.txt"))) { return Result.Ok(false); }
+    if !(bytes.equal(core.text.bytes(base), core.text.bytes("bar.txt"))) { return Result.Ok(false); }
     match try paths.extension(path) {
         Option.Some(value) => {
-            if !(bytes.equal(text.bytes(value), text.bytes("txt"))) { return Result.Ok(false); }
+            if !(bytes.equal(core.text.bytes(value), core.text.bytes("txt"))) { return Result.Ok(false); }
         }
         Option.None => { return Result.Ok(false); }
     }
     const root_path = "/";
     match try paths.parent(root_path) { Option.None => {} _ => { return Result.Ok(false); } }
-    if !(text.len(try paths.basename(root_path)) == 1) { return Result.Ok(false); }
+    if !(core.text.len(try paths.basename(root_path)) == 1) { return Result.Ok(false); }
     match try paths.extension(".gitignore") { Option.None => {} _ => { return Result.Ok(false); } }
     return Result.Ok(true);
 }
@@ -29,26 +29,26 @@ fn check_path_join() -> Result<bool, TextError> {
     const root_path = "/";
     const unicode_text = "éx";
     var backing: [u8; 5] = [0; 5];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, 5, 0);
-    defer mem.release(move buffer);
-    match paths.join(unicode_text, "x", mem.slice_mut(&mut buffer)) {
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var buffer = core.mem.allocate_or_panic(&mut allocator, 5, 0);
+    defer core.mem.release(move buffer);
+    match paths.join(unicode_text, "x", core.mem.slice_mut(&mut buffer)) {
         Result.Ok(length) => { if !(length == 5) { return Result.Ok(false); } }
         Result.Err(error) => { return Result.Ok(false); }
     }
-    const joined = mem.slice(&buffer);
-    if !(bytes.equal(joined, text.bytes("éx/x"))) { return Result.Ok(false); }
-    match paths.join(unicode_text, root_path, mem.slice_mut(&mut buffer)) {
+    const joined = core.mem.slice(&buffer);
+    if !(bytes.equal(joined, core.text.bytes("éx/x"))) { return Result.Ok(false); }
+    match paths.join(unicode_text, root_path, core.mem.slice_mut(&mut buffer)) {
         Result.Ok(length) => { return Result.Ok(false); }
         Result.Err(error) => { match error { paths.JoinError.AbsoluteRight => {} _ => { return Result.Ok(false); } } }
     }
     var tiny_backing: [u8; 1] = [0; 1];
-    var tiny_allocator = mem.fixed(&mut tiny_backing);
-    defer mem.end(move tiny_allocator);
-    var tiny = mem.allocate_or_panic(&mut tiny_allocator, 1, 0);
-    defer mem.release(move tiny);
-    match paths.join(unicode_text, "x", mem.slice_mut(&mut tiny)) {
+    var tiny_allocator = core.mem.fixed(&mut tiny_backing);
+    defer core.mem.end(move tiny_allocator);
+    var tiny = core.mem.allocate_or_panic(&mut tiny_allocator, 1, 0);
+    defer core.mem.release(move tiny);
+    match paths.join(unicode_text, "x", core.mem.slice_mut(&mut tiny)) {
         Result.Ok(length) => { return Result.Ok(false); }
         Result.Err(error) => { match error { paths.JoinError.InsufficientCapacity => {} _ => { return Result.Ok(false); } } }
     }

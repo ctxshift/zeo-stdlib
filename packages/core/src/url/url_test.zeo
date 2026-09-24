@@ -6,21 +6,21 @@ test "HTTPS URLs parse and format without changing bytes" {
     match parse(full) {
         Result.Ok(parsed) => {
             match parsed.scheme { Scheme.Https => {} _ => { try core.testing.expect(false); } }
-            try core.testing.expect(text.len(parsed.host) == 11);
-            try core.testing.expect(text.len(parsed.path) == 6);
+            try core.testing.expect(core.text.len(parsed.host) == 11);
+            try core.testing.expect(core.text.len(parsed.path) == 6);
             match parsed.port { Option.Some(port) => { try core.testing.expect(port == 8443); } Option.None => { try core.testing.expect(false); } }
-            match parsed.query { Option.Some(query) => { try core.testing.expect(text.len(query) == 3); } Option.None => { try core.testing.expect(false); } }
-            match parsed.fragment { Option.Some(fragment) => { try core.testing.expect(text.len(fragment) == 4); } Option.None => { try core.testing.expect(false); } }
+            match parsed.query { Option.Some(query) => { try core.testing.expect(core.text.len(query) == 3); } Option.None => { try core.testing.expect(false); } }
+            match parsed.fragment { Option.Some(fragment) => { try core.testing.expect(core.text.len(fragment) == 4); } Option.None => { try core.testing.expect(false); } }
 
             var backing: [u8; 64] = [0; 64];
-            var allocator = mem.fixed(&mut backing);
-            defer mem.end(move allocator);
-            var output = mem.allocate_or_panic(&mut allocator, 64, 0);
-            defer mem.release(move output);
-            match format(parsed, mem.slice_mut(&mut output)) {
+            var allocator = core.mem.fixed(&mut backing);
+            defer core.mem.end(move allocator);
+            var output = core.mem.allocate_or_panic(&mut allocator, 64, 0);
+            defer core.mem.release(move output);
+            match format(parsed, core.mem.slice_mut(&mut output)) {
                 Result.Ok(length) => {
-                    try core.testing.expect(length == text.len(full));
-                    try core.testing.expect(bytes.equal(mem.subslice(mem.slice(&output), 0, length), text.bytes(full)));
+                    try core.testing.expect(length == core.text.len(full));
+                    try core.testing.expect(bytes.equal(core.mem.subslice(core.mem.slice(&output), 0, length), core.text.bytes(full)));
                 }
                 Result.Err(error) => { try core.testing.expect(false); }
             }
@@ -57,17 +57,17 @@ test "malformed escapes and missing hosts are rejected" {
 
 test "bracketed hosts parse" {
     match parse("http://[::1]:80/") {
-        Result.Ok(parsed) => { try core.testing.expect(text.len(parsed.host) == 5); }
+        Result.Ok(parsed) => { try core.testing.expect(core.text.len(parsed.host) == 5); }
         Result.Err(error) => { try core.testing.expect(false); }
     }
 }
 
 test "URL parts format into caller storage" {
     var backing: [u8; 64] = [0; 64];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var output = mem.allocate_or_panic(&mut allocator, 64, 0);
-    defer mem.release(move output);
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, 64, 0);
+    defer core.mem.release(move output);
     const parts = new Url {
         scheme: Scheme.Http,
         host: "a",
@@ -76,10 +76,10 @@ test "URL parts format into caller storage" {
         query: Option.Some("q=1"),
         fragment: Option.None,
     };
-    match format(parts, mem.slice_mut(&mut output)) {
+    match format(parts, core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => {
             try core.testing.expect(length == 14);
-            try core.testing.expect(bytes.equal(mem.subslice(mem.slice(&output), 0, length), text.bytes("http://a/x?q=1")));
+            try core.testing.expect(bytes.equal(core.mem.subslice(core.mem.slice(&output), 0, length), core.text.bytes("http://a/x?q=1")));
         }
         Result.Err(error) => { try core.testing.expect(false); }
     }
@@ -89,31 +89,31 @@ test "percent encoding and decoding round trip UTF-8" {
     const input = "a é/?";
     const encoded = "a%20%C3%A9%2F%3F";
     var encoded_backing: [u8; 32] = [0; 32];
-    var encoded_allocator = mem.fixed(&mut encoded_backing);
-    defer mem.end(move encoded_allocator);
-    var encoded_output = mem.allocate_or_panic(&mut encoded_allocator, 32, 0);
-    defer mem.release(move encoded_output);
-    match percent_encode(input, mem.slice_mut(&mut encoded_output)) {
+    var encoded_allocator = core.mem.fixed(&mut encoded_backing);
+    defer core.mem.end(move encoded_allocator);
+    var encoded_output = core.mem.allocate_or_panic(&mut encoded_allocator, 32, 0);
+    defer core.mem.release(move encoded_output);
+    match percent_encode(input, core.mem.slice_mut(&mut encoded_output)) {
         Result.Ok(length) => {
-            try core.testing.expect(length == text.len(encoded));
-            try core.testing.expect(bytes.equal(mem.subslice(mem.slice(&encoded_output), 0, length), text.bytes(encoded)));
+            try core.testing.expect(length == core.text.len(encoded));
+            try core.testing.expect(bytes.equal(core.mem.subslice(core.mem.slice(&encoded_output), 0, length), core.text.bytes(encoded)));
         }
         Result.Err(error) => { try core.testing.expect(false); }
     }
 
     var decoded_backing: [u8; 6] = [0; 6];
-    var decoded_allocator = mem.fixed(&mut decoded_backing);
-    defer mem.end(move decoded_allocator);
-    var decoded_output = mem.allocate_or_panic(&mut decoded_allocator, 6, 0);
-    defer mem.release(move decoded_output);
-    match percent_decode(encoded, mem.slice_mut(&mut decoded_output)) {
+    var decoded_allocator = core.mem.fixed(&mut decoded_backing);
+    defer core.mem.end(move decoded_allocator);
+    var decoded_output = core.mem.allocate_or_panic(&mut decoded_allocator, 6, 0);
+    defer core.mem.release(move decoded_output);
+    match percent_decode(encoded, core.mem.slice_mut(&mut decoded_output)) {
         Result.Ok(length) => {
-            try core.testing.expect(length == text.len(input));
-            try core.testing.expect(bytes.equal(mem.slice(&decoded_output), text.bytes(input)));
+            try core.testing.expect(length == core.text.len(input));
+            try core.testing.expect(bytes.equal(core.mem.slice(&decoded_output), core.text.bytes(input)));
         }
         Result.Err(error) => { try core.testing.expect(false); }
     }
-    match percent_decode("%GG", mem.slice_mut(&mut decoded_output)) {
+    match percent_decode("%GG", core.mem.slice_mut(&mut decoded_output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
         Result.Err(error) => { match error { UrlError.InvalidPercentEscape => {} _ => { try core.testing.expect(false); } } }
     }
@@ -121,14 +121,14 @@ test "percent encoding and decoding round trip UTF-8" {
 
 test "insufficient percent output capacity preserves storage" {
     var backing: [u8; 1] = [b'X'];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var output = mem.allocate_or_panic(&mut allocator, 1, b'X');
-    defer mem.release(move output);
-    match percent_encode("a é/?", mem.slice_mut(&mut output)) {
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, 1, b'X');
+    defer core.mem.release(move output);
+    match percent_encode("a é/?", core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
         Result.Err(error) => { match error { UrlError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } } }
     }
-    const view = mem.slice(&output);
+    const view = core.mem.slice(&output);
     try core.testing.expect(view[0] == b'X');
 }

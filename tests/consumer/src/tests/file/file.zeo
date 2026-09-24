@@ -9,7 +9,7 @@ fn close_ignoring_error(file: std.file.File) -> void {
 fn write_open(input: std.file.File) -> i32 {
     var file = move input;
     var result: i32 = 0;
-    match std.file.write_all(&mut file, text.bytes("abcde")) {
+    match std.file.write_all(&mut file, std.text.bytes("abcde")) {
         Result.Ok => {}
         Result.Err(error) => { result = 2; }
     }
@@ -45,10 +45,10 @@ fn read_fixture() -> Result<i32, AllocError> {
 fn read_open(input: std.file.File) -> Result<i32, AllocError> {
     var file = move input;
     defer close_ignoring_error(move file);
-    var heap = mem.heap();
-    defer mem.end(move heap);
-    var first = try mem.allocate_heap(&heap, 3, 0);
-    defer mem.release(move first);
+    var heap = std.mem.heap();
+    defer std.mem.end(move heap);
+    var first = try std.mem.allocate_heap(&heap, 3, 0);
+    defer std.mem.release(move first);
     match std.file.read_some(&mut file, &mut first) {
         Result.Ok(part) => { if part.count != 3 || part.eof { return Result.Ok(8); } }
         Result.Err(error) => { return Result.Ok(9); }
@@ -65,21 +65,21 @@ fn read_open(input: std.file.File) -> Result<i32, AllocError> {
         Result.Ok(position) => { if position != 0 { return Result.Ok(14); } }
         Result.Err(error) => { return Result.Ok(15); }
     }
-    var exact = try mem.allocate_heap(&heap, 5, 0);
-    defer mem.release(move exact);
+    var exact = try std.mem.allocate_heap(&heap, 5, 0);
+    defer std.mem.release(move exact);
     match std.file.read_exact(&mut file, &mut exact) {
         Result.Ok => {}
         Result.Err(error) => { return Result.Ok(16); }
     }
-    { const data = mem.slice(&exact);
+    { const data = std.mem.slice(&exact);
       if data[0] != 97 || data[4] != 101 { return Result.Ok(17); }
     }
     match std.file.seek(&mut file, 0, std.file.SeekFrom.Start) {
         Result.Ok(position) => {}
         Result.Err(error) => { return Result.Ok(18); }
     }
-    var too_long = try mem.allocate_heap(&heap, 6, 0);
-    defer mem.release(move too_long);
+    var too_long = try std.mem.allocate_heap(&heap, 6, 0);
+    defer std.mem.release(move too_long);
     match std.file.read_exact(&mut file, &mut too_long) {
         Result.Ok => { return Result.Ok(19); }
         Result.Err(error) => {
@@ -94,7 +94,7 @@ fn read_open(input: std.file.File) -> Result<i32, AllocError> {
 
 fn check() -> Result<i32, AllocError> {
     const invalid: [u8; 3] = [97, 0, 98];
-    match text.validate(&invalid) {
+    match std.text.validate(&invalid) {
         Result.Ok(path) => {
             match std.file.open(path, std.file.Mode.Read) {
                 Result.Ok(file) => { close_ignoring_error(move file); return Result.Ok(27); }
@@ -115,8 +115,8 @@ fn check() -> Result<i32, AllocError> {
     if written != 0 { return Result.Ok(written); }
     const read = try read_fixture();
     if read != 0 { return Result.Ok(read); }
-    var heap = mem.heap();
-    defer mem.end(move heap);
+    var heap = std.mem.heap();
+    defer std.mem.end(move heap);
     match std.file.read_whole("zeo-file-fixture.tmp", &heap, 3) {
         Result.Ok(contents) => { std.file.release_contents(move contents); return Result.Ok(22); }
         Result.Err(error) => { match error.kind { std.file.ErrorKind.TooLarge => {} _ => { return Result.Ok(23); } } }
@@ -124,7 +124,7 @@ fn check() -> Result<i32, AllocError> {
     match std.file.read_whole("zeo-file-fixture.tmp", &heap, 5) {
         Result.Ok(contents) => {
             { const data = std.file.contents_view(&contents);
-              if mem.len(data) != 5 || data[0] != 97 || data[4] != 101 {
+              if std.mem.len(data) != 5 || data[0] != 97 || data[4] != 101 {
                   std.file.release_contents(move contents); return Result.Ok(24);
               }
             }

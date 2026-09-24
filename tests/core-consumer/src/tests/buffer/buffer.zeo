@@ -3,11 +3,11 @@ use core.buffer as bytes;
 
 fn check_buffer() -> Result<bool, AllocError> {
     var backing: [u8; 3] = [0; 3];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
     var output = try bytes.fixed(&mut allocator, 0);
     defer bytes.release(move output);
-    try bytes.append(&mut output, text.bytes("abc"));
+    try bytes.append(&mut output, core.text.bytes("abc"));
     match bytes.push(&mut output, 100) {
         Result.Ok => { return Result.Ok(false); }
         Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
@@ -15,11 +15,11 @@ fn check_buffer() -> Result<bool, AllocError> {
     if !(bytes.len(&output) == 3) { return Result.Ok(false); }
     { const view = bytes.view(&output); if !(view[2] == b'c') { return Result.Ok(false); } }
 
-    var heap = mem.heap();
-    defer mem.end(move heap);
+    var heap = core.mem.heap();
+    defer core.mem.end(move heap);
     var dynamic = try bytes.heap(&heap, 0);
     defer bytes.release(move dynamic);
-    try bytes.append(&mut dynamic, text.bytes("heap"));
+    try bytes.append(&mut dynamic, core.text.bytes("heap"));
     if !(bytes.len(&dynamic) == 4) { return Result.Ok(false); }
     return Result.Ok(true);
 }

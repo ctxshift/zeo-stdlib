@@ -46,7 +46,7 @@ test "empty UTF-8 text has no scalar and trims to empty" {
         Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.trim("") {
-        Result.Ok(trimmed) => { try core.testing.expect(text.len(trimmed) == 0); }
+        Result.Ok(trimmed) => { try core.testing.expect(core.text.len(trimmed) == 0); }
         Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.find("", "") {
@@ -58,8 +58,8 @@ test "empty UTF-8 text has no scalar and trims to empty" {
 test "UTF-8 text trims surrounding spaces" {
     match core_text.trim(" Aé ") {
         Result.Ok(trimmed) => {
-            try core.testing.expect(text.len(trimmed) == 3);
-            const bytes = text.bytes(trimmed);
+            try core.testing.expect(core.text.len(trimmed) == 3);
+            const bytes = core.text.bytes(trimmed);
             try core.testing.expect(bytes[0] == b'A');
             try core.testing.expect(bytes[2] == b'\xA9');
         }
@@ -70,9 +70,9 @@ test "UTF-8 text trims surrounding spaces" {
 test "UTF-8 text splits at a delimiter" {
     match core_text.split_once("Aé,B", ",") {
         Result.Ok(parts) => {
-            try core.testing.expect(text.len(parts.0) == 3);
+            try core.testing.expect(core.text.len(parts.0) == 3);
             match parts.1 {
-                Option.Some(rest) => { try core.testing.expect(text.len(rest) == 1); }
+                Option.Some(rest) => { try core.testing.expect(core.text.len(rest) == 1); }
                 Option.None => { try core.testing.expect(false); }
             }
         }

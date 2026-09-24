@@ -5,11 +5,11 @@ use bytes;
 fn check_reexports() -> Result<bool, TextError> {
     const data: [u8; 2] = [b'A', 0];
     const prefix: [u8; 1] = [b'A'];
-    const data_view = try text.validate(&data);
-    const prefix_view = try text.validate(&prefix);
+    const data_view = try std.text.validate(&data);
+    const prefix_view = try std.text.validate(&prefix);
     if !(ascii.is_digit(b'5') && ascii.to_lower(data[0]) == b'a') { return Result.Ok(false); }
-    if !(bytes.equal(text.bytes(data_view), text.bytes(data_view))) { return Result.Ok(false); }
-    if !(bytes.starts_with(text.bytes(data_view), text.bytes(prefix_view))) { return Result.Ok(false); }
+    if !(bytes.equal(std.text.bytes(data_view), std.text.bytes(data_view))) { return Result.Ok(false); }
+    if !(bytes.starts_with(std.text.bytes(data_view), std.text.bytes(prefix_view))) { return Result.Ok(false); }
     return Result.Ok(true);
 }
 

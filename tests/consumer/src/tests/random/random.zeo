@@ -2,18 +2,18 @@ use std;
 
 fn check() -> Result<i32, AllocError> {
     var backing: [u8; 32] = [0; 32];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var output = try mem.allocate(&mut allocator, 32, 165);
-    defer mem.release(move output);
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var output = try std.mem.allocate(&mut allocator, 32, 165);
+    defer std.mem.release(move output);
     match std.random.fill(&mut output) {
         Result.Ok => {}
         Result.Err(error) => { return Result.Ok(1); }
     }
-    const bytes = mem.slice(&output);
+    const bytes = std.mem.slice(&output);
     var all_sentinel = true;
     var i: usize = 0;
-    while i < mem.len(bytes) {
+    while i < std.mem.len(bytes) {
         if bytes[i] != 165 { all_sentinel = false; }
         i = i + 1;
     }

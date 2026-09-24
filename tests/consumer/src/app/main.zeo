@@ -3,9 +3,9 @@ use std;
 fn check() -> Result<i32, TextError> {
     const word: [u8; 3] = [90, 101, 111];
     const prefix: [u8; 1] = [90];
-    const word_view = try text.validate(&word);
-    const prefix_view = try text.validate(&prefix);
-    if !std.bytes.starts_with(text.bytes(word_view), text.bytes(prefix_view)) { return Result.Ok(1); }
+    const word_view = try std.text.validate(&word);
+    const prefix_view = try std.text.validate(&prefix);
+    if !std.bytes.starts_with(std.text.bytes(word_view), std.text.bytes(prefix_view)) { return Result.Ok(1); }
     if std.ascii.to_lower(word[0]) != 122 { return Result.Ok(2); }
     return Result.Ok(0);
 }

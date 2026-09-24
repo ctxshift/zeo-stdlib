@@ -12,6 +12,9 @@ name = "reactor-proof"
 version = "0.1.0"
 source-root = "src"
 
+[dependencies]
+std = { path = "../../packages/std" }
+
 [targets.app]
 kind = "executable"
 root-module = "app"

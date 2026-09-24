@@ -1,3 +1,4 @@
+use std;
 repr(C) struct NativeRead { pub count: usize, pub code: i32, pub native_code: i32 }
 extern C fn zstd_process_arg_count() -> NativeRead;
 extern C fn zstd_process_arg(index: usize, target: RawPointer, capacity: usize) -> NativeRead;
@@ -32,9 +33,9 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
         return Result.Err(new ProcessError { kind: ErrorKind.Native,
             native_code: result.native_code, required: 0 });
     }
-    const all = mem.slice(target);
-    const view = mem.subslice(all, 0, result.count);
-    match text.validate(view) {
+    const all = std.mem.slice(target);
+    const view = std.mem.subslice(all, 0, result.count);
+    match std.text.validate(view) {
         Result.Ok(value) => { return Result.Ok(Option.Some(value)); }
         Result.Err(error) => {
             return Result.Err(new ProcessError { kind: ErrorKind.InvalidText,
@@ -44,42 +45,42 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
 }
 
 pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
-    const available = mem.slice(&*target);
-    const capacity = mem.len(available);
+    const available = std.mem.slice(&*target);
+    const capacity = std.mem.len(available);
     var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
-    unsafe { result = zstd_process_arg(index, mem.raw(&mut *target), capacity); }
+    unsafe { result = zstd_process_arg(index, std.mem.raw(&mut *target), capacity); }
     return decode(result, &*target);
 }
 
 pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
     const name_capacity: usize = 1024;
-    const source = text.bytes(name);
-    const available = mem.slice(&*target);
-    const capacity = mem.len(available);
+    const source = std.text.bytes(name);
+    const available = std.mem.slice(&*target);
+    const capacity = std.mem.len(available);
     var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     var scratch: [u8; name_capacity] = [0; name_capacity];
-    var allocator = mem.fixed(&mut scratch);
-    defer mem.end(move allocator);
-    var input = mem.allocate_or_panic(&mut allocator, name_capacity, 0);
-    defer mem.release(move input);
-    if mem.len(source) > name_capacity {
+    var allocator = std.mem.fixed(&mut scratch);
+    defer std.mem.end(move allocator);
+    var input = std.mem.allocate_or_panic(&mut allocator, name_capacity, 0);
+    defer std.mem.release(move input);
+    if std.mem.len(source) > name_capacity {
         return Result.Err(new ProcessError { kind: ErrorKind.InsufficientCapacity,
-            native_code: 0, required: mem.len(source) });
+            native_code: 0, required: std.mem.len(source) });
     }
-    { const bytes = mem.slice_mut(&mut input);
+    { const bytes = std.mem.slice_mut(&mut input);
       var i: usize = 0;
-      while i < mem.len(source) { bytes[i] = source[i]; i = i + 1; }
+      while i < std.mem.len(source) { bytes[i] = source[i]; i = i + 1; }
     }
-    unsafe { result = zstd_process_env(mem.raw(&mut input), mem.len(source),
-        mem.raw(&mut *target), capacity); }
+    unsafe { result = zstd_process_env(std.mem.raw(&mut input), std.mem.len(source),
+        std.mem.raw(&mut *target), capacity); }
     return decode(result, &*target);
 }
 
 pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, ProcessError> {
-    const available = mem.slice(&*target);
-    const capacity = mem.len(available);
+    const available = std.mem.slice(&*target);
+    const capacity = std.mem.len(available);
     var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
-    unsafe { result = zstd_process_cwd(mem.raw(&mut *target), capacity); }
+    unsafe { result = zstd_process_cwd(std.mem.raw(&mut *target), capacity); }
     match decode(result, &*target) {
         Result.Ok(value) => {
             match value {

@@ -4,12 +4,12 @@ fn check() -> Result<i32, TextError> {
     const request: [u8; 4] = [71, 69, 84, 32];
     const method: [u8; 3] = [71, 69, 84];
     const other: [u8; 3] = [80, 85, 84];
-    const request_view = try text.validate(&request);
-    const method_view = try text.validate(&method);
-    const other_view = try text.validate(&other);
-    const r = text.bytes(request_view);
-    const m = text.bytes(method_view);
-    const o = text.bytes(other_view);
+    const request_view = try std.text.validate(&request);
+    const method_view = try std.text.validate(&method);
+    const other_view = try std.text.validate(&other);
+    const r = std.text.bytes(request_view);
+    const m = std.text.bytes(method_view);
+    const o = std.text.bytes(other_view);
     if !std.bytes.starts_with(r, m) { return Result.Ok(1); }
     if std.bytes.starts_with(r, o) { return Result.Ok(2); }
     if !std.bytes.equal(m, m) || std.bytes.equal(m, o) { return Result.Ok(3); }

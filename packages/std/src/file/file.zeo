@@ -1,3 +1,4 @@
+use std;
 repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32 }
 repr(C) struct NativeIo { pub count: usize, pub code: i32, pub eof: i32 }
 repr(C) struct NativePosition { pub position: i64, pub code: i32 }
@@ -32,50 +33,50 @@ fn mode_code(mode: Mode) -> i32 {
 
 pub fn open(path: Text, mode: Mode) -> Result<File, FileError> {
     const path_capacity: usize = 4096;
-    const source = text.bytes(path);
-    if mem.len(source) == 0 || mem.len(source) >= path_capacity {
+    const source = std.text.bytes(path);
+    if std.mem.len(source) == 0 || std.mem.len(source) >= path_capacity {
         return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
     }
     var backing: [u8; path_capacity] = [0; path_capacity];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var input = mem.allocate_or_panic(&mut allocator, path_capacity, 0);
-    defer mem.release(move input);
-    { const output = mem.slice_mut(&mut input);
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var input = std.mem.allocate_or_panic(&mut allocator, path_capacity, 0);
+    defer std.mem.release(move input);
+    { const output = std.mem.slice_mut(&mut input);
       var index: usize = 0;
-      while index < mem.len(source) {
+      while index < std.mem.len(source) {
           if source[index] == 0 { return Result.Err(error(ErrorKind.InvalidPath, 0, 0)); }
           output[index] = source[index];
           index = index + 1;
       }
     }
-    var result = new NativeOpen { handle: mem.raw(&mut input), code: -1 };
-    unsafe { result = zstd_file_open(mem.raw(&mut input), mem.len(source), mode_code(mode)); }
+    var result = new NativeOpen { handle: std.mem.raw(&mut input), code: -1 };
+    unsafe { result = zstd_file_open(std.mem.raw(&mut input), std.mem.len(source), mode_code(mode)); }
     if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, 0)); }
     return Result.Ok(new File { native: result.handle });
 }
 
 fn read_at(file: &mut File, target: &mut Buffer,
     offset: usize, length: usize) -> Result<ReadResult, FileError> {
-    const view = mem.slice(&*target);
-    if offset > mem.len(view) || length > mem.len(view) - offset {
+    const view = std.mem.slice(&*target);
+    if offset > std.mem.len(view) || length > std.mem.len(view) - offset {
         return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
     }
     var result = new NativeIo { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_file_read((*file).native, mem.raw(&mut *target), offset, length); }
+    unsafe { result = zstd_file_read((*file).native, std.mem.raw(&mut *target), offset, length); }
     if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, result.count)); }
     return Result.Ok(new ReadResult { count: result.count, eof: result.eof != 0 });
 }
 
 pub fn read_some(file: &mut File, target: &mut Buffer) -> Result<ReadResult, FileError> {
     var length: usize = 0;
-    { const view = mem.slice(&*target); length = mem.len(view); }
+    { const view = std.mem.slice(&*target); length = std.mem.len(view); }
     return read_at(&mut *file, &mut *target, 0, length);
 }
 
 pub fn read_exact(file: &mut File, target: &mut Buffer) -> Result<void, FileError> {
     var needed: usize = 0;
-    { const view = mem.slice(&*target); needed = mem.len(view); }
+    { const view = std.mem.slice(&*target); needed = std.mem.len(view); }
     var offset: usize = 0;
     while offset < needed {
         match read_at(&mut *file, &mut *target, offset, needed - offset) {
@@ -96,28 +97,28 @@ pub fn read_exact(file: &mut File, target: &mut Buffer) -> Result<void, FileErro
 
 pub fn write_some(file: &mut File, source: Slice) -> Result<usize, FileError> {
     const write_chunk_capacity: usize = 4096;
-    var count = mem.len(source);
+    var count = std.mem.len(source);
     if count > write_chunk_capacity { count = write_chunk_capacity; }
     var backing: [u8; write_chunk_capacity] = [0; write_chunk_capacity];
-    var allocator = mem.fixed(&mut backing);
-    defer mem.end(move allocator);
-    var input = mem.allocate_or_panic(&mut allocator, write_chunk_capacity, 0);
-    defer mem.release(move input);
-    { const output = mem.slice_mut(&mut input);
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var input = std.mem.allocate_or_panic(&mut allocator, write_chunk_capacity, 0);
+    defer std.mem.release(move input);
+    { const output = std.mem.slice_mut(&mut input);
       var index: usize = 0;
       while index < count { output[index] = source[index]; index = index + 1; }
     }
     var result = new NativeIo { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_file_write((*file).native, mem.raw(&mut input), count); }
+    unsafe { result = zstd_file_write((*file).native, std.mem.raw(&mut input), count); }
     if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, result.count)); }
     return Result.Ok(result.count);
 }
 
 pub fn write_all(file: &mut File, source: Slice) -> Result<void, FileError> {
     var offset: usize = 0;
-    const length = mem.len(source);
+    const length = std.mem.len(source);
     while offset < length {
-        const remaining = mem.subslice(source, offset, length - offset);
+        const remaining = std.mem.subslice(source, offset, length - offset);
         match write_some(&mut *file, remaining) {
             Result.Ok(count) => {
                 if count == 0 { return Result.Err(error(ErrorKind.NoProgress, 0, offset)); }
@@ -154,7 +155,7 @@ pub fn flush(file: &mut File) -> Result<void, FileError> {
 
 pub fn close(file: File) -> Result<void, FileError> {
     const native = file.native;
-    unsafe { ownership.assume_released(move file); }
+    unsafe { std.ownership.assume_released(move file); }
     var code: i32 = 0;
     unsafe { code = zstd_file_close(native); }
     if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
@@ -162,17 +163,17 @@ pub fn close(file: File) -> Result<void, FileError> {
 }
 
 pub fn contents_view<'a>(value: &'a Contents) -> Slice<'a> {
-    const all = mem.slice(&(*value).data);
-    return mem.subslice(all, 0, (*value).length);
+    const all = std.mem.slice(&(*value).data);
+    return std.mem.subslice(all, 0, (*value).length);
 }
-pub fn release_contents(value: Contents) -> void { mem.release(move value.data); }
+pub fn release_contents(value: Contents) -> void { std.mem.release(move value.data); }
 
 pub fn read_whole(path: Text, allocator: &HeapAllocator,
     maximum: usize) -> Result<Contents, FileError> {
-    const capacity = num.checked_add(maximum, 1);
-    if !num.is_ok(capacity) { return Result.Err(error(ErrorKind.TooLarge, 0, 0)); }
+    const capacity = std.num.checked_add(maximum, 1);
+    if !std.num.is_ok(capacity) { return Result.Err(error(ErrorKind.TooLarge, 0, 0)); }
     var file = try open(path, Mode.Read);
-    match mem.allocate_heap(allocator, num.value_or(capacity, 0), 0) {
+    match std.mem.allocate_heap(allocator, std.num.value_or(capacity, 0), 0) {
         Result.Ok(data) => { return read_whole_open(move file, move data, maximum); }
         Result.Err(failure) => {
             match close(move file) { Result.Ok => {} Result.Err(close_error) => {} }
@@ -202,6 +203,6 @@ fn read_whole_open(input: File, allocated: Buffer,
         Result.Ok => {}
         Result.Err(problem) => { if !failed { failure = problem; failed = true; } }
     }
-    if failed { mem.release(move data); return Result.Err(failure); }
+    if failed { std.mem.release(move data); return Result.Err(failure); }
     return Result.Ok(new Contents { data: move data, length: length });
 }
