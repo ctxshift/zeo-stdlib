@@ -2,10 +2,10 @@ manifest-version = 1
 native-sources = ["src/native/reactor.c"]
 
 [native-assets.windows-x64]
-link-inputs = ["src/native/assets/windows-x64/libuv.lib"]
+link-inputs = ["src/native/assets/windows-x64/libcurl.lib", "src/native/assets/windows-x64/libuv.lib"]
 
 [native-assets.linux-x64]
-link-inputs = ["src/native/assets/linux-x64/libuv.a"]
+link-inputs = ["src/native/assets/linux-x64/libcurl.a", "src/native/assets/linux-x64/libuv.a", "src/native/assets/linux-x64/libssl.a", "src/native/assets/linux-x64/libcrypto.a"]
 
 [package]
 name = "reactor-proof"
