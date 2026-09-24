@@ -1,0 +1,13 @@
+use core.testing as core_testing;
+
+pub fn expect(condition: bool) -> Result<void, i32> {
+    return core_testing.expect(condition);
+}
+
+pub fn expect_equal_i32(expected: i32, actual: i32) -> Result<void, i32> {
+    return core_testing.expect_equal_i32(expected, actual);
+}
+
+pub fn expect_error_code(actual: Result<void, i32>, expected: i32) -> Result<void, i32> {
+    return core_testing.expect_error_code(actual, expected);
+}

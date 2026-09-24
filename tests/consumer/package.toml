@@ -17,6 +17,10 @@ root-module = "app"
 kind = "executable"
 root-module = "tests.core"
 
+[targets.test_testing]
+kind = "executable"
+root-module = "tests.testing"
+
 [targets.test_ownership]
 kind = "executable"
 root-module = "tests.ownership"

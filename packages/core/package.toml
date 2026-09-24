@@ -33,3 +33,7 @@ root-module = "tests.path"
 [targets.test_url]
 kind = "executable"
 root-module = "tests.url"
+
+[targets.test_testing]
+kind = "executable"
+root-module = "tests.testing"

@@ -1,0 +1,7 @@
+use testing;
+
+test "hosted assertions reexport Core" {
+    try testing.expect(true);
+    try testing.expect_equal_i32(4, 2 + 2);
+    try testing.expect_error_code(Result.Err(9), 9);
+}

@@ -19,3 +19,7 @@ root-module = "tests.buffer"
 [targets.test_vector]
 kind = "executable"
 root-module = "tests.vector"
+
+[targets.test_testing]
+kind = "executable"
+root-module = "tests.testing"

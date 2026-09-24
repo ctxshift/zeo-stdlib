@@ -13,3 +13,7 @@ core = { path = "../core" }
 [targets.test_core]
 kind = "executable"
 root-module = "tests.core"
+
+[targets.test_testing]
+kind = "executable"
+root-module = "tests.testing"

@@ -1,0 +1,37 @@
+use testing;
+
+fn fail_after_registering_cleanup(cleaned: &mut bool) -> Result<void, i32> {
+    defer { *cleaned = true; }
+    try testing.expect(false);
+    return Result.Ok;
+}
+
+test "fallible assertions succeed" {
+    try testing.expect(true);
+    try testing.expect_equal_i32(42, 40 + 2);
+    try testing.expect_error_code(Result.Err(7), 7);
+}
+
+test "failed assertion returns after deferred cleanup" {
+    var cleaned = false;
+    match fail_after_registering_cleanup(&mut cleaned) {
+        Result.Ok => { try testing.expect(false); }
+        Result.Err(code) => { try testing.expect(code != 0); }
+    }
+    try testing.expect(cleaned);
+}
+
+test "typed assertion helpers reject mismatches" {
+    match testing.expect_equal_i32(1, 2) {
+        Result.Ok => { try testing.expect(false); }
+        Result.Err(code) => { try testing.expect(code != 0); }
+    }
+    match testing.expect_error_code(Result.Ok, 7) {
+        Result.Ok => { try testing.expect(false); }
+        Result.Err(code) => { try testing.expect(code != 0); }
+    }
+    match testing.expect_error_code(Result.Err(8), 7) {
+        Result.Ok => { try testing.expect(false); }
+        Result.Err(code) => { try testing.expect(code != 0); }
+    }
+}

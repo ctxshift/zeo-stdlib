@@ -1,0 +1,7 @@
+use std.testing as testing;
+
+test "external consumer uses hosted assertions" {
+    try testing.expect(true);
+    try testing.expect_equal_i32(11, 5 + 6);
+    try testing.expect_error_code(Result.Err(13), 13);
+}

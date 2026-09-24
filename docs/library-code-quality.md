@@ -36,23 +36,20 @@ would allow small write helpers while preserving alias checks.
 
 ## Tests
 
-Current `zeo test` discovers `test_*` manifest targets, each with its own
-`main()`. Assertions are manual exit codes, so a failure gives a target and
-exit status rather than a named assertion and source location. The intended
-language feature (zeo-139) is source-level named declarations, for example:
+`zeo test` discovers named declarations in `test_*` manifest targets and
+runs each independently. Core supplies fallible assertion functions:
 
 ```zeo
 test "URL rejects an overflowing port" {
-    try testing.expect_error(url.parse("http://a:99999999999999999999"),
-        url.UrlError.InvalidPort);
+    try testing.expect(1 + 1 == 2);
 }
 ```
 
-`zeo test` should discover and run declarations independently, support filtering,
-and report failures at the declaration and assertion site. Test declarations
-should stay out of normal builds. An assertion module and owned temporary
-fixtures can then live in the library (zstd-44), while the compiler remains the
-runner. This needs no macro system or general `comptime` feature for discovery.
+The compiler reports a failing `try` site after deferred cleanup. Test
+declarations stay out of normal builds. Core owns assertions, hosted std
+reexports them and will provide owned temporary fixtures, and the compiler
+remains the runner. The current typed helpers and limits are documented in
+[testing.md](testing.md).
 
 The shape follows [Zig's named test declarations](https://ziglang.org/documentation/master/#Test-Declarations)
 and [Rust's per-test reporting](https://doc.rust-lang.org/rust-by-example/testing/unit_testing.html),
