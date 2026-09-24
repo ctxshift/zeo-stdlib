@@ -1,4 +1,4 @@
-use std.random;
+use std;
 
 fn check() -> Result<i32, AllocError> {
     var backing: [u8; 32] = [0; 32];
@@ -6,7 +6,7 @@ fn check() -> Result<i32, AllocError> {
     defer mem.end(move allocator);
     var output = try mem.allocate(&mut allocator, 32, 165);
     defer mem.release(move output);
-    match random.fill(&mut output) {
+    match std.random.fill(&mut output) {
         Result.Ok => {}
         Result.Err(error) => { return Result.Ok(1); }
     }

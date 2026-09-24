@@ -57,7 +57,10 @@ zeo build tests/consumer/package.toml -o tests/consumer/build/app.exe --target a
 ```
 
 The consumer depends on `std` only through `package.toml`; `std` depends on
-`core`. Its build outputs stay under `tests/consumer/build/`. No command uses a
+`core`. Consumer source uses `use std;` and calls members such as
+`std.testing.expect(...)`; the manifest dependency does not import a name into
+source. Portable projects omit both the dependency and import, with no
+`no_std` mode needed. Its build outputs stay under `tests/consumer/build/`. No command uses a
 compiler-repository script or imports compiler implementation code. The public
 `std.console` module provides `print`, `println`, `eprint`, and `eprintln` for
 UTF-8 Text. Output uses fixed local storage and reports native write errors.

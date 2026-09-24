@@ -1,5 +1,4 @@
-use std.ascii;
-use std.bytes;
+use std;
 
 fn check() -> Result<i32, TextError> {
     const request: [u8; 4] = [71, 69, 84, 32];
@@ -11,10 +10,10 @@ fn check() -> Result<i32, TextError> {
     const r = text.bytes(request_view);
     const m = text.bytes(method_view);
     const o = text.bytes(other_view);
-    if !bytes.starts_with(r, m) { return Result.Ok(1); }
-    if bytes.starts_with(r, o) { return Result.Ok(2); }
-    if !bytes.equal(m, m) || bytes.equal(m, o) { return Result.Ok(3); }
-    if ascii.to_lower(request[0]) != 103 || !ascii.is_digit(55) { return Result.Ok(4); }
+    if !std.bytes.starts_with(r, m) { return Result.Ok(1); }
+    if std.bytes.starts_with(r, o) { return Result.Ok(2); }
+    if !std.bytes.equal(m, m) || std.bytes.equal(m, o) { return Result.Ok(3); }
+    if std.ascii.to_lower(request[0]) != 103 || !std.ascii.is_digit(55) { return Result.Ok(4); }
     return Result.Ok(0);
 }
 

@@ -1,9 +1,9 @@
+use std;
 
-use std.testing as testing;
 
 test "HTTP methods map to native codes" {
-    try testing.expect(method_code(Method.Get) == 0);
-    try testing.expect(method_code(Method.Options) == 6);
+    try std.testing.expect(method_code(Method.Get) == 0);
+    try std.testing.expect(method_code(Method.Options) == 6);
 }
 
 test "invalid HTTP URL fails" {
@@ -12,7 +12,7 @@ test "invalid HTTP URL fails" {
         Result.Err(_) => {}
         Result.Ok(response) => {
             _ = close(move response);
-            try testing.expect(false);
+            try std.testing.expect(false);
         }
     }
 }

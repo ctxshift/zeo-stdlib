@@ -16,16 +16,23 @@ own package, so they exercise the published boundary. The
 consumer cannot call Core's private `digit_count` helper.
 
 Core provides fallible assertions without requiring hosted services;
-`std.testing` reexports them for hosted projects:
+`std.testing` reexports them for hosted projects. A hosted project's
+`package.toml` declares `std`, then the source imports that package explicitly:
 
 ```zeo
-use core.testing as testing;
+use std;
 
 test "arithmetic" {
-    try testing.expect(2 + 2 == 4);
-    try testing.expect_equal_i32(4, 2 + 2);
+    try std.testing.expect(2 + 2 == 4);
+    try std.testing.expect_equal_i32(4, 2 + 2);
 }
 ```
+
+`use std;` makes the package namespace available; it does not import all of
+its members as bare names. Core and std's own tests import their local testing
+modules, because those packages cannot depend on hosted std. A package
+dependency alone does not add an implicit source import, so a `no_std` opt-out
+is unnecessary: omit the dependency and `use std;` in portable projects.
 
 `expect` returns `Result<void, i32>`. A failed `try` reports its source location
 and exits the selected test after deferred cleanup runs. `expect_equal_i32`

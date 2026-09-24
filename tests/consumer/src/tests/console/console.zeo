@@ -1,11 +1,11 @@
-use std.console;
+use std;
 
 test "console writes UTF-8 to both streams" {
-    match console.println("Zeo café") {
+    match std.console.println("Zeo café") {
         Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }
-    match console.eprintln("error Ω") {
+    match std.console.eprintln("error Ω") {
         Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }

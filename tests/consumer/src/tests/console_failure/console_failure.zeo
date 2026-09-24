@@ -1,11 +1,11 @@
-use std.console;
+use std;
 
 extern C fn zstd_test_close_stdout() -> void;
 
 test "console reports native write errors" {
     // The test shim closes only the process descriptor, so stdio remains live.
     unsafe { zstd_test_close_stdout(); }
-    match console.print("fail") {
+    match std.console.print("fail") {
         Result.Ok => { test.expect(false); }
         Result.Err(error) => { test.expect(error.native_code != 0); }
     }
