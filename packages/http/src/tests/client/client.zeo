@@ -1,12 +1,12 @@
 use client;
 
-fn main() -> i32 {
+test "invalid HTTP URL fails" {
     const owner = client.open();
     match client.get(move owner, "http://example.invalid", 1000) {
-        Result.Err(_) => { return 0; }
+        Result.Err(_) => {}
         Result.Ok(response) => {
             _ = client.close(move response);
-            return 1;
+            test.expect(false);
         }
     }
 }

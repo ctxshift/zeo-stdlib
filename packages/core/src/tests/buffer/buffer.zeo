@@ -36,9 +36,9 @@ fn check() -> Result<i32, AllocError> {
     return Result.Ok(0);
 }
 
-fn main() -> i32 {
+test "fixed and heap byte buffers" {
     match check() {
-        Result.Ok(code) => { return code; }
-        Result.Err(error) => { return 99; }
+        Result.Ok(code) => { test.expect(code == 0); }
+        Result.Err(error) => { test.expect(false); }
     }
 }

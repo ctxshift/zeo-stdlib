@@ -2,10 +2,10 @@ use ascii;
 use bytes;
 
 fn check() -> Result<i32, TextError> {
-    if !ascii.is_digit(48) || !ascii.is_digit(57) { return Result.Ok(1); }
-    if ascii.is_digit(47) || ascii.is_digit(58) { return Result.Ok(2); }
-    if ascii.to_lower(65) != 97 || ascii.to_lower(90) != 122 { return Result.Ok(3); }
-    if ascii.to_lower(97) != 97 || ascii.to_lower(200) != 200 { return Result.Ok(4); }
+    if !ascii.is_digit(b'0') || !ascii.is_digit(b'9') { return Result.Ok(1); }
+    if ascii.is_digit(b'/') || ascii.is_digit(b':') { return Result.Ok(2); }
+    if ascii.to_lower(b'A') != b'a' || ascii.to_lower(b'Z') != b'z' { return Result.Ok(3); }
+    if ascii.to_lower(b'a') != b'a' || ascii.to_lower(200) != 200 { return Result.Ok(4); }
 
     const empty: [u8; 0] = [];
     const word: [u8; 3] = [65, 0, 90];
@@ -30,9 +30,9 @@ fn check() -> Result<i32, TextError> {
 }
 
 test "ASCII classification" {
-    test.expect(ascii.is_digit(48));
-    test.expect(!ascii.is_digit(47));
-    test.expect(ascii.to_lower(65) == 97);
+    test.expect(ascii.is_digit(b'0'));
+    test.expect(!ascii.is_digit(b'/'));
+    test.expect(ascii.to_lower(b'A') == b'a');
 }
 
 test "core text and byte helpers" {

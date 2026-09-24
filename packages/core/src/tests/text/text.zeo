@@ -1,6 +1,6 @@
 use text as core_text;
 
-fn main() -> i32 {
+fn check() -> i32 {
     const input: [u8; 4] = [65, 195, 169, 66];
     match text.validate(&input) {
         Result.Ok(value) => {
@@ -107,4 +107,8 @@ fn main() -> i32 {
         Result.Err(error) => { return 22; }
     }
     return 0;
+}
+
+test "UTF-8 scalar and text operations" {
+    test.expect(check() == 0);
 }
