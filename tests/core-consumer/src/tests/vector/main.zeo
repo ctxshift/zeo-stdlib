@@ -1,0 +1,39 @@
+use core.vector as vectors;
+use core.string_builder as strings;
+
+fn check() -> Result<i32, AllocError> {
+    var backing = [region.storage(i32); 1];
+    var values = new vectors.Vec<i32> { data: storage.fixed(&mut backing) };
+    defer vectors.release::<i32>(move values);
+    match vectors.push::<i32>(&mut values, 41) {
+        Result.Ok => {}
+        Result.Err(item) => { return Result.Ok(1); }
+    }
+    match vectors.push::<i32>(&mut values, 42) {
+        Result.Ok => { return Result.Ok(2); }
+        Result.Err(item) => { if item != 42 { return Result.Ok(3); } }
+    }
+    match vectors.pop::<i32>(&mut values) {
+        Option.Some(item) => { if item != 41 { return Result.Ok(4); } }
+        Option.None => { return Result.Ok(5); }
+    }
+
+    var heap = mem.heap();
+    defer mem.end(move heap);
+    var builder = try strings.heap(&heap, 0);
+    defer strings.release(move builder);
+    try strings.append(&mut builder, "hello ");
+    try strings.append(&mut builder, "世界");
+    match strings.view(&builder) {
+        Result.Ok(output) => { if text.len(output) != 12 { return Result.Ok(6); } }
+        Result.Err(error) => { return Result.Ok(7); }
+    }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 99; }
+    }
+}

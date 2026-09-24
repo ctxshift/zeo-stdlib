@@ -1,0 +1,45 @@
+pub struct Vec<T> { pub data: VectorStorage<T> }
+
+pub fn heap<'a, T>(allocator: &'a HeapAllocator, capacity: usize) -> Result<Vec<T>, AllocError> {
+    const data: VectorStorage<T> = try storage.heap(allocator, capacity);
+    return Result.Ok(new Vec<T> { data: move data });
+}
+
+pub fn len<T>(value: &Vec<T>) -> usize { return storage.len(&(*value).data); }
+pub fn capacity<T>(value: &Vec<T>) -> usize { return storage.capacity(&(*value).data); }
+
+pub fn reserve<T>(value: &mut Vec<T>, additional: usize) -> Result<void, AllocError> {
+    const length = len::<T>(&*value);
+    const maximum: usize = 18446744073709551615;
+    if additional > maximum - length { return Result.Err(AllocError.OutOfMemory); }
+    const required = length + additional;
+    const available = capacity::<T>(&*value);
+    if required <= available { return Result.Ok(); }
+    var next = available;
+    if next == 0 { next = 1; }
+    while next < required {
+        if next > maximum / 2 { next = required; break; }
+        next = next * 2;
+    }
+    match storage.grow(&mut (*value).data, next) {
+        Result.Ok => {}
+        Result.Err(error) => {
+            if next == required { return Result.Err(error); }
+            try storage.grow(&mut (*value).data, required);
+        }
+    }
+    return Result.Ok();
+}
+
+pub fn push<T>(value: &mut Vec<T>, item: T) -> Result<void, T> {
+    match reserve::<T>(&mut *value, 1) {
+        Result.Ok => {}
+        Result.Err(error) => { return Result.Err(move item); }
+    }
+    return storage.push(&mut (*value).data, move item);
+}
+
+pub fn pop<T>(value: &mut Vec<T>) -> Option<T> { return storage.pop(&mut (*value).data); }
+pub fn get<'a, T>(value: &'a Vec<T>, index: usize) -> &'a T { return storage.get(&(*value).data, index); }
+pub fn get_mut<'a, T>(value: &'a mut Vec<T>, index: usize) -> &'a mut T { return storage.get_mut(&mut (*value).data, index); }
+pub fn release<T>(value: Vec<T>) -> void { storage.end(move value.data); }

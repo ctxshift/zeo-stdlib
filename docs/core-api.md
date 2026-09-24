@@ -84,6 +84,25 @@ The Core package test and an independent consumer test exercise fixed storage,
 heap growth, allocation failure, preserved contents, and explicit release on
 Windows x64 and WSL Linux x64.
 
+## Vectors and UTF-8 builders
+
+`core.vector.Vec<T>` owns typed `VectorStorage<T>`. Use `vector.heap<T>` with an
+explicit heap allocator, or construct `Vec<T>` with `storage.fixed` for caller
+owned fixed slots. The storage field is public because fixed backing arrays
+cannot currently cross a Zeo function return while preserving their borrow.
+`push` grows capacity as needed and returns the original item on allocation
+failure. `reserve` retains existing elements on failure. `pop` transfers an
+element to the caller; `get` and `get_mut` borrow it. Empty the vector and
+release any owned elements before `release` ends the storage. The heap must
+remain live until then.
+
+`core.string_builder.StringBuilder` owns a byte buffer but accepts only
+validated `Text` through `append`. `view` returns borrowed validated `Text`;
+it may return `TextError` if the compiler's validation rejects the bytes.
+`clear` retains capacity and `release` consumes the builder. Fixed and heap
+constructors follow the byte buffer's allocation contract. Package and
+independent consumer tests cover both hosts and multibyte UTF-8.
+
 ## Portable paths
 
 `core.path` provides lexical helpers for UTF-8 paths with `/` separators.

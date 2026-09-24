@@ -15,3 +15,7 @@ root-module = "app"
 [targets.test_buffer]
 kind = "executable"
 root-module = "tests.buffer"
+
+[targets.test_vector]
+kind = "executable"
+root-module = "tests.vector"
