@@ -59,6 +59,7 @@ def main() -> None:
         '[dependencies]\n'
         'http = { registry = "zeo", package = "zeo-http", version = "0.1.0" }\n'
         '[targets.app]\nkind = "executable"\nroot-module = "app"\n'
+        '[targets.test_http]\nkind = "executable"\nroot-module = "app"\n'
     )
     shutil.copyfile(ROOT / "tests/http-client-consumer/src/app/main.zeo",
                     app / "main.zeo")
@@ -91,6 +92,12 @@ def main() -> None:
             str(ROOT / "tests/http-fixture/serve.py"), str(ZEO), "run",
             str(project / "package.toml"), "--target", "app",
             "--profile", profile, "--locked")
+    run(str(ZEO), "test", str(console_project / "package.toml"),
+        "--profile", "iteration", "--locked")
+    run("uv", "run", "--with", "h2==4.3.0", "python",
+        str(ROOT / "tests/http-fixture/serve.py"), str(ZEO), "test",
+        str(project / "package.toml"), "--target", "test_http",
+        "--profile", "iteration", "--locked")
     print(f"Preview fetch and run passed: {project}")
 
 
