@@ -1,7 +1,18 @@
 use url as core_url;
 use bytes;
 
+fn check_long_port() -> i32 {
+    match core_url.parse("http://a:99999999999999999999") {
+        Result.Ok(parsed) => { return 36; }
+        Result.Err(error) => {
+            match error { core_url.UrlError.InvalidPort => { return 0; } _ => { return 37; } }
+        }
+    }
+}
+
 fn check() -> Result<i32, TextError> {
+    const port_result = check_long_port();
+    if port_result != 0 { return Result.Ok(port_result); }
     const full_bytes: [u8; 39] = [104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 111, 114, 103, 58, 56, 52, 52, 51, 47, 97, 37, 50, 48, 98, 63, 120, 61, 49, 35, 102, 114, 97, 103];
     const full = try text.validate(&full_bytes);
     var backing: [u8; 64] = [0; 64];

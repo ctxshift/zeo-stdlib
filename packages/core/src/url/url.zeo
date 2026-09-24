@@ -106,24 +106,41 @@ fn optional_part<'a>(source: Text<'a>, present: bool, start: usize, end: usize) 
     return Result.Ok(Option.Some(try part(source, start, end)));
 }
 
-pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
-    const bytes = text.bytes(source);
+struct ParsedScheme { scheme: Scheme, start: usize }
+struct ParsedAuthority { end: usize, host_end: usize, port: Option<u16> }
+
+fn parse_scheme(bytes: Slice) -> Result<ParsedScheme, UrlError> {
     const length = mem.len(bytes);
-    var scheme = Scheme.Http;
-    var start: usize = 0;
     if length >= 7 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
         && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
         && bytes[4] == COLON && bytes[5] == SLASH && bytes[6] == SLASH {
-        start = 7;
-    } else if length >= 8 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
+        return Result.Ok(new ParsedScheme { scheme: Scheme.Http, start: 7 });
+    }
+    if length >= 8 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
         && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
         && lower(bytes[4]) == 115 && bytes[5] == COLON
         && bytes[6] == SLASH && bytes[7] == SLASH {
-        scheme = Scheme.Https;
-        start = 8;
-    } else {
-        return Result.Err(UrlError.InvalidScheme);
+        return Result.Ok(new ParsedScheme { scheme: Scheme.Https, start: 8 });
     }
+    return Result.Err(UrlError.InvalidScheme);
+}
+
+fn parse_port(bytes: Slice, start: usize, end: usize) -> Result<u16, UrlError> {
+    var number: u32 = 0;
+    var index = start;
+    while index < end {
+        const byte = bytes[index];
+        if byte < DIGIT_ZERO || byte > DIGIT_NINE { return Result.Err(UrlError.InvalidPort); }
+        const digit = num.assert_exact(u32, byte - DIGIT_ZERO);
+        if number > (MAX_PORT - digit) / DECIMAL_RADIX { return Result.Err(UrlError.InvalidPort); }
+        number = number * DECIMAL_RADIX + digit;
+        index = index + 1;
+    }
+    return Result.Ok(num.assert_exact(u16, number));
+}
+
+fn parse_authority(bytes: Slice, start: usize) -> Result<ParsedAuthority, UrlError> {
+    const length = mem.len(bytes);
     var authority_end = start;
     while authority_end < length && bytes[authority_end] != SLASH
         && bytes[authority_end] != QUESTION_MARK && bytes[authority_end] != HASH {
@@ -163,20 +180,20 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
     if host_end == start { return Result.Err(UrlError.MissingHost); }
     var port: Option<u16> = Option.None;
     if port_start < authority_end {
-        var number: u32 = 0;
-        var index = port_start;
-        while index < authority_end {
-            const byte = bytes[index];
-            if byte < DIGIT_ZERO || byte > DIGIT_NINE { return Result.Err(UrlError.InvalidPort); }
-            number = number * DECIMAL_RADIX + num.assert_exact(u32, byte - DIGIT_ZERO);
-            if number > MAX_PORT { return Result.Err(UrlError.InvalidPort); }
-            index = index + 1;
-        }
-        port = Option.Some(num.assert_exact(u16, number));
+        port = Option.Some(try parse_port(bytes, port_start, authority_end));
     } else if host_end < authority_end {
         return Result.Err(UrlError.InvalidPort);
     }
-    const host = try part(source, start, host_end);
+    return Result.Ok(new ParsedAuthority { end: authority_end, host_end: host_end, port: port });
+}
+
+pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
+    const bytes = text.bytes(source);
+    const length = mem.len(bytes);
+    const scheme = try parse_scheme(bytes);
+    const authority = try parse_authority(bytes, scheme.start);
+    const authority_end = authority.end;
+    const host = try part(source, scheme.start, authority.host_end);
     var path_end = authority_end;
     while path_end < length && bytes[path_end] != QUESTION_MARK && bytes[path_end] != HASH { path_end = path_end + 1; }
     if path_end > authority_end && bytes[authority_end] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
@@ -202,7 +219,7 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
     }
     const fragment = try optional_part(source, has_fragment, fragment_start, length);
     return Result.Ok(new Url {
-        scheme: scheme, host: host, port: port, path: path,
+        scheme: scheme.scheme, host: host, port: authority.port, path: path,
         query: query, fragment: fragment,
     });
 }
@@ -237,7 +254,7 @@ fn port_digits(port: u16) -> usize {
     return length;
 }
 
-pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
+fn validate_format(value: Url) -> Result<void, UrlError> {
     try validate_host(value.host);
     const path = text.bytes(value.path);
     if mem.len(path) > 0 && path[0] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
@@ -250,7 +267,10 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
         Option.Some(fragment) => { try valid_component(text.bytes(fragment), ComponentKind.QueryOrFragment); }
         Option.None => {}
     }
-    const capacity = mem.len(output);
+    return Result.Ok;
+}
+
+fn formatted_length(value: Url, capacity: usize) -> Result<usize, UrlError> {
     var length: usize = 7;
     match value.scheme { Scheme.Http => {} Scheme.Https => { length = 8; } }
     length = try reserve(length, text.len(value.host), capacity);
@@ -258,7 +278,7 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
         Option.Some(port) => { length = try reserve(length, 1 + port_digits(port), capacity); }
         Option.None => {}
     }
-    length = try reserve(length, mem.len(path), capacity);
+    length = try reserve(length, text.len(value.path), capacity);
     match value.query {
         Option.Some(query) => { length = try reserve(length, 1 + text.len(query), capacity); }
         Option.None => {}
@@ -268,6 +288,13 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
         Option.None => {}
     }
     if length > capacity { return Result.Err(UrlError.InsufficientCapacity); }
+    return Result.Ok(length);
+}
+
+pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
+    try validate_format(value);
+    const length = try formatted_length(value, mem.len(output));
+    const path = text.bytes(value.path);
     output[0] = 104; output[1] = 116; output[2] = 116; output[3] = 112;
     var index: usize = 4;
     match value.scheme {
