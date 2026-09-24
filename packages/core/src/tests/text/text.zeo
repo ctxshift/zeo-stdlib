@@ -1,111 +1,80 @@
 use text as core_text;
 const E_ACUTE_SCALAR: u32 = 233;
 
-fn check() -> i32 {
-    const input = b"A\xC3\xA9B";
-    match text.validate(input) {
-        Result.Ok(value) => {
-            match core_text.next_scalar(value, 1) {
-                Result.Ok(found) => {
-                    match found {
-                        Option.Some(scalar) => {
-                            if scalar.value != E_ACUTE_SCALAR || scalar.next_byte != 3 { return 1; }
-                        }
-                        Option.None => { return 2; }
-                    }
+test "UTF-8 scalar iteration reports the next byte" {
+    match core_text.next_scalar("AéB", 1) {
+        Result.Ok(found) => {
+            match found {
+                Option.Some(scalar) => {
+                    test.expect(scalar.value == E_ACUTE_SCALAR);
+                    test.expect(scalar.next_byte == 3);
                 }
-                Result.Err(error) => { return 3; }
-            }
-            match core_text.next_scalar(value, 2) {
-                Result.Ok(found) => { return 4; }
-                Result.Err(error) => {
-                    match error { core_text.BoundaryError.InsideScalar => {} _ => { return 5; } }
-                }
-            }
-            match core_text.next_scalar(value, 4) {
-                Result.Ok(found) => {
-                    match found { Option.None => {} _ => { return 6; } }
-                }
-                Result.Err(error) => { return 7; }
-            }
-            match core_text.next_scalar(value, 5) {
-                Result.Ok(found) => { return 23; }
-                Result.Err(error) => {
-                    match error { core_text.BoundaryError.OutOfRange => {} _ => { return 24; } }
-                }
-            }
-
-            const target = b"\xC3\xA9";
-            match text.validate(target) {
-                Result.Ok(needle) => {
-                    match core_text.find(value, needle) {
-                        Option.Some(offset) => { if offset != 1 { return 8; } }
-                        Option.None => { return 9; }
-                    }
-                    if core_text.compare(value, needle) >= 0 { return 10; }
-                }
-                Result.Err(error) => { return 11; }
+                Option.None => { test.expect(false); }
             }
         }
-        Result.Err(error) => { return 12; }
+        Result.Err(error) => { test.expect(false); }
     }
-    match text.validate(b"") {
-        Result.Ok(value) => {
-            match core_text.next_scalar(value, 0) {
-                Result.Ok(found) => {
-                    match found { Option.None => {} _ => { return 25; } }
-                }
-                Result.Err(error) => { return 26; }
-            }
-            match core_text.trim(value) {
-                Result.Ok(trimmed) => { if text.len(trimmed) != 0 { return 27; } }
-                Result.Err(error) => { return 28; }
-            }
-            match core_text.find(value, value) {
-                Option.Some(offset) => { if offset != 0 { return 29; } }
-                Option.None => { return 30; }
-            }
-        }
-        Result.Err(error) => { return 31; }
+    match core_text.next_scalar("AéB", 4) {
+        Result.Ok(found) => { match found { Option.None => {} _ => { test.expect(false); } } }
+        Result.Err(error) => { test.expect(false); }
     }
-
-    match text.validate(b" A\xC3\xA9 ") {
-        Result.Ok(value) => {
-            match core_text.trim(value) {
-                Result.Ok(trimmed) => {
-                    if text.len(trimmed) != 3 { return 13; }
-                    const bytes = text.bytes(trimmed);
-                    if bytes[0] != b'A' || bytes[2] != b'\xA9' { return 14; }
-                }
-                Result.Err(error) => { return 15; }
-            }
-        }
-        Result.Err(error) => { return 16; }
-    }
-
-    match text.validate(b"A\xC3\xA9,B") {
-        Result.Ok(value) => {
-            match text.validate(b",") {
-                Result.Ok(delimiter) => {
-                    match core_text.split_once(value, delimiter) {
-                        Result.Ok(parts) => {
-                            if text.len(parts.0) != 3 { return 17; }
-                            match parts.1 {
-                                Option.Some(rest) => { if text.len(rest) != 1 { return 18; } }
-                                Option.None => { return 19; }
-                            }
-                        }
-                        Result.Err(error) => { return 20; }
-                    }
-                }
-                Result.Err(error) => { return 21; }
-            }
-        }
-        Result.Err(error) => { return 22; }
-    }
-    return 0;
 }
 
-test "UTF-8 scalar and text operations" {
-    test.expect(check() == 0);
+test "UTF-8 scalar iteration rejects invalid boundaries" {
+    match core_text.next_scalar("AéB", 2) {
+        Result.Ok(found) => { test.expect(false); }
+        Result.Err(error) => { match error { core_text.BoundaryError.InsideScalar => {} _ => { test.expect(false); } } }
+    }
+    match core_text.next_scalar("AéB", 5) {
+        Result.Ok(found) => { test.expect(false); }
+        Result.Err(error) => { match error { core_text.BoundaryError.OutOfRange => {} _ => { test.expect(false); } } }
+    }
+}
+
+test "UTF-8 text can be found and compared" {
+    match core_text.find("AéB", "é") {
+        Option.Some(offset) => { test.expect(offset == 1); }
+        Option.None => { test.expect(false); }
+    }
+    test.expect(core_text.compare("AéB", "é") < 0);
+}
+
+test "empty UTF-8 text has no scalar and trims to empty" {
+    match core_text.next_scalar("", 0) {
+        Result.Ok(found) => { match found { Option.None => {} _ => { test.expect(false); } } }
+        Result.Err(error) => { test.expect(false); }
+    }
+    match core_text.trim("") {
+        Result.Ok(trimmed) => { test.expect(text.len(trimmed) == 0); }
+        Result.Err(error) => { test.expect(false); }
+    }
+    match core_text.find("", "") {
+        Option.Some(offset) => { test.expect(offset == 0); }
+        Option.None => { test.expect(false); }
+    }
+}
+
+test "UTF-8 text trims surrounding spaces" {
+    match core_text.trim(" Aé ") {
+        Result.Ok(trimmed) => {
+            test.expect(text.len(trimmed) == 3);
+            const bytes = text.bytes(trimmed);
+            test.expect(bytes[0] == b'A');
+            test.expect(bytes[2] == b'\xA9');
+        }
+        Result.Err(error) => { test.expect(false); }
+    }
+}
+
+test "UTF-8 text splits at a delimiter" {
+    match core_text.split_once("Aé,B", ",") {
+        Result.Ok(parts) => {
+            test.expect(text.len(parts.0) == 3);
+            match parts.1 {
+                Option.Some(rest) => { test.expect(text.len(rest) == 1); }
+                Option.None => { test.expect(false); }
+            }
+        }
+        Result.Err(error) => { test.expect(false); }
+    }
 }
