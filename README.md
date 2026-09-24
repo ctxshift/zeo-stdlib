@@ -34,5 +34,6 @@ compiler-repository script or imports compiler implementation code. The public
 output and file interfaces, including their native boundary, are being designed
 before implementation.
 
-The [MVP scope and release proof](docs/mvp-scope.md) describe the planned
-Core, hosted, and HTTP packages and the staged preview path.
+The [MVP specification](docs/mvp-spec.md) defines the developer stories,
+implementation decisions, and release tests. The [scope and release proof](docs/mvp-scope.md)
+summarize the planned Core, hosted, and HTTP packages and staged preview path.
