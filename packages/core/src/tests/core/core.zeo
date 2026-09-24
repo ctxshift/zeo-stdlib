@@ -8,10 +8,10 @@ fn check() -> Result<i32, TextError> {
     if ascii.to_lower(b'a') != b'a' || ascii.to_lower(200) != 200 { return Result.Ok(4); }
 
     const empty: [u8; 0] = [];
-    const word: [u8; 3] = [65, 0, 90];
-    const same: [u8; 3] = [65, 0, 90];
-    const different: [u8; 3] = [65, 0, 89];
-    const prefix: [u8; 2] = [65, 0];
+    const word: [u8; 3] = [b'A', 0, b'Z'];
+    const same: [u8; 3] = [b'A', 0, b'Z'];
+    const different: [u8; 3] = [b'A', 0, b'Y'];
+    const prefix: [u8; 2] = [b'A', 0];
     const empty_view = try text.validate(&empty);
     const word_view = try text.validate(&word);
     const same_view = try text.validate(&same);

@@ -16,10 +16,8 @@ fn check() -> Result<i32, TextError> {
     defer mem.end(move tiny_allocator);
     var tiny = mem.allocate_or_panic(&mut tiny_allocator, 1, 0);
     defer mem.release(move tiny);
-    { const view = mem.slice_mut(&mut tiny); view[0] = 88; }
-    const digits: [u8; 4] = [49, 50, 51, 52];
-    const value = try text.validate(&digits);
-    match numbers.parse_u128(value) {
+    { const view = mem.slice_mut(&mut tiny); view[0] = b'X'; }
+    match numbers.parse_u128("1234") {
         Result.Ok(number) => { if number != 1234 { return Result.Ok(1); } }
         Result.Err(error) => { return Result.Ok(2); }
     }
@@ -34,18 +32,15 @@ fn check() -> Result<i32, TextError> {
         Result.Ok(number) => { if number != 340282366920938463463374607431768211455 { return Result.Ok(5); } }
         Result.Err(error) => { return Result.Ok(6); }
     }
-    const overflow: [u8; 40] = [51, 52, 48, 50, 56, 50, 51, 54, 54, 57, 50, 48, 57, 51, 56, 52, 54, 51, 52, 54, 51, 51, 55, 52, 54, 48, 55, 52, 51, 49, 55, 54, 56, 50, 49, 49, 52, 53, 54, 48];
-    match numbers.parse_u128(try text.validate(&overflow)) {
+    match numbers.parse_u128("3402823669209384634633746074317682114560") {
         Result.Ok(number) => { return Result.Ok(7); }
         Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { return Result.Ok(8); } } }
     }
-    const invalid: [u8; 3] = [49, 50, 120];
-    match numbers.parse_u128(try text.validate(&invalid)) {
+    match numbers.parse_u128("12x") {
         Result.Ok(number) => { return Result.Ok(9); }
         Result.Err(error) => { match error { numbers.ParseError.InvalidDigit => {} _ => { return Result.Ok(10); } } }
     }
-    const empty: [u8; 0] = [];
-    match numbers.parse_i128(try text.validate(&empty)) {
+    match numbers.parse_i128("") {
         Result.Ok(number) => { return Result.Ok(11); }
         Result.Err(error) => { match error { numbers.ParseError.Empty => {} _ => { return Result.Ok(12); } } }
     }
@@ -67,7 +62,7 @@ fn check() -> Result<i32, TextError> {
         Result.Err(error) => { match error { numbers.FormatError.InsufficientCapacity => {} } }
     }
     const tiny_view = mem.slice(&tiny);
-    if tiny_view[0] != 88 { return Result.Ok(19); }
+    if tiny_view[0] != b'X' { return Result.Ok(19); }
     return Result.Ok(0);
 }
 

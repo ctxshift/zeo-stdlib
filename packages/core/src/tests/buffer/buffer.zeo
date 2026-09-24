@@ -6,19 +6,19 @@ fn check() -> Result<i32, AllocError> {
     defer mem.end(move allocator);
     var output = try bytes.fixed(&mut allocator, 0);
     defer bytes.release(move output);
-    try bytes.push(&mut output, 65);
+    try bytes.push(&mut output, b'A');
     try bytes.append(&mut output, text.bytes("BCDE"));
     if bytes.len(&output) != 5 || bytes.capacity(&output) != 5 { return Result.Ok(1); }
     {
         const view = bytes.view(&output);
-        if view[0] != 65 || view[4] != 69 { return Result.Ok(2); }
+        if view[0] != b'A' || view[4] != b'E' { return Result.Ok(2); }
     }
-    match bytes.push(&mut output, 70) {
+    match bytes.push(&mut output, b'F') {
         Result.Ok => { return Result.Ok(3); }
         Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
     }
     if bytes.len(&output) != 5 { return Result.Ok(4); }
-    { const view = bytes.view(&output); if view[4] != 69 { return Result.Ok(7); } }
+    { const view = bytes.view(&output); if view[4] != b'E' { return Result.Ok(7); } }
     bytes.clear(&mut output);
     if bytes.len(&output) != 0 { return Result.Ok(5); }
 

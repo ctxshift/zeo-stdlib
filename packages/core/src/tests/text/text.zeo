@@ -1,14 +1,15 @@
 use text as core_text;
+const E_ACUTE_SCALAR: u32 = 233;
 
 fn check() -> i32 {
-    const input: [u8; 4] = [65, 195, 169, 66];
-    match text.validate(&input) {
+    const input = b"A\xC3\xA9B";
+    match text.validate(input) {
         Result.Ok(value) => {
             match core_text.next_scalar(value, 1) {
                 Result.Ok(found) => {
                     match found {
                         Option.Some(scalar) => {
-                            if scalar.value != 233 || scalar.next_byte != 3 { return 1; }
+                            if scalar.value != E_ACUTE_SCALAR || scalar.next_byte != 3 { return 1; }
                         }
                         Option.None => { return 2; }
                     }
@@ -34,8 +35,8 @@ fn check() -> i32 {
                 }
             }
 
-            const target: [u8; 2] = [195, 169];
-            match text.validate(&target) {
+            const target = b"\xC3\xA9";
+            match text.validate(target) {
                 Result.Ok(needle) => {
                     match core_text.find(value, needle) {
                         Option.Some(offset) => { if offset != 1 { return 8; } }
@@ -48,8 +49,7 @@ fn check() -> i32 {
         }
         Result.Err(error) => { return 12; }
     }
-    const empty: [u8; 0] = [];
-    match text.validate(&empty) {
+    match text.validate(b"") {
         Result.Ok(value) => {
             match core_text.next_scalar(value, 0) {
                 Result.Ok(found) => {
@@ -69,14 +69,13 @@ fn check() -> i32 {
         Result.Err(error) => { return 31; }
     }
 
-    const padded: [u8; 5] = [32, 65, 195, 169, 32];
-    match text.validate(&padded) {
+    match text.validate(b" A\xC3\xA9 ") {
         Result.Ok(value) => {
             match core_text.trim(value) {
                 Result.Ok(trimmed) => {
                     if text.len(trimmed) != 3 { return 13; }
                     const bytes = text.bytes(trimmed);
-                    if bytes[0] != 65 || bytes[2] != 169 { return 14; }
+                    if bytes[0] != b'A' || bytes[2] != b'\xA9' { return 14; }
                 }
                 Result.Err(error) => { return 15; }
             }
@@ -84,11 +83,9 @@ fn check() -> i32 {
         Result.Err(error) => { return 16; }
     }
 
-    const csv: [u8; 5] = [65, 195, 169, 44, 66];
-    const comma: [u8; 1] = [44];
-    match text.validate(&csv) {
+    match text.validate(b"A\xC3\xA9,B") {
         Result.Ok(value) => {
-            match text.validate(&comma) {
+            match text.validate(b",") {
                 Result.Ok(delimiter) => {
                     match core_text.split_once(value, delimiter) {
                         Result.Ok(parts) => {

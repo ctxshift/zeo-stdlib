@@ -2,11 +2,11 @@ use ascii;
 use bytes;
 
 fn check() -> Result<i32, TextError> {
-    const data: [u8; 2] = [65, 0];
-    const prefix: [u8; 1] = [65];
+    const data: [u8; 2] = [b'A', 0];
+    const prefix: [u8; 1] = [b'A'];
     const data_view = try text.validate(&data);
     const prefix_view = try text.validate(&prefix);
-    if !ascii.is_digit(53) || ascii.to_lower(data[0]) != 97 { return Result.Ok(1); }
+    if !ascii.is_digit(b'5') || ascii.to_lower(data[0]) != b'a' { return Result.Ok(1); }
     if !bytes.equal(text.bytes(data_view), text.bytes(data_view))
         || !bytes.starts_with(text.bytes(data_view), text.bytes(prefix_view)) { return Result.Ok(2); }
     return Result.Ok(0);
