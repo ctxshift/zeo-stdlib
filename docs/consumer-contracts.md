@@ -7,7 +7,7 @@ compiling consumer when the corresponding capability lands.
 ## Working package consumers
 
 The independent Core consumer imports `core.ascii`, `core.bytes`, `core.text`,
-and `core.decimal` directly.
+`core.decimal`, and `core.path` directly.
 It validates borrowed UTF-8 input, copies it into caller-owned fixed storage,
 uses the copy, explicitly releases the owner, ends the allocator, and handles
 `OutOfMemory` from a smaller storage region. The hosted consumer imports the

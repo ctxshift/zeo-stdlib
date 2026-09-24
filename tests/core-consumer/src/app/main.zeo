@@ -2,6 +2,7 @@ use core.ascii;
 use core.bytes;
 use core.text as core_text;
 use core.decimal;
+use core.path as core_path;
 
 fn main() -> i32 {
     const input: [u8; 3] = [90, 101, 111];
@@ -81,5 +82,18 @@ fn main() -> i32 {
     const formatted = mem.slice(&numeric_buffer);
     const valid = formatted[0] == 45 && formatted[1] == 52 && formatted[2] == 50;
     if !valid { return 19; }
+    const lexical_path: [u8; 7] = [102, 111, 111, 47, 98, 97, 114];
+    match text.validate(&lexical_path) {
+        Result.Ok(value) => {
+            match core_path.basename(value) {
+                Result.Ok(base) => {
+                    const name = text.bytes(base);
+                    if mem.len(name) != 3 || name[0] != 98 || name[2] != 114 { return 20; }
+                }
+                Result.Err(error) => { return 21; }
+            }
+        }
+        Result.Err(error) => { return 22; }
+    }
     return 0;
 }

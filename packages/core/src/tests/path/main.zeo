@@ -1,0 +1,65 @@
+use path as paths;
+use bytes;
+
+fn check() -> Result<i32, TextError> {
+    const source: [u8; 13] = [47, 102, 111, 111, 47, 98, 97, 114, 46, 116, 120, 116, 47];
+    const path = try text.validate(&source);
+    const expected_parent: [u8; 4] = [47, 102, 111, 111];
+    const expected_base: [u8; 7] = [98, 97, 114, 46, 116, 120, 116];
+    const expected_extension: [u8; 3] = [116, 120, 116];
+    match try paths.parent(path) {
+        Option.Some(value) => {
+            if !bytes.equal(text.bytes(value), text.bytes(try text.validate(&expected_parent))) { return Result.Ok(1); }
+        }
+        Option.None => { return Result.Ok(2); }
+    }
+    const base = try paths.basename(path);
+    if !bytes.equal(text.bytes(base), text.bytes(try text.validate(&expected_base))) { return Result.Ok(3); }
+    match try paths.extension(path) {
+        Option.Some(value) => {
+            if !bytes.equal(text.bytes(value), text.bytes(try text.validate(&expected_extension))) { return Result.Ok(4); }
+        }
+        Option.None => { return Result.Ok(5); }
+    }
+    const root: [u8; 1] = [47];
+    const root_path = try text.validate(&root);
+    match try paths.parent(root_path) { Option.None => {} _ => { return Result.Ok(6); } }
+    if text.len(try paths.basename(root_path)) != 1 { return Result.Ok(7); }
+    const hidden: [u8; 10] = [46, 103, 105, 116, 105, 103, 110, 111, 114, 101];
+    match try paths.extension(try text.validate(&hidden)) { Option.None => {} _ => { return Result.Ok(8); } }
+    const unicode: [u8; 3] = [195, 169, 120];
+    const unicode_text = try text.validate(&unicode);
+    const ascii: [u8; 1] = [120];
+    var backing: [u8; 5] = [0; 5];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, 5, 0);
+    defer mem.release(move buffer);
+    match paths.join(unicode_text, try text.validate(&ascii), mem.slice_mut(&mut buffer)) {
+        Result.Ok(length) => { if length != 5 { return Result.Ok(9); } }
+        Result.Err(error) => { return Result.Ok(10); }
+    }
+    const joined = mem.slice(&buffer);
+    if joined[0] != 195 || joined[1] != 169 || joined[2] != 120 || joined[3] != 47 || joined[4] != 120 { return Result.Ok(11); }
+    match paths.join(unicode_text, root_path, mem.slice_mut(&mut buffer)) {
+        Result.Ok(length) => { return Result.Ok(12); }
+        Result.Err(error) => { match error { paths.JoinError.AbsoluteRight => {} _ => { return Result.Ok(13); } } }
+    }
+    var tiny_backing: [u8; 1] = [0; 1];
+    var tiny_allocator = mem.fixed(&mut tiny_backing);
+    defer mem.end(move tiny_allocator);
+    var tiny = mem.allocate_or_panic(&mut tiny_allocator, 1, 0);
+    defer mem.release(move tiny);
+    match paths.join(unicode_text, try text.validate(&ascii), mem.slice_mut(&mut tiny)) {
+        Result.Ok(length) => { return Result.Ok(14); }
+        Result.Err(error) => { match error { paths.JoinError.InsufficientCapacity => {} _ => { return Result.Ok(15); } } }
+    }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 99; }
+    }
+}

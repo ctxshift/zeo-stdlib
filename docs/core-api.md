@@ -68,3 +68,20 @@ modifying the buffer. A signed negative value includes its minus sign; zero is
 written as `0`. The package test covers full-width bounds, overflow, invalid
 input, and insufficient capacity. The independent Core consumer checks the
 public import, parsing, and formatting contracts.
+
+## Portable paths
+
+`core.path` provides lexical helpers for UTF-8 paths with `/` separators.
+`parent`, `basename`, and `extension` return borrowed `Text` views and never
+consult the filesystem. Trailing separators are ignored except for the root
+`/`. A bare name and `/` have no parent. The basename of `/` is `/`; an empty
+path has an empty basename. A leading dot alone does not make an extension,
+and a trailing dot has no extension. These functions retain the source borrow
+and return `TextError` only if validating a derived subview fails.
+
+`join(left, right, output)` writes a relative right component into a caller
+`SliceMut`, inserting `/` only when needed. An absolute right component returns
+`AbsoluteRight`. Insufficient capacity returns an error before writing any
+bytes. The return value is the byte count without a terminator. This Core
+representation is portable; hosted file operations remain responsible for
+native path conversion and OS-specific normalization.
