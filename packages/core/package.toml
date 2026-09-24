@@ -8,3 +8,7 @@ source-root = "src"
 [targets.test_core]
 kind = "executable"
 root-module = "tests.core"
+
+[targets.test_text]
+kind = "executable"
+root-module = "tests.text"

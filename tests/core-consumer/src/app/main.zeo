@@ -1,5 +1,6 @@
 use core.ascii;
 use core.bytes;
+use core.text as core_text;
 
 fn main() -> i32 {
     const input: [u8; 3] = [90, 101, 111];
@@ -13,6 +14,21 @@ fn main() -> i32 {
                 Result.Err(error) => { return 2; }
             }
             if ascii.to_lower(input[0]) != 122 { return 4; }
+            match core_text.next_scalar(input_view, 0) {
+                Result.Ok(found) => {
+                    match found {
+                        Option.Some(scalar) => { if scalar.value != 90 || scalar.next_byte != 1 { return 9; } }
+                        Option.None => { return 10; }
+                    }
+                }
+                Result.Err(error) => { return 11; }
+            }
+            match core_text.trim(input_view) {
+                Result.Ok(trimmed) => {
+                    if core_text.compare(trimmed, input_view) != 0 { return 12; }
+                }
+                Result.Err(error) => { return 13; }
+            }
 
             var storage: [u8; 4] = [0; 4];
             var allocator = mem.fixed(&mut storage);

@@ -1,0 +1,90 @@
+pub enum BoundaryError { OutOfRange, InsideScalar }
+
+pub struct Scalar { pub value: u32, pub next_byte: usize }
+
+pub fn next_scalar(value: Text, offset: usize) -> Result<Option<Scalar>, BoundaryError> {
+    const bytes = text.bytes(value);
+    const length = mem.len(bytes);
+    if offset > length { return Result.Err(BoundaryError.OutOfRange); }
+    if offset == length { return Result.Ok(Option.None); }
+    const first = bytes[offset];
+    if first >= 128 && first < 192 { return Result.Err(BoundaryError.InsideScalar); }
+    if first < 128 {
+        return Result.Ok(Option.Some(new Scalar { value: num.assert_exact(u32, first), next_byte: offset + 1 }));
+    }
+    if first < 224 {
+        const scalar = num.assert_exact(u32, first - 192) * 64
+            + num.assert_exact(u32, bytes[offset + 1] - 128);
+        return Result.Ok(Option.Some(new Scalar { value: scalar, next_byte: offset + 2 }));
+    }
+    if first < 240 {
+        const scalar = num.assert_exact(u32, first - 224) * 4096
+            + num.assert_exact(u32, bytes[offset + 1] - 128) * 64
+            + num.assert_exact(u32, bytes[offset + 2] - 128);
+        return Result.Ok(Option.Some(new Scalar { value: scalar, next_byte: offset + 3 }));
+    }
+    const scalar = num.assert_exact(u32, first - 240) * 262144
+        + num.assert_exact(u32, bytes[offset + 1] - 128) * 4096
+        + num.assert_exact(u32, bytes[offset + 2] - 128) * 64
+        + num.assert_exact(u32, bytes[offset + 3] - 128);
+    return Result.Ok(Option.Some(new Scalar { value: scalar, next_byte: offset + 4 }));
+}
+
+pub fn compare(left: Text, right: Text) -> i32 {
+    const a = text.bytes(left);
+    const b = text.bytes(right);
+    var index: usize = 0;
+    while index < mem.len(a) && index < mem.len(b) {
+        if a[index] < b[index] { return -1; }
+        if a[index] > b[index] { return 1; }
+        index = index + 1;
+    }
+    if mem.len(a) < mem.len(b) { return -1; }
+    if mem.len(a) > mem.len(b) { return 1; }
+    return 0;
+}
+
+pub fn find(value: Text, needle: Text) -> Option<usize> {
+    const haystack = text.bytes(value);
+    const target = text.bytes(needle);
+    const haystack_length = mem.len(haystack);
+    const target_length = mem.len(target);
+    if target_length == 0 { return Option.Some(0); }
+    if target_length > haystack_length { return Option.None; }
+    var start: usize = 0;
+    while start <= haystack_length - target_length {
+        var index: usize = 0;
+        while index < target_length && haystack[start + index] == target[index] {
+            index = index + 1;
+        }
+        if index == target_length { return Option.Some(start); }
+        start = start + 1;
+    }
+    return Option.None;
+}
+
+fn ascii_space(byte: u8) -> bool {
+    return byte == 32 || (byte >= 9 && byte <= 13);
+}
+
+pub fn trim<'a>(value: Text<'a>) -> Result<Text<'a>, TextError> {
+    const bytes = text.bytes(value);
+    var start: usize = 0;
+    var end = mem.len(bytes);
+    while start < end && ascii_space(bytes[start]) { start = start + 1; }
+    while end > start && ascii_space(bytes[end - 1]) { end = end - 1; }
+    return text.validate(mem.subslice(bytes, start, end - start));
+}
+
+pub fn split_once<'a>(value: Text<'a>, delimiter: Text) -> Result<(Text<'a>, Option<Text<'a>>), TextError> {
+    const bytes = text.bytes(value);
+    match find(value, delimiter) {
+        Option.None => { return Result.Ok((value, Option.None)); }
+        Option.Some(start) => {
+            const first = try text.validate(mem.subslice(bytes, 0, start));
+            const after = start + text.len(delimiter);
+            const rest = try text.validate(mem.subslice(bytes, after, mem.len(bytes) - after));
+            return Result.Ok((first, Option.Some(rest)));
+        }
+    }
+}

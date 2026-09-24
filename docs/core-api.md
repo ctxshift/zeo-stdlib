@@ -28,3 +28,26 @@ empty inputs, unequal lengths, nonmatching bytes, and ASCII range boundaries.
 
 Hosted output and file input are still pending. Their public error, ownership,
 and cleanup contracts will be fixed before native shims are introduced.
+
+## UTF-8 text operations
+
+`core.text` adds borrowed operations to the compiler's validated `Text` type.
+Callers import the module with an alias when they also use the compiler's
+`text.validate` and `text.bytes` primitives. All operations retain the source
+storage borrow, allocate nothing, and require no OS.
+
+| Function | Contract |
+| --- | --- |
+| `next_scalar(value, byte_offset)` | Returns the scalar and next byte offset, `None` at the end, or `BoundaryError.OutOfRange` / `InsideScalar` for a bad cursor. Iterate by passing the returned offset. |
+| `compare(left, right)` | Lexicographic Unicode scalar order, reported as -1, 0, or 1. Valid UTF-8 byte order has the same ordering. |
+| `find(value, needle)` | First matching byte offset, or `None`; an empty needle matches offset zero. |
+| `trim(value)` | Borrowed Text without leading/trailing ASCII whitespace (space, tab, carriage return, line feed, form feed, vertical tab). It validates the resulting subview and returns `Result<Text, TextError>`. |
+| `split_once(value, delimiter)` | Borrowed Text before the first delimiter plus optional borrowed remainder. An absent delimiter leaves the whole value in the first part; an empty delimiter produces an empty first part and the original value as remainder. |
+
+`trim` and `split_once` use checked borrowed subslices. They do not copy text or
+release the caller's storage. Their `TextError` result reflects validation of
+the returned subview; for already validated input and the documented boundaries
+it is not expected to fail. Full Unicode whitespace, normalization, and case
+folding are outside this initial API. The Core package test covers multibyte
+scalars, empty input, and invalid cursor boundaries; the independent Core
+consumer checks import and lifetime behavior.

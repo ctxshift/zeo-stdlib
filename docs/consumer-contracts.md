@@ -30,6 +30,7 @@ zeo test tests/consumer/package.toml --profile iteration --locked
 | `text.validate` | Borrows validated bytes | Returns an invalid-UTF-8 error |
 | `text.copy` | Uses caller-supplied fixed storage and returns an owner | Allocation failure leaves storage available; release the owner before ending the allocator |
 | `text.c_string` | Owns a copied, zero-terminated buffer | Embedded zero and allocation failure are explicit; release the owner |
+| `core.text` operations | Borrow validated Text and return scalar data or borrowed subviews | Bad scalar offsets return typed boundary errors; subviews retain their source borrow |
 
 ## Reproducible compiler prerequisites
 

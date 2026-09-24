@@ -1,0 +1,110 @@
+use text as core_text;
+
+fn main() -> i32 {
+    const input: [u8; 4] = [65, 195, 169, 66];
+    match text.validate(&input) {
+        Result.Ok(value) => {
+            match core_text.next_scalar(value, 1) {
+                Result.Ok(found) => {
+                    match found {
+                        Option.Some(scalar) => {
+                            if scalar.value != 233 || scalar.next_byte != 3 { return 1; }
+                        }
+                        Option.None => { return 2; }
+                    }
+                }
+                Result.Err(error) => { return 3; }
+            }
+            match core_text.next_scalar(value, 2) {
+                Result.Ok(found) => { return 4; }
+                Result.Err(error) => {
+                    match error { core_text.BoundaryError.InsideScalar => {} _ => { return 5; } }
+                }
+            }
+            match core_text.next_scalar(value, 4) {
+                Result.Ok(found) => {
+                    match found { Option.None => {} _ => { return 6; } }
+                }
+                Result.Err(error) => { return 7; }
+            }
+            match core_text.next_scalar(value, 5) {
+                Result.Ok(found) => { return 23; }
+                Result.Err(error) => {
+                    match error { core_text.BoundaryError.OutOfRange => {} _ => { return 24; } }
+                }
+            }
+
+            const target: [u8; 2] = [195, 169];
+            match text.validate(&target) {
+                Result.Ok(needle) => {
+                    match core_text.find(value, needle) {
+                        Option.Some(offset) => { if offset != 1 { return 8; } }
+                        Option.None => { return 9; }
+                    }
+                    if core_text.compare(value, needle) >= 0 { return 10; }
+                }
+                Result.Err(error) => { return 11; }
+            }
+        }
+        Result.Err(error) => { return 12; }
+    }
+    const empty: [u8; 0] = [];
+    match text.validate(&empty) {
+        Result.Ok(value) => {
+            match core_text.next_scalar(value, 0) {
+                Result.Ok(found) => {
+                    match found { Option.None => {} _ => { return 25; } }
+                }
+                Result.Err(error) => { return 26; }
+            }
+            match core_text.trim(value) {
+                Result.Ok(trimmed) => { if text.len(trimmed) != 0 { return 27; } }
+                Result.Err(error) => { return 28; }
+            }
+            match core_text.find(value, value) {
+                Option.Some(offset) => { if offset != 0 { return 29; } }
+                Option.None => { return 30; }
+            }
+        }
+        Result.Err(error) => { return 31; }
+    }
+
+    const padded: [u8; 5] = [32, 65, 195, 169, 32];
+    match text.validate(&padded) {
+        Result.Ok(value) => {
+            match core_text.trim(value) {
+                Result.Ok(trimmed) => {
+                    if text.len(trimmed) != 3 { return 13; }
+                    const bytes = text.bytes(trimmed);
+                    if bytes[0] != 65 || bytes[2] != 169 { return 14; }
+                }
+                Result.Err(error) => { return 15; }
+            }
+        }
+        Result.Err(error) => { return 16; }
+    }
+
+    const csv: [u8; 5] = [65, 195, 169, 44, 66];
+    const comma: [u8; 1] = [44];
+    match text.validate(&csv) {
+        Result.Ok(value) => {
+            match text.validate(&comma) {
+                Result.Ok(delimiter) => {
+                    match core_text.split_once(value, delimiter) {
+                        Result.Ok(parts) => {
+                            if text.len(parts.0) != 3 { return 17; }
+                            match parts.1 {
+                                Option.Some(rest) => { if text.len(rest) != 1 { return 18; } }
+                                Option.None => { return 19; }
+                            }
+                        }
+                        Result.Err(error) => { return 20; }
+                    }
+                }
+                Result.Err(error) => { return 21; }
+            }
+        }
+        Result.Err(error) => { return 22; }
+    }
+    return 0;
+}
