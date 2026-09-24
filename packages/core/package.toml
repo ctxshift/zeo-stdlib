@@ -20,3 +20,7 @@ root-module = "tests.decimal"
 [targets.test_path]
 kind = "executable"
 root-module = "tests.path"
+
+[targets.test_url]
+kind = "executable"
+root-module = "tests.url"

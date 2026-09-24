@@ -3,6 +3,7 @@ use core.bytes;
 use core.text as core_text;
 use core.decimal;
 use core.path as core_path;
+use core.url as core_url;
 
 fn main() -> i32 {
     const input: [u8; 3] = [90, 101, 111];
@@ -94,6 +95,19 @@ fn main() -> i32 {
             }
         }
         Result.Err(error) => { return 22; }
+    }
+    const web: [u8; 8] = [104, 116, 116, 112, 58, 47, 47, 97];
+    match text.validate(&web) {
+        Result.Ok(value) => {
+            match core_url.parse(value) {
+                Result.Ok(parsed) => {
+                    if text.len(parsed.host) != 1 { return 23; }
+                    match parsed.scheme { core_url.Scheme.Http => {} _ => { return 24; } }
+                }
+                Result.Err(error) => { return 25; }
+            }
+        }
+        Result.Err(error) => { return 26; }
     }
     return 0;
 }

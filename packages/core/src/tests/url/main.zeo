@@ -1,0 +1,122 @@
+use url as core_url;
+use bytes;
+
+fn check() -> Result<i32, TextError> {
+    const full_bytes: [u8; 39] = [104, 116, 116, 112, 115, 58, 47, 47, 101, 120, 97, 109, 112, 108, 101, 46, 111, 114, 103, 58, 56, 52, 52, 51, 47, 97, 37, 50, 48, 98, 63, 120, 61, 49, 35, 102, 114, 97, 103];
+    const full = try text.validate(&full_bytes);
+    var backing: [u8; 64] = [0; 64];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var output = mem.allocate_or_panic(&mut allocator, 64, 0);
+    defer mem.release(move output);
+    match core_url.parse(full) {
+        Result.Ok(parsed) => {
+            match parsed.scheme { core_url.Scheme.Https => {} _ => { return Result.Ok(1); } }
+            if text.len(parsed.host) != 11 || text.len(parsed.path) != 6 { return Result.Ok(2); }
+            match parsed.port { Option.Some(port) => { if port != 8443 { return Result.Ok(3); } } Option.None => { return Result.Ok(4); } }
+            match parsed.query { Option.Some(query) => { if text.len(query) != 3 { return Result.Ok(5); } } Option.None => { return Result.Ok(6); } }
+            match parsed.fragment { Option.Some(fragment) => { if text.len(fragment) != 4 { return Result.Ok(7); } } Option.None => { return Result.Ok(8); } }
+            match core_url.format(parsed, mem.slice_mut(&mut output)) {
+                Result.Ok(length) => {
+                    if length != text.len(full) { return Result.Ok(9); }
+                    if !bytes.equal(mem.subslice(mem.slice(&output), 0, length), text.bytes(full)) { return Result.Ok(10); }
+                }
+                Result.Err(error) => { return Result.Ok(11); }
+            }
+        }
+        Result.Err(error) => { return Result.Ok(12); }
+    }
+    const invalid_escape: [u8; 11] = [104, 116, 116, 112, 58, 47, 47, 97, 47, 37, 50];
+    match core_url.parse(try text.validate(&invalid_escape)) {
+        Result.Ok(parsed) => { return Result.Ok(13); }
+        Result.Err(error) => { match error { core_url.UrlError.InvalidPercentEscape => {} _ => { return Result.Ok(14); } } }
+    }
+    const invalid_port: [u8; 15] = [104, 116, 116, 112, 58, 47, 47, 97, 58, 54, 53, 53, 51, 54, 47];
+    match core_url.parse(try text.validate(&invalid_port)) {
+        Result.Ok(parsed) => { return Result.Ok(15); }
+        Result.Err(error) => { match error { core_url.UrlError.InvalidPort => {} _ => { return Result.Ok(16); } } }
+    }
+    const missing_host: [u8; 9] = [104, 116, 116, 112, 58, 47, 47, 47, 97];
+    match core_url.parse(try text.validate(&missing_host)) {
+        Result.Ok(parsed) => { return Result.Ok(17); }
+        Result.Err(error) => { match error { core_url.UrlError.MissingHost => {} _ => { return Result.Ok(18); } } }
+    }
+    const bracketed: [u8; 16] = [104, 116, 116, 112, 58, 47, 47, 91, 58, 58, 49, 93, 58, 56, 48, 47];
+    match core_url.parse(try text.validate(&bracketed)) {
+        Result.Ok(parsed) => { if text.len(parsed.host) != 5 { return Result.Ok(19); } }
+        Result.Err(error) => { return Result.Ok(20); }
+    }
+    const bad_hex: [u8; 12] = [104, 116, 116, 112, 58, 47, 47, 97, 47, 37, 71, 71];
+    match core_url.parse(try text.validate(&bad_hex)) {
+        Result.Ok(parsed) => { return Result.Ok(29); }
+        Result.Err(error) => { match error { core_url.UrlError.InvalidPercentEscape => {} _ => { return Result.Ok(30); } } }
+    }
+    const host: [u8; 1] = [97];
+    const path: [u8; 2] = [47, 120];
+    const query: [u8; 3] = [113, 61, 49];
+    const constructed: [u8; 14] = [104, 116, 116, 112, 58, 47, 47, 97, 47, 120, 63, 113, 61, 49];
+    const parts = new core_url.Url {
+        scheme: core_url.Scheme.Http,
+        host: try text.validate(&host),
+        port: Option.None,
+        path: try text.validate(&path),
+        query: Option.Some(try text.validate(&query)),
+        fragment: Option.None,
+    };
+    match core_url.format(parts, mem.slice_mut(&mut output)) {
+        Result.Ok(length) => {
+            if length != 14 { return Result.Ok(31); }
+            if !bytes.equal(mem.subslice(mem.slice(&output), 0, length), text.bytes(try text.validate(&constructed))) { return Result.Ok(32); }
+        }
+        Result.Err(error) => { return Result.Ok(33); }
+    }
+    const unencoded: [u8; 6] = [97, 32, 195, 169, 47, 63];
+    const expected: [u8; 16] = [97, 37, 50, 48, 37, 67, 51, 37, 65, 57, 37, 50, 70, 37, 51, 70];
+    var encoded_backing: [u8; 32] = [0; 32];
+    var encoded_allocator = mem.fixed(&mut encoded_backing);
+    defer mem.end(move encoded_allocator);
+    var encoded_output = mem.allocate_or_panic(&mut encoded_allocator, 32, 0);
+    defer mem.release(move encoded_output);
+    match core_url.percent_encode(try text.validate(&unencoded), mem.slice_mut(&mut encoded_output)) {
+        Result.Ok(length) => {
+            if length != 16 { return Result.Ok(21); }
+            if !bytes.equal(mem.subslice(mem.slice(&encoded_output), 0, length), text.bytes(try text.validate(&expected))) { return Result.Ok(22); }
+        }
+        Result.Err(error) => { return Result.Ok(23); }
+    }
+    var decoded_backing: [u8; 6] = [0; 6];
+    var decoded_allocator = mem.fixed(&mut decoded_backing);
+    defer mem.end(move decoded_allocator);
+    var decoded_output = mem.allocate_or_panic(&mut decoded_allocator, 6, 0);
+    defer mem.release(move decoded_output);
+    match core_url.percent_decode(try text.validate(&expected), mem.slice_mut(&mut decoded_output)) {
+        Result.Ok(length) => {
+            if length != 6 || !bytes.equal(mem.slice(&decoded_output), text.bytes(try text.validate(&unencoded))) { return Result.Ok(24); }
+        }
+        Result.Err(error) => { return Result.Ok(25); }
+    }
+    const bad_decode: [u8; 3] = [37, 71, 71];
+    match core_url.percent_decode(try text.validate(&bad_decode), mem.slice_mut(&mut decoded_output)) {
+        Result.Ok(length) => { return Result.Ok(34); }
+        Result.Err(error) => { match error { core_url.UrlError.InvalidPercentEscape => {} _ => { return Result.Ok(35); } } }
+    }
+    var tiny_backing: [u8; 1] = [88];
+    var tiny_allocator = mem.fixed(&mut tiny_backing);
+    defer mem.end(move tiny_allocator);
+    var tiny = mem.allocate_or_panic(&mut tiny_allocator, 1, 88);
+    defer mem.release(move tiny);
+    match core_url.percent_encode(try text.validate(&unencoded), mem.slice_mut(&mut tiny)) {
+        Result.Ok(length) => { return Result.Ok(26); }
+        Result.Err(error) => { match error { core_url.UrlError.InsufficientCapacity => {} _ => { return Result.Ok(27); } } }
+    }
+    const tiny_view = mem.slice(&tiny);
+    if tiny_view[0] != 88 { return Result.Ok(28); }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 99; }
+    }
+}

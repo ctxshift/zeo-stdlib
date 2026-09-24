@@ -1,0 +1,377 @@
+pub enum Scheme { Http, Https }
+pub enum UrlError {
+    InvalidScheme,
+    MissingHost,
+    InvalidAuthority,
+    InvalidPort,
+    InvalidCharacter,
+    InvalidPercentEscape,
+    InvalidUtf8Boundary,
+    InsufficientCapacity,
+}
+
+pub struct Url {
+    pub scheme: Scheme,
+    pub host: Text,
+    pub port: Option<u16>,
+    pub path: Text,
+    pub query: Option<Text>,
+    pub fragment: Option<Text>,
+}
+
+fn lower(byte: u8) -> u8 {
+    if byte >= 65 && byte <= 90 { return byte + 32; }
+    return byte;
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    if byte >= 48 && byte <= 57 { return Option.Some(byte - 48); }
+    if byte >= 65 && byte <= 70 { return Option.Some(byte - 65 + 10); }
+    if byte >= 97 && byte <= 102 { return Option.Some(byte - 97 + 10); }
+    return Option.None;
+}
+
+fn unreserved(byte: u8) -> bool {
+    return (byte >= 65 && byte <= 90)
+        || (byte >= 97 && byte <= 122)
+        || (byte >= 48 && byte <= 57)
+        || byte == 45 || byte == 46 || byte == 95 || byte == 126;
+}
+
+fn sub_delim(byte: u8) -> bool {
+    return byte == 33 || byte == 36 || byte == 38 || byte == 39
+        || byte == 40 || byte == 41 || byte == 42 || byte == 43
+        || byte == 44 || byte == 59 || byte == 61;
+}
+
+fn valid_component(bytes: Slice, kind: u8) -> Result<void, UrlError> {
+    var index: usize = 0;
+    while index < mem.len(bytes) {
+        const byte = bytes[index];
+        if byte == 37 {
+            if index + 2 >= mem.len(bytes) { return Result.Err(UrlError.InvalidPercentEscape); }
+            match hex_value(bytes[index + 1]) { Option.Some(value) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
+            match hex_value(bytes[index + 2]) { Option.Some(value) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
+            index = index + 3;
+            continue;
+        }
+        var allowed = unreserved(byte) || sub_delim(byte);
+        if kind != 0 && (byte == 58 || byte == 64) { allowed = true; }
+        if kind >= 2 && (byte == 47 || byte == 63) { allowed = true; }
+        if kind == 1 && byte == 47 { allowed = true; }
+        if !allowed { return Result.Err(UrlError.InvalidCharacter); }
+        index = index + 1;
+    }
+    return Result.Ok;
+}
+
+fn part<'a>(source: Text<'a>, start: usize, end: usize) -> Result<Text<'a>, UrlError> {
+    match text.validate(mem.subslice(text.bytes(source), start, end - start)) {
+        Result.Ok(value) => { return Result.Ok(value); }
+        Result.Err(error) => { return Result.Err(UrlError.InvalidUtf8Boundary); }
+    }
+}
+
+fn optional_part<'a>(source: Text<'a>, present: bool, start: usize, end: usize) -> Result<Option<Text<'a>>, UrlError> {
+    if !present { return Result.Ok(Option.None); }
+    return Result.Ok(Option.Some(try part(source, start, end)));
+}
+
+pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
+    const bytes = text.bytes(source);
+    const length = mem.len(bytes);
+    var scheme = Scheme.Http;
+    var start: usize = 0;
+    if length >= 7 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
+        && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
+        && bytes[4] == 58 && bytes[5] == 47 && bytes[6] == 47 {
+        start = 7;
+    } else if length >= 8 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
+        && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
+        && lower(bytes[4]) == 115 && bytes[5] == 58
+        && bytes[6] == 47 && bytes[7] == 47 {
+        scheme = Scheme.Https;
+        start = 8;
+    } else {
+        return Result.Err(UrlError.InvalidScheme);
+    }
+    var authority_end = start;
+    while authority_end < length && bytes[authority_end] != 47
+        && bytes[authority_end] != 63 && bytes[authority_end] != 35 {
+        authority_end = authority_end + 1;
+    }
+    if authority_end == start { return Result.Err(UrlError.MissingHost); }
+    var host_end = authority_end;
+    var port_start = authority_end;
+    if bytes[start] == 91 {
+        var closing = start + 1;
+        while closing < authority_end && bytes[closing] != 93 { closing = closing + 1; }
+        if closing == authority_end || closing == start + 1 { return Result.Err(UrlError.InvalidAuthority); }
+        host_end = closing + 1;
+        if host_end < authority_end {
+            if bytes[host_end] != 58 { return Result.Err(UrlError.InvalidAuthority); }
+            port_start = host_end + 1;
+        }
+        var index = start + 1;
+        while index < closing {
+            const byte = bytes[index];
+            if byte != 58 && byte != 46 && !unreserved(byte) { return Result.Err(UrlError.InvalidAuthority); }
+            index = index + 1;
+        }
+    } else {
+        var index = start;
+        while index < authority_end {
+            if bytes[index] == 58 {
+                host_end = index;
+                port_start = index + 1;
+                break;
+            }
+            index = index + 1;
+        }
+        if host_end == start { return Result.Err(UrlError.MissingHost); }
+        try valid_component(mem.subslice(bytes, start, host_end - start), 0);
+    }
+    if host_end == start { return Result.Err(UrlError.MissingHost); }
+    var port: Option<u16> = Option.None;
+    if port_start < authority_end {
+        var number: u32 = 0;
+        var index = port_start;
+        while index < authority_end {
+            const byte = bytes[index];
+            if byte < 48 || byte > 57 { return Result.Err(UrlError.InvalidPort); }
+            number = number * 10 + num.assert_exact(u32, byte - 48);
+            if number > 65535 { return Result.Err(UrlError.InvalidPort); }
+            index = index + 1;
+        }
+        port = Option.Some(num.assert_exact(u16, number));
+    } else if host_end < authority_end {
+        return Result.Err(UrlError.InvalidPort);
+    }
+    const host = try part(source, start, host_end);
+    var path_end = authority_end;
+    while path_end < length && bytes[path_end] != 63 && bytes[path_end] != 35 { path_end = path_end + 1; }
+    if path_end > authority_end && bytes[authority_end] != 47 { return Result.Err(UrlError.InvalidCharacter); }
+    try valid_component(mem.subslice(bytes, authority_end, path_end - authority_end), 1);
+    const path = try part(source, authority_end, path_end);
+    var cursor = path_end;
+    var query_start = cursor;
+    var has_query = false;
+    if cursor < length && bytes[cursor] == 63 {
+        has_query = true;
+        query_start = cursor + 1;
+        cursor = query_start;
+        while cursor < length && bytes[cursor] != 35 { cursor = cursor + 1; }
+        try valid_component(mem.subslice(bytes, query_start, cursor - query_start), 2);
+    }
+    const query = try optional_part(source, has_query, query_start, cursor);
+    var has_fragment = false;
+    var fragment_start = cursor;
+    if cursor < length && bytes[cursor] == 35 {
+        has_fragment = true;
+        fragment_start = cursor + 1;
+        try valid_component(mem.subslice(bytes, fragment_start, length - fragment_start), 2);
+    }
+    const fragment = try optional_part(source, has_fragment, fragment_start, length);
+    return Result.Ok(new Url {
+        scheme: scheme, host: host, port: port, path: path,
+        query: query, fragment: fragment,
+    });
+}
+
+fn validate_host(host: Text) -> Result<void, UrlError> {
+    const bytes = text.bytes(host);
+    const length = mem.len(bytes);
+    if length == 0 { return Result.Err(UrlError.MissingHost); }
+    if bytes[0] == 91 {
+        if length < 3 || bytes[length - 1] != 93 { return Result.Err(UrlError.InvalidAuthority); }
+        var index: usize = 1;
+        while index + 1 < length {
+            const byte = bytes[index];
+            if byte != 58 && byte != 46 && !unreserved(byte) { return Result.Err(UrlError.InvalidAuthority); }
+            index = index + 1;
+        }
+        return Result.Ok;
+    }
+    try valid_component(bytes, 0);
+    return Result.Ok;
+}
+
+fn reserve(used: usize, extra: usize, capacity: usize) -> Result<usize, UrlError> {
+    if used > capacity || extra > capacity - used { return Result.Err(UrlError.InsufficientCapacity); }
+    return Result.Ok(used + extra);
+}
+
+fn port_digits(port: u16) -> usize {
+    var value = num.assert_exact(u32, port);
+    var length: usize = 1;
+    while value >= 10 { value = value / 10; length = length + 1; }
+    return length;
+}
+
+pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
+    try validate_host(value.host);
+    const path = text.bytes(value.path);
+    if mem.len(path) > 0 && path[0] != 47 { return Result.Err(UrlError.InvalidCharacter); }
+    try valid_component(path, 1);
+    match value.query {
+        Option.Some(query) => { try valid_component(text.bytes(query), 2); }
+        Option.None => {}
+    }
+    match value.fragment {
+        Option.Some(fragment) => { try valid_component(text.bytes(fragment), 2); }
+        Option.None => {}
+    }
+    const capacity = mem.len(output);
+    var length: usize = 7;
+    match value.scheme { Scheme.Http => {} Scheme.Https => { length = 8; } }
+    length = try reserve(length, text.len(value.host), capacity);
+    match value.port {
+        Option.Some(port) => { length = try reserve(length, 1 + port_digits(port), capacity); }
+        Option.None => {}
+    }
+    length = try reserve(length, mem.len(path), capacity);
+    match value.query {
+        Option.Some(query) => { length = try reserve(length, 1 + text.len(query), capacity); }
+        Option.None => {}
+    }
+    match value.fragment {
+        Option.Some(fragment) => { length = try reserve(length, 1 + text.len(fragment), capacity); }
+        Option.None => {}
+    }
+    if length > capacity { return Result.Err(UrlError.InsufficientCapacity); }
+    output[0] = 104; output[1] = 116; output[2] = 116; output[3] = 112;
+    var index: usize = 4;
+    match value.scheme {
+        Scheme.Http => {}
+        Scheme.Https => { output[index] = 115; index = index + 1; }
+    }
+    output[index] = 58; output[index + 1] = 47; output[index + 2] = 47;
+    index = index + 3;
+    const host = text.bytes(value.host);
+    var source_index: usize = 0;
+    while source_index < mem.len(host) {
+        output[index] = host[source_index];
+        source_index = source_index + 1;
+        index = index + 1;
+    }
+    match value.port {
+        Option.Some(port) => {
+            output[index] = 58;
+            index = index + 1;
+            const digits = port_digits(port);
+            var remaining = num.assert_exact(u32, port);
+            var place = index + digits;
+            while place > index {
+                place = place - 1;
+                output[place] = num.assert_exact(u8, remaining % 10) + 48;
+                remaining = remaining / 10;
+            }
+            index = index + digits;
+        }
+        Option.None => {}
+    }
+    source_index = 0;
+    while source_index < mem.len(path) {
+        output[index] = path[source_index];
+        source_index = source_index + 1;
+        index = index + 1;
+    }
+    match value.query {
+        Option.Some(query) => {
+            output[index] = 63;
+            index = index + 1;
+            const query_bytes = text.bytes(query);
+            source_index = 0;
+            while source_index < mem.len(query_bytes) {
+                output[index] = query_bytes[source_index];
+                source_index = source_index + 1;
+                index = index + 1;
+            }
+        }
+        Option.None => {}
+    }
+    match value.fragment {
+        Option.Some(fragment) => {
+            output[index] = 35;
+            index = index + 1;
+            const fragment_bytes = text.bytes(fragment);
+            source_index = 0;
+            while source_index < mem.len(fragment_bytes) {
+                output[index] = fragment_bytes[source_index];
+                source_index = source_index + 1;
+                index = index + 1;
+            }
+        }
+        Option.None => {}
+    }
+    return Result.Ok(index);
+}
+
+fn hex_digit(value: u8) -> u8 {
+    if value < 10 { return value + 48; }
+    return value - 10 + 65;
+}
+
+pub fn percent_encode(value: Text, output: SliceMut) -> Result<usize, UrlError> {
+    const source = text.bytes(value);
+    const capacity = mem.len(output);
+    var length: usize = 0;
+    var index: usize = 0;
+    while index < mem.len(source) {
+        var amount: usize = 3;
+        if unreserved(source[index]) { amount = 1; }
+        length = try reserve(length, amount, capacity);
+        index = index + 1;
+    }
+    var written: usize = 0;
+    index = 0;
+    while index < mem.len(source) {
+        const byte = source[index];
+        if unreserved(byte) {
+            output[written] = byte;
+            written = written + 1;
+        } else {
+            output[written] = 37;
+            output[written + 1] = hex_digit(byte / 16);
+            output[written + 2] = hex_digit(byte % 16);
+            written = written + 3;
+        }
+        index = index + 1;
+    }
+    return Result.Ok(written);
+}
+
+pub fn percent_decode(value: Text, output: SliceMut) -> Result<usize, UrlError> {
+    const source = text.bytes(value);
+    const capacity = mem.len(output);
+    var length: usize = 0;
+    var index: usize = 0;
+    while index < mem.len(source) {
+        if source[index] == 37 {
+            if index + 2 >= mem.len(source) { return Result.Err(UrlError.InvalidPercentEscape); }
+            match hex_value(source[index + 1]) { Option.Some(digit) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
+            match hex_value(source[index + 2]) { Option.Some(digit) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
+            index = index + 3;
+        } else {
+            index = index + 1;
+        }
+        length = try reserve(length, 1, capacity);
+    }
+    var written: usize = 0;
+    index = 0;
+    while index < mem.len(source) {
+        if source[index] == 37 {
+            var high: u8 = 0;
+            var low: u8 = 0;
+            match hex_value(source[index + 1]) { Option.Some(digit) => { high = digit; } Option.None => {} }
+            match hex_value(source[index + 2]) { Option.Some(digit) => { low = digit; } Option.None => {} }
+            output[written] = high * 16 + low;
+            index = index + 3;
+        } else {
+            output[written] = source[index];
+            index = index + 1;
+        }
+        written = written + 1;
+    }
+    return Result.Ok(written);
+}

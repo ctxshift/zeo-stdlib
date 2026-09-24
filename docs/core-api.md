@@ -85,3 +85,22 @@ and return `TextError` only if validating a derived subview fails.
 bytes. The return value is the byte count without a terminator. This Core
 representation is portable; hosted file operations remain responsible for
 native path conversion and OS-specific normalization.
+
+## HTTP(S) URLs
+
+`core.url.parse` accepts absolute HTTP and HTTPS URLs and returns borrowed
+scheme, host, optional numeric port, path, optional query, and optional
+fragment components. The host includes brackets for an IP literal. The parser
+rejects an absent host, malformed port, invalid URI characters, and malformed
+percent escapes. Userinfo is not accepted. Its host syntax is lexical;
+resolving a DNS name, applying IDNA, and validating an IP address belong at
+the hosted networking boundary.
+
+`core.url.format` constructs an HTTP(S) URL from those components in a caller
+`SliceMut`, revalidates them, and returns the byte count without a terminator.
+The output is canonical for the scheme (`http` or `https`); other components
+retain their supplied spelling. `percent_encode` encodes all UTF-8 bytes except
+RFC 3986 unreserved bytes, using uppercase hex. `percent_decode` writes raw
+bytes, since the decoded result is not necessarily UTF-8. Both encoding
+functions validate input and capacity before writing, so an error leaves the
+output untouched. These functions do not allocate or access the OS.
