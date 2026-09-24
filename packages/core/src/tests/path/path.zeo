@@ -1,26 +1,31 @@
 use path as paths;
 use bytes;
 
-fn check() -> Result<i32, TextError> {
+fn assert_path_components() -> Result<void, TextError> {
     const path = "/foo/bar.txt/";
     match try paths.parent(path) {
         Option.Some(value) => {
-            if !bytes.equal(text.bytes(value), text.bytes("/foo")) { return Result.Ok(1); }
+            test.expect(bytes.equal(text.bytes(value), text.bytes("/foo")));
         }
-        Option.None => { return Result.Ok(2); }
+        Option.None => { test.expect(false); }
     }
     const base = try paths.basename(path);
-    if !bytes.equal(text.bytes(base), text.bytes("bar.txt")) { return Result.Ok(3); }
+    test.expect(bytes.equal(text.bytes(base), text.bytes("bar.txt")));
     match try paths.extension(path) {
         Option.Some(value) => {
-            if !bytes.equal(text.bytes(value), text.bytes("txt")) { return Result.Ok(4); }
+            test.expect(bytes.equal(text.bytes(value), text.bytes("txt")));
         }
-        Option.None => { return Result.Ok(5); }
+        Option.None => { test.expect(false); }
     }
     const root_path = "/";
-    match try paths.parent(root_path) { Option.None => {} _ => { return Result.Ok(6); } }
-    if text.len(try paths.basename(root_path)) != 1 { return Result.Ok(7); }
-    match try paths.extension(".gitignore") { Option.None => {} _ => { return Result.Ok(8); } }
+    match try paths.parent(root_path) { Option.None => {} _ => { test.expect(false); } }
+    test.expect(text.len(try paths.basename(root_path)) == 1);
+    match try paths.extension(".gitignore") { Option.None => {} _ => { test.expect(false); } }
+    return Result.Ok;
+}
+
+fn assert_path_join() -> Result<void, TextError> {
+    const root_path = "/";
     const unicode_text = "éx";
     var backing: [u8; 5] = [0; 5];
     var allocator = mem.fixed(&mut backing);
@@ -28,14 +33,14 @@ fn check() -> Result<i32, TextError> {
     var buffer = mem.allocate_or_panic(&mut allocator, 5, 0);
     defer mem.release(move buffer);
     match paths.join(unicode_text, "x", mem.slice_mut(&mut buffer)) {
-        Result.Ok(length) => { if length != 5 { return Result.Ok(9); } }
-        Result.Err(error) => { return Result.Ok(10); }
+        Result.Ok(length) => { test.expect(length == 5); }
+        Result.Err(error) => { test.expect(false); }
     }
     const joined = mem.slice(&buffer);
-    if !bytes.equal(joined, text.bytes("éx/x")) { return Result.Ok(11); }
+    test.expect(bytes.equal(joined, text.bytes("éx/x")));
     match paths.join(unicode_text, root_path, mem.slice_mut(&mut buffer)) {
-        Result.Ok(length) => { return Result.Ok(12); }
-        Result.Err(error) => { match error { paths.JoinError.AbsoluteRight => {} _ => { return Result.Ok(13); } } }
+        Result.Ok(length) => { test.expect(false); }
+        Result.Err(error) => { match error { paths.JoinError.AbsoluteRight => {} _ => { test.expect(false); } } }
     }
     var tiny_backing: [u8; 1] = [0; 1];
     var tiny_allocator = mem.fixed(&mut tiny_backing);
@@ -43,15 +48,22 @@ fn check() -> Result<i32, TextError> {
     var tiny = mem.allocate_or_panic(&mut tiny_allocator, 1, 0);
     defer mem.release(move tiny);
     match paths.join(unicode_text, "x", mem.slice_mut(&mut tiny)) {
-        Result.Ok(length) => { return Result.Ok(14); }
-        Result.Err(error) => { match error { paths.JoinError.InsufficientCapacity => {} _ => { return Result.Ok(15); } } }
+        Result.Ok(length) => { test.expect(false); }
+        Result.Err(error) => { match error { paths.JoinError.InsufficientCapacity => {} _ => { test.expect(false); } } }
     }
-    return Result.Ok(0);
+    return Result.Ok;
 }
 
-test "path components and joins" {
-    match check() {
-        Result.Ok(code) => { test.expect(code == 0); }
+test "path components" {
+    match assert_path_components() {
+        Result.Ok => {}
+        Result.Err(error) => { test.expect(false); }
+    }
+}
+
+test "path joins" {
+    match assert_path_join() {
+        Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }
 }

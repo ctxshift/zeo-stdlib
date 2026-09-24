@@ -1,11 +1,11 @@
 use ascii;
 use bytes;
 
-fn check() -> Result<i32, TextError> {
-    if !ascii.is_digit(b'0') || !ascii.is_digit(b'9') { return Result.Ok(1); }
-    if ascii.is_digit(b'/') || ascii.is_digit(b':') { return Result.Ok(2); }
-    if ascii.to_lower(b'A') != b'a' || ascii.to_lower(b'Z') != b'z' { return Result.Ok(3); }
-    if ascii.to_lower(b'a') != b'a' || ascii.to_lower(200) != 200 { return Result.Ok(4); }
+fn assert_helpers() -> Result<void, TextError> {
+    test.expect(ascii.is_digit(b'0') && ascii.is_digit(b'9'));
+    test.expect(!ascii.is_digit(b'/') && !ascii.is_digit(b':'));
+    test.expect(ascii.to_lower(b'A') == b'a' && ascii.to_lower(b'Z') == b'z');
+    test.expect(ascii.to_lower(b'a') == b'a' && ascii.to_lower(200) == 200);
 
     const empty: [u8; 0] = [];
     const word: [u8; 3] = [b'A', 0, b'Z'];
@@ -22,11 +22,11 @@ fn check() -> Result<i32, TextError> {
     const s = text.bytes(same_view);
     const d = text.bytes(different_view);
     const p = text.bytes(prefix_view);
-    if !bytes.equal(e, e) || !bytes.equal(w, s) { return Result.Ok(5); }
-    if bytes.equal(w, d) || bytes.equal(w, p) { return Result.Ok(6); }
-    if !bytes.starts_with(w, e) || !bytes.starts_with(w, p) { return Result.Ok(7); }
-    if bytes.starts_with(p, w) || bytes.starts_with(w, d) { return Result.Ok(8); }
-    return Result.Ok(0);
+    test.expect(bytes.equal(e, e) && bytes.equal(w, s));
+    test.expect(!bytes.equal(w, d) && !bytes.equal(w, p));
+    test.expect(bytes.starts_with(w, e) && bytes.starts_with(w, p));
+    test.expect(!bytes.starts_with(p, w) && !bytes.starts_with(w, d));
+    return Result.Ok;
 }
 
 test "ASCII classification" {
@@ -36,8 +36,8 @@ test "ASCII classification" {
 }
 
 test "core text and byte helpers" {
-    match check() {
-        Result.Ok(code) => { test.expect(code == 0); }
+    match assert_helpers() {
+        Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }
 }

@@ -3,22 +3,23 @@ use string_builder as strings;
 
 struct Ticket { id: i32 }
 
-fn check() -> Result<i32, AllocError> {
+fn assert_vector_and_builder() -> Result<void, AllocError> {
     var backing = [region.storage(Ticket); 1];
     var values = new vectors.Vec<Ticket> { data: storage.fixed(&mut backing) };
     defer vectors.release::<Ticket>(move values);
     match vectors.push::<Ticket>(&mut values, new Ticket { id: 20 }) {
         Result.Ok => {}
-        Result.Err(item) => { return Result.Ok(item.id); }
+        Result.Err(item) => { test.expect(false); }
     }
     match vectors.push::<Ticket>(&mut values, new Ticket { id: 22 }) {
-        Result.Ok => { return Result.Ok(1); }
-        Result.Err(item) => { if item.id != 22 { return Result.Ok(2); } }
+        Result.Ok => { test.expect(false); }
+        Result.Err(item) => { test.expect(item.id == 22); }
     }
-    if vectors.len::<Ticket>(&values) != 1 || (*vectors.get::<Ticket>(&values, 0)).id != 20 { return Result.Ok(3); }
+    test.expect(vectors.len::<Ticket>(&values) == 1);
+    test.expect((*vectors.get::<Ticket>(&values, 0)).id == 20);
     match vectors.pop::<Ticket>(&mut values) {
-        Option.Some(item) => { if item.id != 20 { return Result.Ok(4); } }
-        Option.None => { return Result.Ok(5); }
+        Option.Some(item) => { test.expect(item.id == 20); }
+        Option.None => { test.expect(false); }
     }
 
     var heap = mem.heap();
@@ -29,15 +30,16 @@ fn check() -> Result<i32, AllocError> {
     while index < 20 {
         match vectors.push::<i32>(&mut dynamic, index) {
             Result.Ok => {}
-            Result.Err(item) => { return Result.Ok(6); }
+            Result.Err(item) => { test.expect(false); }
         }
         index = index + 1;
     }
-    if vectors.len::<i32>(&dynamic) != 20 || *vectors.get::<i32>(&dynamic, 19) != 19 { return Result.Ok(7); }
+    test.expect(vectors.len::<i32>(&dynamic) == 20);
+    test.expect(*vectors.get::<i32>(&dynamic, 19) == 19);
     while vectors.len::<i32>(&dynamic) > 0 {
         match vectors.pop::<i32>(&mut dynamic) {
             Option.Some(item) => {}
-            Option.None => { return Result.Ok(8); }
+            Option.None => { test.expect(false); }
         }
     }
 
@@ -49,22 +51,22 @@ fn check() -> Result<i32, AllocError> {
     try strings.append(&mut builder, "Aé");
     match strings.append(&mut builder, "BC") {
         Result.Ok => {}
-        Result.Err(error) => { return Result.Ok(9); }
+        Result.Err(error) => { test.expect(false); }
     }
     match strings.append(&mut builder, "D") {
-        Result.Ok => { return Result.Ok(10); }
+        Result.Ok => { test.expect(false); }
         Result.Err(error) => {}
     }
     match strings.view(&builder) {
-        Result.Ok(output) => { if text.len(output) != 5 { return Result.Ok(11); } }
-        Result.Err(error) => { return Result.Ok(12); }
+        Result.Ok(output) => { test.expect(text.len(output) == 5); }
+        Result.Err(error) => { test.expect(false); }
     }
-    return Result.Ok(0);
+    return Result.Ok;
 }
 
 test "vector growth and string building" {
-    match check() {
-        Result.Ok(code) => { test.expect(code == 0); }
+    match assert_vector_and_builder() {
+        Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }
 }

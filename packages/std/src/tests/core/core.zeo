@@ -1,20 +1,20 @@
 use ascii;
 use bytes;
 
-fn check() -> Result<i32, TextError> {
+fn assert_reexports() -> Result<void, TextError> {
     const data: [u8; 2] = [b'A', 0];
     const prefix: [u8; 1] = [b'A'];
     const data_view = try text.validate(&data);
     const prefix_view = try text.validate(&prefix);
-    if !ascii.is_digit(b'5') || ascii.to_lower(data[0]) != b'a' { return Result.Ok(1); }
-    if !bytes.equal(text.bytes(data_view), text.bytes(data_view))
-        || !bytes.starts_with(text.bytes(data_view), text.bytes(prefix_view)) { return Result.Ok(2); }
-    return Result.Ok(0);
+    test.expect(ascii.is_digit(b'5') && ascii.to_lower(data[0]) == b'a');
+    test.expect(bytes.equal(text.bytes(data_view), text.bytes(data_view)));
+    test.expect(bytes.starts_with(text.bytes(data_view), text.bytes(prefix_view)));
+    return Result.Ok;
 }
 
 test "hosted core reexports" {
-    match check() {
-        Result.Ok(code) => { test.expect(code == 0); }
+    match assert_reexports() {
+        Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }
 }

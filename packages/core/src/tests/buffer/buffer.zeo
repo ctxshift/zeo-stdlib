@@ -1,6 +1,6 @@
 use buffer as bytes;
 
-fn check() -> Result<i32, AllocError> {
+fn assert_buffers() -> Result<void, AllocError> {
     var backing: [u8; 5] = [0; 5];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
@@ -8,19 +8,19 @@ fn check() -> Result<i32, AllocError> {
     defer bytes.release(move output);
     try bytes.push(&mut output, b'A');
     try bytes.append(&mut output, text.bytes("BCDE"));
-    if bytes.len(&output) != 5 || bytes.capacity(&output) != 5 { return Result.Ok(1); }
+    test.expect(bytes.len(&output) == 5 && bytes.capacity(&output) == 5);
     {
         const view = bytes.view(&output);
-        if view[0] != b'A' || view[4] != b'E' { return Result.Ok(2); }
+        test.expect(view[0] == b'A' && view[4] == b'E');
     }
     match bytes.push(&mut output, b'F') {
-        Result.Ok => { return Result.Ok(3); }
+        Result.Ok => { test.expect(false); }
         Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
     }
-    if bytes.len(&output) != 5 { return Result.Ok(4); }
-    { const view = bytes.view(&output); if view[4] != b'E' { return Result.Ok(7); } }
+    test.expect(bytes.len(&output) == 5);
+    { const view = bytes.view(&output); test.expect(view[4] == b'E'); }
     bytes.clear(&mut output);
-    if bytes.len(&output) != 0 { return Result.Ok(5); }
+    test.expect(bytes.len(&output) == 0);
 
     var heap = mem.heap();
     defer mem.end(move heap);
@@ -31,14 +31,14 @@ fn check() -> Result<i32, AllocError> {
         try bytes.push(&mut dynamic, num.assert_exact(u8, index));
         index = index + 1;
     }
-    if bytes.len(&dynamic) != 20 { return Result.Ok(6); }
-    { const view = bytes.view(&dynamic); if view[19] != 19 { return Result.Ok(8); } }
-    return Result.Ok(0);
+    test.expect(bytes.len(&dynamic) == 20);
+    { const view = bytes.view(&dynamic); test.expect(view[19] == 19); }
+    return Result.Ok;
 }
 
 test "fixed and heap byte buffers" {
-    match check() {
-        Result.Ok(code) => { test.expect(code == 0); }
+    match assert_buffers() {
+        Result.Ok => {}
         Result.Err(error) => { test.expect(false); }
     }
 }
