@@ -1,0 +1,6 @@
+use probe;
+
+fn main() -> i32 {
+    if probe.twice(21) == 42 { return 0; }
+    return 1;
+}

@@ -1,0 +1,34 @@
+# Zeo standard library workspace
+
+This repository is an independent Zeo source-package workspace. `packages/core`
+is reserved for portable code that needs no OS, heap, or scheduler. `packages/std`
+is reserved for hosted operations and depends on core. The `probe` modules are
+temporary public functions used to verify package wiring; they are not the MVP
+library interface.
+
+Use an installed `zeo` executable and a C11 toolchain. On Windows, configure
+installed x64 MSVC tools once in an ordinary PowerShell session:
+
+```powershell
+Invoke-Expression (& zeo env powershell)
+```
+
+From this directory, run the package and consumer checks:
+
+```text
+zeo check packages/core/package.toml
+zeo test packages/core/package.toml --profile iteration
+zeo lock packages/std/package.toml
+zeo check packages/std/package.toml --locked
+zeo test packages/std/package.toml --profile iteration --locked
+zeo lock tests/consumer/package.toml
+zeo check tests/consumer/package.toml --locked
+zeo test tests/consumer/package.toml --profile iteration --locked
+zeo run tests/consumer/package.toml --target app --profile iteration --locked
+zeo build tests/consumer/package.toml -o tests/consumer/build/app.exe --target app --profile iteration --locked
+```
+
+The consumer depends on `std` only through `package.toml`; `std` depends on
+`core`. Its build outputs stay under `tests/consumer/build/`. No command uses a
+compiler-repository script or imports compiler implementation code. The public
+library contracts and hosted native interface are the next design steps.

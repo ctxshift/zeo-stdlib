@@ -1,0 +1,21 @@
+lock-version = 1
+root = "zeo-std@editable:48cc25112157894ec71d5de6ab8489ec13b3de65da5aa77d821ae9915dbf4f2d"
+
+[[packages]]
+id = "zeo-core@editable:e8b2d6fbb70a2b7c82b5f168b9f13de52061d363e827fad5cf5a8dadf75aae4d"
+name = "zeo-core"
+version = "0.1.0"
+source = "path"
+path = "../core"
+
+[packages.dependencies]
+
+[[packages]]
+id = "zeo-std@editable:48cc25112157894ec71d5de6ab8489ec13b3de65da5aa77d821ae9915dbf4f2d"
+name = "zeo-std"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:e8b2d6fbb70a2b7c82b5f168b9f13de52061d363e827fad5cf5a8dadf75aae4d"

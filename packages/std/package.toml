@@ -1,0 +1,13 @@
+manifest-version = 1
+
+[package]
+name = "zeo-std"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+core = { path = "../core" }
+
+[targets.test_probe]
+kind = "executable"
+root-module = "tests.probe"
