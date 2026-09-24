@@ -29,8 +29,9 @@ test "arithmetic" {
 ```
 
 `use std;` makes the package namespace available; it does not import all of
-its members as bare names. Core and std's own tests import their local testing
-modules, because those packages cannot depend on hosted std. A package
+its members as bare names. Core declares its own `core` namespace and uses
+`use core; try core.testing.expect(...)`; Core cannot depend on hosted std.
+Tests inside std use `use std; try std.testing.expect(...)`. A package
 dependency alone does not add an implicit source import, so a `no_std` opt-out
 is unnecessary: omit the dependency and `use std;` in portable projects.
 
@@ -43,7 +44,7 @@ and owned Zeo values without silently discarding resources.
 
 Library tests use fallible assertions so deferred cleanup runs on failure.
 Helpers with a different error type return a checked result to their named
-test, which calls `try testing.expect` or `try std.testing.expect` at the test
+test, which calls `try core.testing.expect` or `try std.testing.expect` at the test
 boundary. The compiler builtin `test.expect` remains a 0.x compatibility path
 for older source; its failure exits immediately.
 

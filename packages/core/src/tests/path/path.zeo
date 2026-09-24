@@ -1,4 +1,4 @@
-use testing;
+use core;
 use path as paths;
 use bytes;
 
@@ -57,14 +57,14 @@ fn check_path_join() -> Result<bool, TextError> {
 
 test "path components" {
     match check_path_components() {
-        Result.Ok(passed) => { try testing.expect(passed); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }
 
 test "path joins" {
     match check_path_join() {
-        Result.Ok(passed) => { try testing.expect(passed); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }

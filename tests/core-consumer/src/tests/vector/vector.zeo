@@ -1,4 +1,4 @@
-use core.testing as testing;
+use core;
 use core.vector as vectors;
 use core.string_builder as strings;
 
@@ -34,7 +34,7 @@ fn check_vector() -> Result<bool, AllocError> {
 
 test "external consumer uses core vector" {
     match check_vector() {
-        Result.Ok(passed) => { try testing.expect(passed); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }

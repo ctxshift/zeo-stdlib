@@ -1,4 +1,4 @@
-use testing;
+use core;
 use ascii;
 use bytes;
 
@@ -31,14 +31,14 @@ fn check_helpers() -> Result<bool, TextError> {
 }
 
 test "ASCII classification" {
-    try testing.expect(ascii.is_digit(b'0'));
-    try testing.expect(!ascii.is_digit(b'/'));
-    try testing.expect(ascii.to_lower(b'A') == b'a');
+    try core.testing.expect(ascii.is_digit(b'0'));
+    try core.testing.expect(!ascii.is_digit(b'/'));
+    try core.testing.expect(ascii.to_lower(b'A') == b'a');
 }
 
 test "core text and byte helpers" {
     match check_helpers() {
-        Result.Ok(passed) => { try testing.expect(passed); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }

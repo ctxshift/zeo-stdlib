@@ -1,4 +1,4 @@
-use testing;
+use std;
 use ascii;
 use bytes;
 
@@ -15,7 +15,7 @@ fn check_reexports() -> Result<bool, TextError> {
 
 test "hosted core reexports" {
     match check_reexports() {
-        Result.Ok(passed) => { try testing.expect(passed); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(passed) => { try std.testing.expect(passed); }
+        Result.Err(error) => { try std.testing.expect(false); }
     }
 }

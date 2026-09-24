@@ -40,8 +40,10 @@ would allow small write helpers while preserving alias checks.
 and explicit integration targets. Core supplies fallible assertion functions:
 
 ```zeo
+use core;
+
 test "URL rejects an overflowing port" {
-    try testing.expect(1 + 1 == 2);
+    try core.testing.expect(1 + 1 == 2);
 }
 ```
 

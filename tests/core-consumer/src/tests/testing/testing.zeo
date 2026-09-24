@@ -1,7 +1,7 @@
-use core.testing as testing;
+use core;
 
 test "external consumer uses fallible Core assertions" {
-    try testing.expect(true);
-    try testing.expect_equal_i32(3, 1 + 2);
-    try testing.expect_error_code(Result.Err(5), 5);
+    try core.testing.expect(true);
+    try core.testing.expect_equal_i32(3, 1 + 2);
+    try core.testing.expect_error_code(Result.Err(5), 5);
 }

@@ -1,4 +1,4 @@
-use testing;
+use core;
 use buffer as bytes;
 
 fn check_buffers() -> Result<bool, AllocError> {
@@ -39,7 +39,7 @@ fn check_buffers() -> Result<bool, AllocError> {
 
 test "fixed and heap byte buffers" {
     match check_buffers() {
-        Result.Ok(passed) => { try testing.expect(passed); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }

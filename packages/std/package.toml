@@ -5,6 +5,7 @@ native-sources = ["src/native/console.c", "src/native/process.c", "src/native/ra
 name = "zeo-std"
 version = "0.1.0"
 source-root = "src"
+namespace = "std"
 minimum-compiler-version = "0.2.0"
 
 [dependencies]

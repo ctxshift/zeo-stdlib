@@ -1,4 +1,4 @@
-use testing;
+use core;
 use text as core_text;
 const E_ACUTE_SCALAR: u32 = 233;
 
@@ -7,75 +7,75 @@ test "UTF-8 scalar iteration reports the next byte" {
         Result.Ok(found) => {
             match found {
                 Option.Some(scalar) => {
-                    try testing.expect(scalar.value == E_ACUTE_SCALAR);
-                    try testing.expect(scalar.next_byte == 3);
+                    try core.testing.expect(scalar.value == E_ACUTE_SCALAR);
+                    try core.testing.expect(scalar.next_byte == 3);
                 }
-                Option.None => { try testing.expect(false); }
+                Option.None => { try core.testing.expect(false); }
             }
         }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.next_scalar("AéB", 4) {
-        Result.Ok(found) => { match found { Option.None => {} _ => { try testing.expect(false); } } }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(found) => { match found { Option.None => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }
 
 test "UTF-8 scalar iteration rejects invalid boundaries" {
     match core_text.next_scalar("AéB", 2) {
-        Result.Ok(found) => { try testing.expect(false); }
-        Result.Err(error) => { match error { core_text.BoundaryError.InsideScalar => {} _ => { try testing.expect(false); } } }
+        Result.Ok(found) => { try core.testing.expect(false); }
+        Result.Err(error) => { match error { core_text.BoundaryError.InsideScalar => {} _ => { try core.testing.expect(false); } } }
     }
     match core_text.next_scalar("AéB", 5) {
-        Result.Ok(found) => { try testing.expect(false); }
-        Result.Err(error) => { match error { core_text.BoundaryError.OutOfRange => {} _ => { try testing.expect(false); } } }
+        Result.Ok(found) => { try core.testing.expect(false); }
+        Result.Err(error) => { match error { core_text.BoundaryError.OutOfRange => {} _ => { try core.testing.expect(false); } } }
     }
 }
 
 test "UTF-8 text can be found and compared" {
     match core_text.find("AéB", "é") {
-        Option.Some(offset) => { try testing.expect(offset == 1); }
-        Option.None => { try testing.expect(false); }
+        Option.Some(offset) => { try core.testing.expect(offset == 1); }
+        Option.None => { try core.testing.expect(false); }
     }
-    try testing.expect(core_text.compare("AéB", "é") < 0);
+    try core.testing.expect(core_text.compare("AéB", "é") < 0);
 }
 
 test "empty UTF-8 text has no scalar and trims to empty" {
     match core_text.next_scalar("", 0) {
-        Result.Ok(found) => { match found { Option.None => {} _ => { try testing.expect(false); } } }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(found) => { match found { Option.None => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.trim("") {
-        Result.Ok(trimmed) => { try testing.expect(text.len(trimmed) == 0); }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Ok(trimmed) => { try core.testing.expect(text.len(trimmed) == 0); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.find("", "") {
-        Option.Some(offset) => { try testing.expect(offset == 0); }
-        Option.None => { try testing.expect(false); }
+        Option.Some(offset) => { try core.testing.expect(offset == 0); }
+        Option.None => { try core.testing.expect(false); }
     }
 }
 
 test "UTF-8 text trims surrounding spaces" {
     match core_text.trim(" Aé ") {
         Result.Ok(trimmed) => {
-            try testing.expect(text.len(trimmed) == 3);
+            try core.testing.expect(text.len(trimmed) == 3);
             const bytes = text.bytes(trimmed);
-            try testing.expect(bytes[0] == b'A');
-            try testing.expect(bytes[2] == b'\xA9');
+            try core.testing.expect(bytes[0] == b'A');
+            try core.testing.expect(bytes[2] == b'\xA9');
         }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }
 
 test "UTF-8 text splits at a delimiter" {
     match core_text.split_once("Aé,B", ",") {
         Result.Ok(parts) => {
-            try testing.expect(text.len(parts.0) == 3);
+            try core.testing.expect(text.len(parts.0) == 3);
             match parts.1 {
-                Option.Some(rest) => { try testing.expect(text.len(rest) == 1); }
-                Option.None => { try testing.expect(false); }
+                Option.Some(rest) => { try core.testing.expect(text.len(rest) == 1); }
+                Option.None => { try core.testing.expect(false); }
             }
         }
-        Result.Err(error) => { try testing.expect(false); }
+        Result.Err(error) => { try core.testing.expect(false); }
     }
 }

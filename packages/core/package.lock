@@ -1,0 +1,11 @@
+lock-version = 1
+root = "zeo-core@editable:e662f984602b4c8292298f78fd451ce59972f367fb2199da1e6f8ab0285e60c1"
+
+[[packages]]
+id = "zeo-core@editable:e662f984602b4c8292298f78fd451ce59972f367fb2199da1e6f8ab0285e60c1"
+name = "zeo-core"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
