@@ -1,21 +1,22 @@
+use core.testing as testing;
 use core.vector as vectors;
 use core.string_builder as strings;
 
-fn assert_vector() -> Result<void, AllocError> {
+fn check_vector() -> Result<bool, AllocError> {
     var backing = [region.storage(i32); 1];
     var values = new vectors.Vec<i32> { data: storage.fixed(&mut backing) };
     defer vectors.release::<i32>(move values);
     match vectors.push::<i32>(&mut values, 41) {
         Result.Ok => {}
-        Result.Err(item) => { test.expect(false); }
+        Result.Err(item) => { return Result.Ok(false); }
     }
     match vectors.push::<i32>(&mut values, 42) {
-        Result.Ok => { test.expect(false); }
-        Result.Err(item) => { test.expect(item == 42); }
+        Result.Ok => { return Result.Ok(false); }
+        Result.Err(item) => { if !(item == 42) { return Result.Ok(false); } }
     }
     match vectors.pop::<i32>(&mut values) {
-        Option.Some(item) => { test.expect(item == 41); }
-        Option.None => { test.expect(false); }
+        Option.Some(item) => { if !(item == 41) { return Result.Ok(false); } }
+        Option.None => { return Result.Ok(false); }
     }
 
     var heap = mem.heap();
@@ -25,15 +26,15 @@ fn assert_vector() -> Result<void, AllocError> {
     try strings.append(&mut builder, "hello ");
     try strings.append(&mut builder, "世界");
     match strings.view(&builder) {
-        Result.Ok(output) => { test.expect(text.len(output) == 12); }
-        Result.Err(error) => { test.expect(false); }
+        Result.Ok(output) => { if !(text.len(output) == 12) { return Result.Ok(false); } }
+        Result.Err(error) => { return Result.Ok(false); }
     }
-    return Result.Ok;
+    return Result.Ok(true);
 }
 
 test "external consumer uses core vector" {
-    match assert_vector() {
-        Result.Ok => {}
-        Result.Err(error) => { test.expect(false); }
+    match check_vector() {
+        Result.Ok(passed) => { try testing.expect(passed); }
+        Result.Err(error) => { try testing.expect(false); }
     }
 }

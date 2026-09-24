@@ -3,10 +3,10 @@ use std;
 test "console writes UTF-8 to both streams" {
     match std.console.println("Zeo café") {
         Result.Ok => {}
-        Result.Err(error) => { test.expect(false); }
+        Result.Err(error) => { try std.testing.expect(false); }
     }
     match std.console.eprintln("error Ω") {
         Result.Ok => {}
-        Result.Err(error) => { test.expect(false); }
+        Result.Err(error) => { try std.testing.expect(false); }
     }
 }

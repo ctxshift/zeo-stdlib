@@ -1,5 +1,6 @@
+use core.testing as testing;
 use core.decimal as decimal;
 
 test "a consumer cannot call a private helper" {
-    test.expect(decimal.digit_count(12) == 2);
+    try testing.expect(decimal.digit_count(12) == 2);
 }

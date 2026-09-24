@@ -1,3 +1,4 @@
+use testing;
 pub fn is_digit(byte: u8) -> bool {
     const first: u8 = b'0';
     const last: u8 = b'9';
@@ -13,5 +14,5 @@ pub fn to_lower(byte: u8) -> u8 {
 }
 
 test "ASCII digits stay within decimal range" {
-    test.expect(is_digit(b'0') && is_digit(b'9') && !is_digit(b'/'));
+    try testing.expect(is_digit(b'0') && is_digit(b'9') && !is_digit(b'/'));
 }

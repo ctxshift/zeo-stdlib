@@ -1,3 +1,4 @@
+use std;
 repr(C) struct NativeOpen {
     pub handle: RawPointer,
     pub code: i32,
@@ -58,7 +59,7 @@ private fn method_code(method: Method) -> i32 {
 }
 
 test "GET method uses native code zero" {
-    test.expect(method_code(Method.Get) == 0);
+    try std.testing.expect(method_code(Method.Get) == 0);
 }
 
 fn copy_bytes(target: &mut SliceMut, offset: usize, source: Slice) -> Result<void, HttpError> {

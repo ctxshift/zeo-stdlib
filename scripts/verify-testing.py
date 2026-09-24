@@ -62,7 +62,7 @@ def main() -> None:
     failure = run(zeo, "test", str(conformance), "--target", "test_failure",
                   "--locked", success=False)
     contains(failure, "FAIL test_failure::failed expectation points to the call",
-             "main.zeo:4:5", "try testing.expect(false);",
+             "main.zeo:5:5", "try std.testing.expect(false);", "cleanup ran",
              "Zeo test error code: 1", "0 passed; 1 failed")
     print("stdlib test layouts, private access, and failure output passed")
 

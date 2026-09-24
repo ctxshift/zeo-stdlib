@@ -148,5 +148,5 @@ fn run_fixture() -> i32 {
 }
 
 test "files stream and close with observable errors" {
-    test.expect(run_fixture() == 0);
+    try std.testing.expect(run_fixture() == 0);
 }

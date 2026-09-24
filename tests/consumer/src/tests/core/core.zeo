@@ -19,7 +19,7 @@ fn check() -> Result<i32, TextError> {
 
 test "hosted core dependency works through the package" {
     match check() {
-        Result.Ok(code) => { test.expect(code == 0); }
-        Result.Err(error) => { test.expect(false); }
+        Result.Ok(code) => { try std.testing.expect(code == 0); }
+        Result.Err(error) => { try std.testing.expect(false); }
     }
 }

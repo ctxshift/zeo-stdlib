@@ -1,6 +1,7 @@
+use testing;
 use buffer as bytes;
 
-fn assert_buffers() -> Result<void, AllocError> {
+fn check_buffers() -> Result<bool, AllocError> {
     var backing: [u8; 5] = [0; 5];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
@@ -8,19 +9,19 @@ fn assert_buffers() -> Result<void, AllocError> {
     defer bytes.release(move output);
     try bytes.push(&mut output, b'A');
     try bytes.append(&mut output, text.bytes("BCDE"));
-    test.expect(bytes.len(&output) == 5 && bytes.capacity(&output) == 5);
+    if !(bytes.len(&output) == 5 && bytes.capacity(&output) == 5) { return Result.Ok(false); }
     {
         const view = bytes.view(&output);
-        test.expect(view[0] == b'A' && view[4] == b'E');
+        if !(view[0] == b'A' && view[4] == b'E') { return Result.Ok(false); }
     }
     match bytes.push(&mut output, b'F') {
-        Result.Ok => { test.expect(false); }
+        Result.Ok => { return Result.Ok(false); }
         Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
     }
-    test.expect(bytes.len(&output) == 5);
-    { const view = bytes.view(&output); test.expect(view[4] == b'E'); }
+    if !(bytes.len(&output) == 5) { return Result.Ok(false); }
+    { const view = bytes.view(&output); if !(view[4] == b'E') { return Result.Ok(false); } }
     bytes.clear(&mut output);
-    test.expect(bytes.len(&output) == 0);
+    if !(bytes.len(&output) == 0) { return Result.Ok(false); }
 
     var heap = mem.heap();
     defer mem.end(move heap);
@@ -31,14 +32,14 @@ fn assert_buffers() -> Result<void, AllocError> {
         try bytes.push(&mut dynamic, num.assert_exact(u8, index));
         index = index + 1;
     }
-    test.expect(bytes.len(&dynamic) == 20);
-    { const view = bytes.view(&dynamic); test.expect(view[19] == 19); }
-    return Result.Ok;
+    if !(bytes.len(&dynamic) == 20) { return Result.Ok(false); }
+    { const view = bytes.view(&dynamic); if !(view[19] == 19) { return Result.Ok(false); } }
+    return Result.Ok(true);
 }
 
 test "fixed and heap byte buffers" {
-    match assert_buffers() {
-        Result.Ok => {}
-        Result.Err(error) => { test.expect(false); }
+    match check_buffers() {
+        Result.Ok(passed) => { try testing.expect(passed); }
+        Result.Err(error) => { try testing.expect(false); }
     }
 }

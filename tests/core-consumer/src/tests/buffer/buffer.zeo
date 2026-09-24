@@ -1,6 +1,7 @@
+use core.testing as testing;
 use core.buffer as bytes;
 
-fn assert_buffer() -> Result<void, AllocError> {
+fn check_buffer() -> Result<bool, AllocError> {
     var backing: [u8; 3] = [0; 3];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
@@ -8,24 +9,24 @@ fn assert_buffer() -> Result<void, AllocError> {
     defer bytes.release(move output);
     try bytes.append(&mut output, text.bytes("abc"));
     match bytes.push(&mut output, 100) {
-        Result.Ok => { test.expect(false); }
+        Result.Ok => { return Result.Ok(false); }
         Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
     }
-    test.expect(bytes.len(&output) == 3);
-    { const view = bytes.view(&output); test.expect(view[2] == b'c'); }
+    if !(bytes.len(&output) == 3) { return Result.Ok(false); }
+    { const view = bytes.view(&output); if !(view[2] == b'c') { return Result.Ok(false); } }
 
     var heap = mem.heap();
     defer mem.end(move heap);
     var dynamic = try bytes.heap(&heap, 0);
     defer bytes.release(move dynamic);
     try bytes.append(&mut dynamic, text.bytes("heap"));
-    test.expect(bytes.len(&dynamic) == 4);
-    return Result.Ok;
+    if !(bytes.len(&dynamic) == 4) { return Result.Ok(false); }
+    return Result.Ok(true);
 }
 
 test "external consumer uses core byte buffer" {
-    match assert_buffer() {
-        Result.Ok => {}
-        Result.Err(error) => { test.expect(false); }
+    match check_buffer() {
+        Result.Ok(passed) => { try testing.expect(passed); }
+        Result.Err(error) => { try testing.expect(false); }
     }
 }

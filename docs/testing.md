@@ -41,9 +41,11 @@ compares signed 32-bit values. `expect_error_code` checks a
 error comparisons await a value comparison contract that can handle borrowed
 and owned Zeo values without silently discarding resources.
 
-The earlier compiler builtin `test.expect` still works, but it exits the
-process immediately when the condition is false, bypassing deferred cleanup.
-New tests should use the fallible library function.
+Library tests use fallible assertions so deferred cleanup runs on failure.
+Helpers with a different error type return a checked result to their named
+test, which calls `try testing.expect` or `try std.testing.expect` at the test
+boundary. The compiler builtin `test.expect` remains a 0.x compatibility path
+for older source; its failure exits immediately.
 
 From the repository root, run `zeo test packages/core/package.toml --list` to
 see names such as `decimal::decimal_test::decimal digit count stays private to
@@ -54,8 +56,9 @@ under each package's `build/tests/` directory.
 
 A failed test reports its name, the failing source location and excerpt,
 captured output, and the final pass/fail count. `try` preserves deferred
-cleanup and reports the propagated i32 error code. `test.expect` exits
-immediately. To verify failure formatting and the public-only boundary on
+cleanup and reports the propagated i32 error code. The conformance fixture
+checks that a deferred console write appears in the captured output even when
+the assertion fails. To verify failure formatting and the public-only boundary on
 Windows and WSL, run `python scripts/verify-testing.py --zeo PATH_TO_ZEO`
 after configuring the native C toolchain.
 

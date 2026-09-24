@@ -31,5 +31,5 @@ fn check() -> i32 {
 }
 
 test "owned text and buffers release correctly" {
-    test.expect(check() == 0);
+    try std.testing.expect(check() == 0);
 }

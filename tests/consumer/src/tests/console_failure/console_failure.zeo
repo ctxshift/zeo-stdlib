@@ -6,7 +6,7 @@ test "console reports native write errors" {
     // The test shim closes only the process descriptor, so stdio remains live.
     unsafe { zstd_test_close_stdout(); }
     match std.console.print("fail") {
-        Result.Ok => { test.expect(false); }
-        Result.Err(error) => { test.expect(error.native_code != 0); }
+        Result.Ok => { try std.testing.expect(false); }
+        Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
     }
 }

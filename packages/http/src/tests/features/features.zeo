@@ -1,3 +1,4 @@
+use std;
 extern C fn zstd_http_native_features() -> i32;
 const FEATURE_TLS: i32 = 1;
 const FEATURE_HTTP2: i32 = 2;
@@ -6,6 +7,6 @@ const REQUIRED_FEATURES: i32 = FEATURE_TLS + FEATURE_HTTP2 + FEATURE_ZLIB;
 
 test "TLS HTTP2 and decompression backends are available" {
     unsafe {
-        test.expect(zstd_http_native_features() == REQUIRED_FEATURES);
+        try std.testing.expect(zstd_http_native_features() == REQUIRED_FEATURES);
     }
 }
