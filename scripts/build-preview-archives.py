@@ -27,7 +27,7 @@ def source_files(package: Path) -> list[Path]:
     files = [ROOT / name for name in names]
     if not files or any(not file.is_file() for file in files):
         raise SystemExit(f"Missing tracked source in {package}")
-    return sorted(files)
+    return sorted(files, key=lambda file: file.relative_to(package).as_posix())
 
 
 def manifest_bytes(name: str, versions: dict[str, str]) -> bytes:
