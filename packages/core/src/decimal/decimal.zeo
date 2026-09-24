@@ -60,16 +60,20 @@ fn digit_count(value: u128) -> usize {
     return length;
 }
 
+fn write_digits(output: &mut SliceMut, value: u128, first: usize, end: usize) -> void {
+    var remaining = value;
+    var index = end;
+    while index > first {
+        index = index - 1;
+        (*output)[index] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
+        remaining = remaining / DECIMAL_RADIX;
+    }
+}
+
 pub fn format_u128(value: u128, output: SliceMut) -> Result<usize, FormatError> {
     const length = digit_count(value);
     if mem.len(output) < length { return Result.Err(FormatError.InsufficientCapacity); }
-    var remaining = value;
-    var index = length;
-    while index > 0 {
-        index = index - 1;
-        output[index] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
-        remaining = remaining / DECIMAL_RADIX;
-    }
+    write_digits(&mut output, value, 0, length);
     return Result.Ok(length);
 }
 
@@ -84,13 +88,9 @@ pub fn format_i128(value: i128, output: SliceMut) -> Result<usize, FormatError> 
     var length = digit_count(magnitude);
     if negative { length = length + 1; }
     if mem.len(output) < length { return Result.Err(FormatError.InsufficientCapacity); }
-    var index = length;
-    while index > 0 {
-        if negative && index == 1 { break; }
-        index = index - 1;
-        output[index] = num.assert_exact(u8, magnitude % DECIMAL_RADIX) + DIGIT_ZERO;
-        magnitude = magnitude / DECIMAL_RADIX;
-    }
+    var first: usize = 0;
+    if negative { first = 1; }
+    write_digits(&mut output, magnitude, first, length);
     if negative { output[0] = MINUS_SIGN; }
     return Result.Ok(length);
 }
