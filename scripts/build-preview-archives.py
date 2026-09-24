@@ -15,7 +15,10 @@ PACKAGES = ("core", "std", "http")
 
 
 def git(*args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(ROOT), *args], text=True).strip()
+    return subprocess.check_output(
+        ["git", "-c", "core.autocrlf=true", "-C", str(ROOT), *args],
+        text=True,
+    ).strip()
 
 
 def source_files(package: Path) -> list[Path]:
