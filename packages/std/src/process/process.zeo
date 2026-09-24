@@ -6,6 +6,8 @@ extern C fn zstd_process_env(name: RawPointer, name_length: usize,
 extern C fn zstd_process_cwd(target: RawPointer, capacity: usize) -> NativeRead;
 
 pub enum ErrorKind { InsufficientCapacity, InvalidText, Native }
+static READ_ABSENT: i32 = 1;
+static READ_SHORT_BUFFER: i32 = 2;
 pub struct ProcessError { pub kind: ErrorKind, pub native_code: i32, pub required: usize }
 
 pub fn argument_count() -> Result<usize, ProcessError> {
@@ -19,8 +21,8 @@ pub fn argument_count() -> Result<usize, ProcessError> {
 }
 
 fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>, ProcessError> {
-    if result.code == 1 { return Result.Ok(Option.None); }
-    if result.code == 2 {
+    if result.code == READ_ABSENT { return Result.Ok(Option.None); }
+    if result.code == READ_SHORT_BUFFER {
         return Result.Err(new ProcessError { kind: ErrorKind.InsufficientCapacity,
             native_code: 0, required: result.count });
     }
@@ -48,6 +50,7 @@ pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<
 }
 
 pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
+    const name_capacity: usize = 1024;
     const source = text.bytes(name);
     const available = mem.slice(&*target);
     const capacity = mem.len(available);
@@ -55,9 +58,9 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
     var scratch: [u8; 1024] = [0; 1024];
     var allocator = mem.fixed(&mut scratch);
     defer mem.end(move allocator);
-    var input = mem.allocate_or_panic(&mut allocator, 1024, 0);
+    var input = mem.allocate_or_panic(&mut allocator, name_capacity, 0);
     defer mem.release(move input);
-    if mem.len(source) > 1024 {
+    if mem.len(source) > name_capacity {
         return Result.Err(new ProcessError { kind: ErrorKind.InsufficientCapacity,
             native_code: 0, required: mem.len(source) });
     }

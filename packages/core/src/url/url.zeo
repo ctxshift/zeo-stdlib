@@ -1,4 +1,28 @@
+use ascii;
+
+static COLON: u8 = 58;
+static SLASH: u8 = 47;
+static QUESTION_MARK: u8 = 63;
+static HASH: u8 = 35;
+static PERCENT: u8 = 37;
+static AT_SIGN: u8 = 64;
+static DOT: u8 = 46;
+static OPEN_BRACKET: u8 = 91;
+static CLOSE_BRACKET: u8 = 93;
+static DIGIT_ZERO: u8 = 48;
+static DIGIT_NINE: u8 = 57;
+static UPPER_A: u8 = 65;
+static UPPER_F: u8 = 70;
+static UPPER_Z: u8 = 90;
+static LOWER_A: u8 = 97;
+static LOWER_F: u8 = 102;
+static LOWER_Z: u8 = 122;
+static DECIMAL_RADIX: u32 = 10;
+static HEX_RADIX: u8 = 16;
+static MAX_PORT: u32 = 65535;
+
 pub enum Scheme { Http, Https }
+enum ComponentKind { Host, Path, QueryOrFragment }
 pub enum UrlError {
     InvalidScheme,
     MissingHost,
@@ -20,22 +44,21 @@ pub struct Url {
 }
 
 fn lower(byte: u8) -> u8 {
-    if byte >= 65 && byte <= 90 { return byte + 32; }
-    return byte;
+    return ascii.to_lower(byte);
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
-    if byte >= 48 && byte <= 57 { return Option.Some(byte - 48); }
-    if byte >= 65 && byte <= 70 { return Option.Some(byte - 65 + 10); }
-    if byte >= 97 && byte <= 102 { return Option.Some(byte - 97 + 10); }
+    if byte >= DIGIT_ZERO && byte <= DIGIT_NINE { return Option.Some(byte - DIGIT_ZERO); }
+    if byte >= UPPER_A && byte <= UPPER_F { return Option.Some(byte - UPPER_A + 10); }
+    if byte >= LOWER_A && byte <= LOWER_F { return Option.Some(byte - LOWER_A + 10); }
     return Option.None;
 }
 
 fn unreserved(byte: u8) -> bool {
-    return (byte >= 65 && byte <= 90)
-        || (byte >= 97 && byte <= 122)
-        || (byte >= 48 && byte <= 57)
-        || byte == 45 || byte == 46 || byte == 95 || byte == 126;
+    return (byte >= UPPER_A && byte <= UPPER_Z)
+        || (byte >= LOWER_A && byte <= LOWER_Z)
+        || (byte >= DIGIT_ZERO && byte <= DIGIT_NINE)
+        || byte == 45 || byte == DOT || byte == 95 || byte == 126;
 }
 
 fn sub_delim(byte: u8) -> bool {
@@ -44,11 +67,11 @@ fn sub_delim(byte: u8) -> bool {
         || byte == 44 || byte == 59 || byte == 61;
 }
 
-fn valid_component(bytes: Slice, kind: u8) -> Result<void, UrlError> {
+fn valid_component(bytes: Slice, kind: ComponentKind) -> Result<void, UrlError> {
     var index: usize = 0;
     while index < mem.len(bytes) {
         const byte = bytes[index];
-        if byte == 37 {
+        if byte == PERCENT {
             if index + 2 >= mem.len(bytes) { return Result.Err(UrlError.InvalidPercentEscape); }
             match hex_value(bytes[index + 1]) { Option.Some(value) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
             match hex_value(bytes[index + 2]) { Option.Some(value) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
@@ -56,9 +79,15 @@ fn valid_component(bytes: Slice, kind: u8) -> Result<void, UrlError> {
             continue;
         }
         var allowed = unreserved(byte) || sub_delim(byte);
-        if kind != 0 && (byte == 58 || byte == 64) { allowed = true; }
-        if kind >= 2 && (byte == 47 || byte == 63) { allowed = true; }
-        if kind == 1 && byte == 47 { allowed = true; }
+        match kind {
+            ComponentKind.Host => {}
+            ComponentKind.Path => {
+                if byte == COLON || byte == AT_SIGN || byte == SLASH { allowed = true; }
+            }
+            ComponentKind.QueryOrFragment => {
+                if byte == COLON || byte == AT_SIGN || byte == SLASH || byte == QUESTION_MARK { allowed = true; }
+            }
+        }
         if !allowed { return Result.Err(UrlError.InvalidCharacter); }
         index = index + 1;
     }
@@ -84,44 +113,44 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
     var start: usize = 0;
     if length >= 7 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
         && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
-        && bytes[4] == 58 && bytes[5] == 47 && bytes[6] == 47 {
+        && bytes[4] == COLON && bytes[5] == SLASH && bytes[6] == SLASH {
         start = 7;
     } else if length >= 8 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
         && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
-        && lower(bytes[4]) == 115 && bytes[5] == 58
-        && bytes[6] == 47 && bytes[7] == 47 {
+        && lower(bytes[4]) == 115 && bytes[5] == COLON
+        && bytes[6] == SLASH && bytes[7] == SLASH {
         scheme = Scheme.Https;
         start = 8;
     } else {
         return Result.Err(UrlError.InvalidScheme);
     }
     var authority_end = start;
-    while authority_end < length && bytes[authority_end] != 47
-        && bytes[authority_end] != 63 && bytes[authority_end] != 35 {
+    while authority_end < length && bytes[authority_end] != SLASH
+        && bytes[authority_end] != QUESTION_MARK && bytes[authority_end] != HASH {
         authority_end = authority_end + 1;
     }
     if authority_end == start { return Result.Err(UrlError.MissingHost); }
     var host_end = authority_end;
     var port_start = authority_end;
-    if bytes[start] == 91 {
+    if bytes[start] == OPEN_BRACKET {
         var closing = start + 1;
-        while closing < authority_end && bytes[closing] != 93 { closing = closing + 1; }
+        while closing < authority_end && bytes[closing] != CLOSE_BRACKET { closing = closing + 1; }
         if closing == authority_end || closing == start + 1 { return Result.Err(UrlError.InvalidAuthority); }
         host_end = closing + 1;
         if host_end < authority_end {
-            if bytes[host_end] != 58 { return Result.Err(UrlError.InvalidAuthority); }
+            if bytes[host_end] != COLON { return Result.Err(UrlError.InvalidAuthority); }
             port_start = host_end + 1;
         }
         var index = start + 1;
         while index < closing {
             const byte = bytes[index];
-            if byte != 58 && byte != 46 && !unreserved(byte) { return Result.Err(UrlError.InvalidAuthority); }
+            if byte != COLON && byte != DOT && !unreserved(byte) { return Result.Err(UrlError.InvalidAuthority); }
             index = index + 1;
         }
     } else {
         var index = start;
         while index < authority_end {
-            if bytes[index] == 58 {
+            if bytes[index] == COLON {
                 host_end = index;
                 port_start = index + 1;
                 break;
@@ -129,7 +158,7 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
             index = index + 1;
         }
         if host_end == start { return Result.Err(UrlError.MissingHost); }
-        try valid_component(mem.subslice(bytes, start, host_end - start), 0);
+        try valid_component(mem.subslice(bytes, start, host_end - start), ComponentKind.Host);
     }
     if host_end == start { return Result.Err(UrlError.MissingHost); }
     var port: Option<u16> = Option.None;
@@ -138,9 +167,9 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
         var index = port_start;
         while index < authority_end {
             const byte = bytes[index];
-            if byte < 48 || byte > 57 { return Result.Err(UrlError.InvalidPort); }
-            number = number * 10 + num.assert_exact(u32, byte - 48);
-            if number > 65535 { return Result.Err(UrlError.InvalidPort); }
+            if byte < DIGIT_ZERO || byte > DIGIT_NINE { return Result.Err(UrlError.InvalidPort); }
+            number = number * DECIMAL_RADIX + num.assert_exact(u32, byte - DIGIT_ZERO);
+            if number > MAX_PORT { return Result.Err(UrlError.InvalidPort); }
             index = index + 1;
         }
         port = Option.Some(num.assert_exact(u16, number));
@@ -149,27 +178,27 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
     }
     const host = try part(source, start, host_end);
     var path_end = authority_end;
-    while path_end < length && bytes[path_end] != 63 && bytes[path_end] != 35 { path_end = path_end + 1; }
-    if path_end > authority_end && bytes[authority_end] != 47 { return Result.Err(UrlError.InvalidCharacter); }
-    try valid_component(mem.subslice(bytes, authority_end, path_end - authority_end), 1);
+    while path_end < length && bytes[path_end] != QUESTION_MARK && bytes[path_end] != HASH { path_end = path_end + 1; }
+    if path_end > authority_end && bytes[authority_end] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
+    try valid_component(mem.subslice(bytes, authority_end, path_end - authority_end), ComponentKind.Path);
     const path = try part(source, authority_end, path_end);
     var cursor = path_end;
     var query_start = cursor;
     var has_query = false;
-    if cursor < length && bytes[cursor] == 63 {
+    if cursor < length && bytes[cursor] == QUESTION_MARK {
         has_query = true;
         query_start = cursor + 1;
         cursor = query_start;
-        while cursor < length && bytes[cursor] != 35 { cursor = cursor + 1; }
-        try valid_component(mem.subslice(bytes, query_start, cursor - query_start), 2);
+        while cursor < length && bytes[cursor] != HASH { cursor = cursor + 1; }
+        try valid_component(mem.subslice(bytes, query_start, cursor - query_start), ComponentKind.QueryOrFragment);
     }
     const query = try optional_part(source, has_query, query_start, cursor);
     var has_fragment = false;
     var fragment_start = cursor;
-    if cursor < length && bytes[cursor] == 35 {
+    if cursor < length && bytes[cursor] == HASH {
         has_fragment = true;
         fragment_start = cursor + 1;
-        try valid_component(mem.subslice(bytes, fragment_start, length - fragment_start), 2);
+        try valid_component(mem.subslice(bytes, fragment_start, length - fragment_start), ComponentKind.QueryOrFragment);
     }
     const fragment = try optional_part(source, has_fragment, fragment_start, length);
     return Result.Ok(new Url {
@@ -182,17 +211,17 @@ fn validate_host(host: Text) -> Result<void, UrlError> {
     const bytes = text.bytes(host);
     const length = mem.len(bytes);
     if length == 0 { return Result.Err(UrlError.MissingHost); }
-    if bytes[0] == 91 {
-        if length < 3 || bytes[length - 1] != 93 { return Result.Err(UrlError.InvalidAuthority); }
+    if bytes[0] == OPEN_BRACKET {
+        if length < 3 || bytes[length - 1] != CLOSE_BRACKET { return Result.Err(UrlError.InvalidAuthority); }
         var index: usize = 1;
         while index + 1 < length {
             const byte = bytes[index];
-            if byte != 58 && byte != 46 && !unreserved(byte) { return Result.Err(UrlError.InvalidAuthority); }
+            if byte != COLON && byte != DOT && !unreserved(byte) { return Result.Err(UrlError.InvalidAuthority); }
             index = index + 1;
         }
         return Result.Ok;
     }
-    try valid_component(bytes, 0);
+    try valid_component(bytes, ComponentKind.Host);
     return Result.Ok;
 }
 
@@ -204,21 +233,21 @@ fn reserve(used: usize, extra: usize, capacity: usize) -> Result<usize, UrlError
 fn port_digits(port: u16) -> usize {
     var value = num.assert_exact(u32, port);
     var length: usize = 1;
-    while value >= 10 { value = value / 10; length = length + 1; }
+    while value >= DECIMAL_RADIX { value = value / DECIMAL_RADIX; length = length + 1; }
     return length;
 }
 
 pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
     try validate_host(value.host);
     const path = text.bytes(value.path);
-    if mem.len(path) > 0 && path[0] != 47 { return Result.Err(UrlError.InvalidCharacter); }
-    try valid_component(path, 1);
+    if mem.len(path) > 0 && path[0] != SLASH { return Result.Err(UrlError.InvalidCharacter); }
+    try valid_component(path, ComponentKind.Path);
     match value.query {
-        Option.Some(query) => { try valid_component(text.bytes(query), 2); }
+        Option.Some(query) => { try valid_component(text.bytes(query), ComponentKind.QueryOrFragment); }
         Option.None => {}
     }
     match value.fragment {
-        Option.Some(fragment) => { try valid_component(text.bytes(fragment), 2); }
+        Option.Some(fragment) => { try valid_component(text.bytes(fragment), ComponentKind.QueryOrFragment); }
         Option.None => {}
     }
     const capacity = mem.len(output);
@@ -245,7 +274,7 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
         Scheme.Http => {}
         Scheme.Https => { output[index] = 115; index = index + 1; }
     }
-    output[index] = 58; output[index + 1] = 47; output[index + 2] = 47;
+    output[index] = COLON; output[index + 1] = SLASH; output[index + 2] = SLASH;
     index = index + 3;
     const host = text.bytes(value.host);
     var source_index: usize = 0;
@@ -256,15 +285,15 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
     }
     match value.port {
         Option.Some(port) => {
-            output[index] = 58;
+            output[index] = COLON;
             index = index + 1;
             const digits = port_digits(port);
             var remaining = num.assert_exact(u32, port);
             var place = index + digits;
             while place > index {
                 place = place - 1;
-                output[place] = num.assert_exact(u8, remaining % 10) + 48;
-                remaining = remaining / 10;
+                output[place] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
+                remaining = remaining / DECIMAL_RADIX;
             }
             index = index + digits;
         }
@@ -278,7 +307,7 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
     }
     match value.query {
         Option.Some(query) => {
-            output[index] = 63;
+            output[index] = QUESTION_MARK;
             index = index + 1;
             const query_bytes = text.bytes(query);
             source_index = 0;
@@ -292,7 +321,7 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
     }
     match value.fragment {
         Option.Some(fragment) => {
-            output[index] = 35;
+            output[index] = HASH;
             index = index + 1;
             const fragment_bytes = text.bytes(fragment);
             source_index = 0;
@@ -308,8 +337,8 @@ pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
 }
 
 fn hex_digit(value: u8) -> u8 {
-    if value < 10 { return value + 48; }
-    return value - 10 + 65;
+    if value < 10 { return value + DIGIT_ZERO; }
+    return value - 10 + UPPER_A;
 }
 
 pub fn percent_encode(value: Text, output: SliceMut) -> Result<usize, UrlError> {
@@ -331,9 +360,9 @@ pub fn percent_encode(value: Text, output: SliceMut) -> Result<usize, UrlError> 
             output[written] = byte;
             written = written + 1;
         } else {
-            output[written] = 37;
-            output[written + 1] = hex_digit(byte / 16);
-            output[written + 2] = hex_digit(byte % 16);
+            output[written] = PERCENT;
+            output[written + 1] = hex_digit(byte / HEX_RADIX);
+            output[written + 2] = hex_digit(byte % HEX_RADIX);
             written = written + 3;
         }
         index = index + 1;
@@ -347,7 +376,7 @@ pub fn percent_decode(value: Text, output: SliceMut) -> Result<usize, UrlError> 
     var length: usize = 0;
     var index: usize = 0;
     while index < mem.len(source) {
-        if source[index] == 37 {
+        if source[index] == PERCENT {
             if index + 2 >= mem.len(source) { return Result.Err(UrlError.InvalidPercentEscape); }
             match hex_value(source[index + 1]) { Option.Some(digit) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
             match hex_value(source[index + 2]) { Option.Some(digit) => {} Option.None => { return Result.Err(UrlError.InvalidPercentEscape); } }
@@ -360,12 +389,12 @@ pub fn percent_decode(value: Text, output: SliceMut) -> Result<usize, UrlError> 
     var written: usize = 0;
     index = 0;
     while index < mem.len(source) {
-        if source[index] == 37 {
+        if source[index] == PERCENT {
             var high: u8 = 0;
             var low: u8 = 0;
             match hex_value(source[index + 1]) { Option.Some(digit) => { high = digit; } Option.None => {} }
             match hex_value(source[index + 2]) { Option.Some(digit) => { low = digit; } Option.None => {} }
-            output[written] = high * 16 + low;
+            output[written] = high * HEX_RADIX + low;
             index = index + 3;
         } else {
             output[written] = source[index];

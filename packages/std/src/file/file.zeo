@@ -31,14 +31,15 @@ fn mode_code(mode: Mode) -> i32 {
 }
 
 pub fn open(path: Text, mode: Mode) -> Result<File, FileError> {
+    const path_capacity: usize = 4096;
     const source = text.bytes(path);
-    if mem.len(source) == 0 || mem.len(source) > 4095 {
+    if mem.len(source) == 0 || mem.len(source) >= path_capacity {
         return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
     }
     var backing: [u8; 4096] = [0; 4096];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
-    var input = mem.allocate_or_panic(&mut allocator, 4096, 0);
+    var input = mem.allocate_or_panic(&mut allocator, path_capacity, 0);
     defer mem.release(move input);
     { const output = mem.slice_mut(&mut input);
       var index: usize = 0;
@@ -94,12 +95,13 @@ pub fn read_exact(file: &mut File, target: &mut Buffer) -> Result<void, FileErro
 }
 
 pub fn write_some(file: &mut File, source: Slice) -> Result<usize, FileError> {
+    const write_chunk_capacity: usize = 4096;
     var count = mem.len(source);
-    if count > 4096 { count = 4096; }
+    if count > write_chunk_capacity { count = write_chunk_capacity; }
     var backing: [u8; 4096] = [0; 4096];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
-    var input = mem.allocate_or_panic(&mut allocator, 4096, 0);
+    var input = mem.allocate_or_panic(&mut allocator, write_chunk_capacity, 0);
     defer mem.release(move input);
     { const output = mem.slice_mut(&mut input);
       var index: usize = 0;
@@ -167,10 +169,10 @@ pub fn release_contents(value: Contents) -> void { mem.release(move value.data);
 
 pub fn read_whole(path: Text, allocator: &HeapAllocator,
     maximum: usize) -> Result<Contents, FileError> {
-    const max_usize: usize = 18446744073709551615;
-    if maximum == max_usize { return Result.Err(error(ErrorKind.TooLarge, 0, 0)); }
+    const capacity = num.checked_add(maximum, 1);
+    if !num.is_ok(capacity) { return Result.Err(error(ErrorKind.TooLarge, 0, 0)); }
     var file = try open(path, Mode.Read);
-    match mem.allocate_heap(allocator, maximum + 1, 0) {
+    match mem.allocate_heap(allocator, num.value_or(capacity, 0), 0) {
         Result.Ok(data) => { return read_whole_open(move file, move data, maximum); }
         Result.Err(failure) => {
             match close(move file) { Result.Ok => {} Result.Err(close_error) => {} }

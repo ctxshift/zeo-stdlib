@@ -1,3 +1,14 @@
+static UTF8_ASCII_LIMIT: u8 = 128;
+static UTF8_TWO_BYTE_START: u8 = 192;
+static UTF8_THREE_BYTE_START: u8 = 224;
+static UTF8_FOUR_BYTE_START: u8 = 240;
+static UTF8_CONTINUATION_RADIX: u32 = 64;
+static UTF8_THREE_BYTE_WEIGHT: u32 = 4096;
+static UTF8_FOUR_BYTE_WEIGHT: u32 = 262144;
+static ASCII_SPACE: u8 = 32;
+static ASCII_TAB: u8 = 9;
+static ASCII_CARRIAGE_RETURN: u8 = 13;
+
 pub enum BoundaryError { OutOfRange, InsideScalar }
 
 pub struct Scalar { pub value: u32, pub next_byte: usize }
@@ -8,25 +19,25 @@ pub fn next_scalar(value: Text, offset: usize) -> Result<Option<Scalar>, Boundar
     if offset > length { return Result.Err(BoundaryError.OutOfRange); }
     if offset == length { return Result.Ok(Option.None); }
     const first = bytes[offset];
-    if first >= 128 && first < 192 { return Result.Err(BoundaryError.InsideScalar); }
-    if first < 128 {
+    if first >= UTF8_ASCII_LIMIT && first < UTF8_TWO_BYTE_START { return Result.Err(BoundaryError.InsideScalar); }
+    if first < UTF8_ASCII_LIMIT {
         return Result.Ok(Option.Some(new Scalar { value: num.assert_exact(u32, first), next_byte: offset + 1 }));
     }
-    if first < 224 {
-        const scalar = num.assert_exact(u32, first - 192) * 64
-            + num.assert_exact(u32, bytes[offset + 1] - 128);
+    if first < UTF8_THREE_BYTE_START {
+        const scalar = num.assert_exact(u32, first - UTF8_TWO_BYTE_START) * UTF8_CONTINUATION_RADIX
+            + num.assert_exact(u32, bytes[offset + 1] - UTF8_ASCII_LIMIT);
         return Result.Ok(Option.Some(new Scalar { value: scalar, next_byte: offset + 2 }));
     }
-    if first < 240 {
-        const scalar = num.assert_exact(u32, first - 224) * 4096
-            + num.assert_exact(u32, bytes[offset + 1] - 128) * 64
-            + num.assert_exact(u32, bytes[offset + 2] - 128);
+    if first < UTF8_FOUR_BYTE_START {
+        const scalar = num.assert_exact(u32, first - UTF8_THREE_BYTE_START) * UTF8_THREE_BYTE_WEIGHT
+            + num.assert_exact(u32, bytes[offset + 1] - UTF8_ASCII_LIMIT) * UTF8_CONTINUATION_RADIX
+            + num.assert_exact(u32, bytes[offset + 2] - UTF8_ASCII_LIMIT);
         return Result.Ok(Option.Some(new Scalar { value: scalar, next_byte: offset + 3 }));
     }
-    const scalar = num.assert_exact(u32, first - 240) * 262144
-        + num.assert_exact(u32, bytes[offset + 1] - 128) * 4096
-        + num.assert_exact(u32, bytes[offset + 2] - 128) * 64
-        + num.assert_exact(u32, bytes[offset + 3] - 128);
+    const scalar = num.assert_exact(u32, first - UTF8_FOUR_BYTE_START) * UTF8_FOUR_BYTE_WEIGHT
+        + num.assert_exact(u32, bytes[offset + 1] - UTF8_ASCII_LIMIT) * UTF8_THREE_BYTE_WEIGHT
+        + num.assert_exact(u32, bytes[offset + 2] - UTF8_ASCII_LIMIT) * UTF8_CONTINUATION_RADIX
+        + num.assert_exact(u32, bytes[offset + 3] - UTF8_ASCII_LIMIT);
     return Result.Ok(Option.Some(new Scalar { value: scalar, next_byte: offset + 4 }));
 }
 
@@ -64,7 +75,7 @@ pub fn find(value: Text, needle: Text) -> Option<usize> {
 }
 
 fn ascii_space(byte: u8) -> bool {
-    return byte == 32 || (byte >= 9 && byte <= 13);
+    return byte == ASCII_SPACE || (byte >= ASCII_TAB && byte <= ASCII_CARRIAGE_RETURN);
 }
 
 pub fn trim<'a>(value: Text<'a>) -> Result<Text<'a>, TextError> {

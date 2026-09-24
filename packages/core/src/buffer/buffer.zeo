@@ -18,19 +18,20 @@ pub fn capacity(value: &ByteBuffer) -> usize {
 }
 
 pub fn reserve(value: &mut ByteBuffer, additional: usize) -> Result<void, AllocError> {
-    const maximum: usize = 18446744073709551615;
-    if additional > maximum - (*value).length { return Result.Err(AllocError.OutOfMemory); }
-    const required = (*value).length + additional;
+    const sum = num.checked_add((*value).length, additional);
+    if !num.is_ok(sum) { return Result.Err(AllocError.OutOfMemory); }
+    const required = num.value_or(sum, 0);
     const available = capacity(&*value);
     if required <= available { return Result.Ok(); }
     var next = available;
     if next == 0 { next = 1; }
     while next < required {
-        if next > maximum / 2 {
+        const doubled = num.checked_add(next, next);
+        if !num.is_ok(doubled) {
             next = required;
             break;
         }
-        next = next * 2;
+        next = num.value_or(doubled, required);
     }
     match mem.resize(&mut (*value).data, next, 0) {
         Result.Ok => {}

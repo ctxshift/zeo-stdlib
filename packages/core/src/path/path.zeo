@@ -1,17 +1,20 @@
+static SEPARATOR: u8 = 47;
+static EXTENSION_DOT: u8 = 46;
+
 pub enum JoinError { AbsoluteRight, InsufficientCapacity }
 
 fn meaningful_end(bytes: Slice) -> usize {
     var end = mem.len(bytes);
-    while end > 1 && bytes[end - 1] == 47 { end = end - 1; }
+    while end > 1 && bytes[end - 1] == SEPARATOR { end = end - 1; }
     return end;
 }
 
 fn basename_start(bytes: Slice, end: usize) -> usize {
-    if end == 1 && bytes[0] == 47 { return 0; }
+    if end == 1 && bytes[0] == SEPARATOR { return 0; }
     var index = end;
     while index > 0 {
         index = index - 1;
-        if bytes[index] == 47 { return index + 1; }
+        if bytes[index] == SEPARATOR { return index + 1; }
     }
     return 0;
 }
@@ -19,11 +22,11 @@ fn basename_start(bytes: Slice, end: usize) -> usize {
 pub fn parent<'a>(value: Text<'a>) -> Result<Option<Text<'a>>, TextError> {
     const bytes = text.bytes(value);
     const end = meaningful_end(bytes);
-    if end == 0 || (end == 1 && bytes[0] == 47) { return Result.Ok(Option.None); }
+    if end == 0 || (end == 1 && bytes[0] == SEPARATOR) { return Result.Ok(Option.None); }
     const start = basename_start(bytes, end);
     if start == 0 { return Result.Ok(Option.None); }
     var parent_end = start - 1;
-    while parent_end > 1 && bytes[parent_end - 1] == 47 { parent_end = parent_end - 1; }
+    while parent_end > 1 && bytes[parent_end - 1] == SEPARATOR { parent_end = parent_end - 1; }
     const view = try text.validate(mem.subslice(bytes, 0, parent_end));
     return Result.Ok(Option.Some(view));
 }
@@ -42,7 +45,7 @@ pub fn extension<'a>(value: Text<'a>) -> Result<Option<Text<'a>>, TextError> {
     var index = end;
     while index > start {
         index = index - 1;
-        if bytes[index] == 46 {
+        if bytes[index] == EXTENSION_DOT {
             if index == start || index + 1 == end { return Result.Ok(Option.None); }
             const view = try text.validate(mem.subslice(bytes, index + 1, end - index - 1));
             return Result.Ok(Option.Some(view));
@@ -56,9 +59,9 @@ pub fn join(left: Text, right: Text, output: SliceMut) -> Result<usize, JoinErro
     const b = text.bytes(right);
     const a_length = mem.len(a);
     const b_length = mem.len(b);
-    if b_length > 0 && b[0] == 47 { return Result.Err(JoinError.AbsoluteRight); }
+    if b_length > 0 && b[0] == SEPARATOR { return Result.Err(JoinError.AbsoluteRight); }
     var separator: usize = 0;
-    if a_length > 0 && b_length > 0 && a[a_length - 1] != 47 { separator = 1; }
+    if a_length > 0 && b_length > 0 && a[a_length - 1] != SEPARATOR { separator = 1; }
     const capacity = mem.len(output);
     if a_length > capacity { return Result.Err(JoinError.InsufficientCapacity); }
     if separator > capacity - a_length { return Result.Err(JoinError.InsufficientCapacity); }
@@ -66,7 +69,7 @@ pub fn join(left: Text, right: Text, output: SliceMut) -> Result<usize, JoinErro
     const length = a_length + separator + b_length;
     var index: usize = 0;
     while index < a_length { output[index] = a[index]; index = index + 1; }
-    if separator == 1 { output[index] = 47; index = index + 1; }
+    if separator == 1 { output[index] = SEPARATOR; index = index + 1; }
     var right_index: usize = 0;
     while right_index < b_length {
         output[index] = b[right_index];

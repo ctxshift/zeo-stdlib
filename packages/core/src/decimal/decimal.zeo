@@ -1,18 +1,25 @@
+static DIGIT_ZERO: u8 = 48;
+static DIGIT_NINE: u8 = 57;
+static DECIMAL_RADIX: u128 = 10;
+static PLUS_SIGN: u8 = 43;
+static MINUS_SIGN: u8 = 45;
+static MAX_U128: u128 = 340282366920938463463374607431768211455;
+static MAX_I128_MAGNITUDE: u128 = 170141183460469231731687303715884105727;
+
 pub enum ParseError { Empty, InvalidDigit, Overflow }
 pub enum FormatError { InsufficientCapacity }
 
 pub fn parse_u128(value: Text) -> Result<u128, ParseError> {
     const bytes = text.bytes(value);
     if mem.len(bytes) == 0 { return Result.Err(ParseError.Empty); }
-    const maximum: u128 = 340282366920938463463374607431768211455;
     var result: u128 = 0;
     var index: usize = 0;
     while index < mem.len(bytes) {
         const byte = bytes[index];
-        if byte < 48 || byte > 57 { return Result.Err(ParseError.InvalidDigit); }
-        const digit = num.assert_exact(u128, byte - 48);
-        if result > (maximum - digit) / 10 { return Result.Err(ParseError.Overflow); }
-        result = result * 10 + digit;
+        if byte < DIGIT_ZERO || byte > DIGIT_NINE { return Result.Err(ParseError.InvalidDigit); }
+        const digit = num.assert_exact(u128, byte - DIGIT_ZERO);
+        if result > (MAX_U128 - digit) / DECIMAL_RADIX { return Result.Err(ParseError.Overflow); }
+        result = result * DECIMAL_RADIX + digit;
         index = index + 1;
     }
     return Result.Ok(result);
@@ -21,24 +28,23 @@ pub fn parse_u128(value: Text) -> Result<u128, ParseError> {
 pub fn parse_i128(value: Text) -> Result<i128, ParseError> {
     const bytes = text.bytes(value);
     if mem.len(bytes) == 0 { return Result.Err(ParseError.Empty); }
-    const negative = bytes[0] == 45;
+    const negative = bytes[0] == MINUS_SIGN;
     var index: usize = 0;
-    if negative || bytes[0] == 43 { index = 1; }
+    if negative || bytes[0] == PLUS_SIGN { index = 1; }
     if index == mem.len(bytes) { return Result.Err(ParseError.Empty); }
-    const maximum: u128 = 170141183460469231731687303715884105727;
     var magnitude: u128 = 0;
     while index < mem.len(bytes) {
         const byte = bytes[index];
-        if byte < 48 || byte > 57 { return Result.Err(ParseError.InvalidDigit); }
-        const digit = num.assert_exact(u128, byte - 48);
-        var limit = maximum;
-        if negative { limit = maximum + 1; }
-        if magnitude > (limit - digit) / 10 { return Result.Err(ParseError.Overflow); }
-        magnitude = magnitude * 10 + digit;
+        if byte < DIGIT_ZERO || byte > DIGIT_NINE { return Result.Err(ParseError.InvalidDigit); }
+        const digit = num.assert_exact(u128, byte - DIGIT_ZERO);
+        var limit = MAX_I128_MAGNITUDE;
+        if negative { limit = MAX_I128_MAGNITUDE + 1; }
+        if magnitude > (limit - digit) / DECIMAL_RADIX { return Result.Err(ParseError.Overflow); }
+        magnitude = magnitude * DECIMAL_RADIX + digit;
         index = index + 1;
     }
     if negative {
-        if magnitude == maximum + 1 { return Result.Ok(-170141183460469231731687303715884105728); }
+        if magnitude == MAX_I128_MAGNITUDE + 1 { return Result.Ok(-170141183460469231731687303715884105728); }
         return Result.Ok(-num.assert_exact(i128, magnitude));
     }
     return Result.Ok(num.assert_exact(i128, magnitude));
@@ -47,8 +53,8 @@ pub fn parse_i128(value: Text) -> Result<i128, ParseError> {
 fn digit_count(value: u128) -> usize {
     var remaining = value;
     var length: usize = 1;
-    while remaining >= 10 {
-        remaining = remaining / 10;
+    while remaining >= DECIMAL_RADIX {
+        remaining = remaining / DECIMAL_RADIX;
         length = length + 1;
     }
     return length;
@@ -61,8 +67,8 @@ pub fn format_u128(value: u128, output: SliceMut) -> Result<usize, FormatError> 
     var index = length;
     while index > 0 {
         index = index - 1;
-        output[index] = num.assert_exact(u8, remaining % 10) + 48;
-        remaining = remaining / 10;
+        output[index] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
+        remaining = remaining / DECIMAL_RADIX;
     }
     return Result.Ok(length);
 }
@@ -82,9 +88,9 @@ pub fn format_i128(value: i128, output: SliceMut) -> Result<usize, FormatError> 
     while index > 0 {
         if negative && index == 1 { break; }
         index = index - 1;
-        output[index] = num.assert_exact(u8, magnitude % 10) + 48;
-        magnitude = magnitude / 10;
+        output[index] = num.assert_exact(u8, magnitude % DECIMAL_RADIX) + DIGIT_ZERO;
+        magnitude = magnitude / DECIMAL_RADIX;
     }
-    if negative { output[0] = 45; }
+    if negative { output[0] = MINUS_SIGN; }
     return Result.Ok(length);
 }

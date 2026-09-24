@@ -4,16 +4,17 @@ extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) ->
 pub struct WriteError { pub native_code: i32, pub written: usize }
 
 fn write(value: Text, stream: i32) -> Result<void, WriteError> {
+    const chunk_capacity: usize = 1024;
     const source = text.bytes(value);
     var storage: [u8; 1024] = [0; 1024];
     var allocator = mem.fixed(&mut storage);
     defer mem.end(move allocator);
-    var buffer = mem.allocate_or_panic(&mut allocator, 1024, 0);
+    var buffer = mem.allocate_or_panic(&mut allocator, chunk_capacity, 0);
     defer mem.release(move buffer);
     var offset: usize = 0;
     while offset < mem.len(source) {
         var count = mem.len(source) - offset;
-        if count > 1024 { count = 1024; }
+        if count > chunk_capacity { count = chunk_capacity; }
         {
             const chunk = mem.slice_mut(&mut buffer);
             var index: usize = 0;

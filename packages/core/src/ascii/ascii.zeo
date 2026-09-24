@@ -1,6 +1,13 @@
-pub fn is_digit(byte: u8) -> bool { return byte >= 48 && byte <= 57; }
+pub fn is_digit(byte: u8) -> bool {
+    const first: u8 = 48;
+    const last: u8 = 57;
+    return byte >= first && byte <= last;
+}
 
 pub fn to_lower(byte: u8) -> u8 {
-    if byte >= 65 && byte <= 90 { return byte + 32; }
+    const uppercase_a: u8 = 65;
+    const uppercase_z: u8 = 90;
+    const case_offset: u8 = 32;
+    if byte >= uppercase_a && byte <= uppercase_z { return byte + case_offset; }
     return byte;
 }
