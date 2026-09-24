@@ -1,22 +1,22 @@
 use ascii;
 
-static COLON: u8 = 58;
-static SLASH: u8 = 47;
-static QUESTION_MARK: u8 = 63;
-static HASH: u8 = 35;
-static PERCENT: u8 = 37;
-static AT_SIGN: u8 = 64;
-static DOT: u8 = 46;
-static OPEN_BRACKET: u8 = 91;
-static CLOSE_BRACKET: u8 = 93;
-static DIGIT_ZERO: u8 = 48;
-static DIGIT_NINE: u8 = 57;
-static UPPER_A: u8 = 65;
-static UPPER_F: u8 = 70;
-static UPPER_Z: u8 = 90;
-static LOWER_A: u8 = 97;
-static LOWER_F: u8 = 102;
-static LOWER_Z: u8 = 122;
+static COLON: u8 = b':';
+static SLASH: u8 = b'/';
+static QUESTION_MARK: u8 = b'?';
+static HASH: u8 = b'#';
+static PERCENT: u8 = b'%';
+static AT_SIGN: u8 = b'@';
+static DOT: u8 = b'.';
+static OPEN_BRACKET: u8 = b'[';
+static CLOSE_BRACKET: u8 = b']';
+static DIGIT_ZERO: u8 = b'0';
+static DIGIT_NINE: u8 = b'9';
+static UPPER_A: u8 = b'A';
+static UPPER_F: u8 = b'F';
+static UPPER_Z: u8 = b'Z';
+static LOWER_A: u8 = b'a';
+static LOWER_F: u8 = b'f';
+static LOWER_Z: u8 = b'z';
 static DECIMAL_RADIX: u32 = 10;
 static HEX_RADIX: u8 = 16;
 static MAX_PORT: u32 = 65535;
@@ -58,13 +58,13 @@ fn unreserved(byte: u8) -> bool {
     return (byte >= UPPER_A && byte <= UPPER_Z)
         || (byte >= LOWER_A && byte <= LOWER_Z)
         || (byte >= DIGIT_ZERO && byte <= DIGIT_NINE)
-        || byte == 45 || byte == DOT || byte == 95 || byte == 126;
+        || byte == b'-' || byte == DOT || byte == b'_' || byte == b'~';
 }
 
 fn sub_delim(byte: u8) -> bool {
-    return byte == 33 || byte == 36 || byte == 38 || byte == 39
-        || byte == 40 || byte == 41 || byte == 42 || byte == 43
-        || byte == 44 || byte == 59 || byte == 61;
+    return byte == b'!' || byte == b'$' || byte == b'&' || byte == b'\''
+        || byte == b'(' || byte == b')' || byte == b'*' || byte == b'+'
+        || byte == b',' || byte == b';' || byte == b'=';
 }
 
 fn valid_component(bytes: Slice, kind: ComponentKind) -> Result<void, UrlError> {

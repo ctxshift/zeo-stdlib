@@ -1,5 +1,5 @@
-static SEPARATOR: u8 = 47;
-static EXTENSION_DOT: u8 = 46;
+static SEPARATOR: u8 = b'/';
+static EXTENSION_DOT: u8 = b'.';
 
 pub enum JoinError { AbsoluteRight, InsufficientCapacity }
 
