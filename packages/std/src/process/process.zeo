@@ -6,14 +6,16 @@ extern C fn zstd_process_env(name: RawPointer, name_length: usize,
 extern C fn zstd_process_cwd(target: RawPointer, capacity: usize) -> NativeRead;
 
 pub enum ErrorKind { InsufficientCapacity, InvalidText, Native }
-static READ_ABSENT: i32 = 1;
-static READ_SHORT_BUFFER: i32 = 2;
+const READ_OK: i32 = 0;
+const READ_ABSENT: i32 = 1;
+const READ_SHORT_BUFFER: i32 = 2;
+const READ_FAILURE: i32 = 3;
 pub struct ProcessError { pub kind: ErrorKind, pub native_code: i32, pub required: usize }
 
 pub fn argument_count() -> Result<usize, ProcessError> {
-    var result = new NativeRead { count: 0, code: 3, native_code: 0 };
+    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe { result = zstd_process_arg_count(); }
-    if result.code != 0 {
+    if result.code != READ_OK {
         return Result.Err(new ProcessError { kind: ErrorKind.Native,
             native_code: result.native_code, required: 0 });
     }
@@ -26,7 +28,7 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
         return Result.Err(new ProcessError { kind: ErrorKind.InsufficientCapacity,
             native_code: 0, required: result.count });
     }
-    if result.code != 0 {
+    if result.code != READ_OK {
         return Result.Err(new ProcessError { kind: ErrorKind.Native,
             native_code: result.native_code, required: 0 });
     }
@@ -44,7 +46,7 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
 pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
     const available = mem.slice(&*target);
     const capacity = mem.len(available);
-    var result = new NativeRead { count: 0, code: 3, native_code: 0 };
+    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe { result = zstd_process_arg(index, mem.raw(&mut *target), capacity); }
     return decode(result, &*target);
 }
@@ -54,7 +56,7 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
     const source = text.bytes(name);
     const available = mem.slice(&*target);
     const capacity = mem.len(available);
-    var result = new NativeRead { count: 0, code: 3, native_code: 0 };
+    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     var scratch: [u8; name_capacity] = [0; name_capacity];
     var allocator = mem.fixed(&mut scratch);
     defer mem.end(move allocator);
@@ -76,7 +78,7 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
 pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, ProcessError> {
     const available = mem.slice(&*target);
     const capacity = mem.len(available);
-    var result = new NativeRead { count: 0, code: 3, native_code: 0 };
+    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe { result = zstd_process_cwd(mem.raw(&mut *target), capacity); }
     match decode(result, &*target) {
         Result.Ok(value) => {

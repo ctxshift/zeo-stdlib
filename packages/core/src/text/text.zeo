@@ -1,13 +1,13 @@
-static UTF8_ASCII_LIMIT: u8 = 128;
-static UTF8_TWO_BYTE_START: u8 = 192;
-static UTF8_THREE_BYTE_START: u8 = 224;
-static UTF8_FOUR_BYTE_START: u8 = 240;
-static UTF8_CONTINUATION_RADIX: u32 = 64;
-static UTF8_THREE_BYTE_WEIGHT: u32 = 4096;
-static UTF8_FOUR_BYTE_WEIGHT: u32 = 262144;
-static ASCII_SPACE: u8 = 32;
-static ASCII_TAB: u8 = 9;
-static ASCII_CARRIAGE_RETURN: u8 = 13;
+const UTF8_ASCII_LIMIT: u8 = 128;
+const UTF8_TWO_BYTE_START: u8 = 192;
+const UTF8_THREE_BYTE_START: u8 = 224;
+const UTF8_FOUR_BYTE_START: u8 = 240;
+const UTF8_CONTINUATION_RADIX: u32 = 64;
+const UTF8_THREE_BYTE_WEIGHT: u32 = 4096;
+const UTF8_FOUR_BYTE_WEIGHT: u32 = 262144;
+const ASCII_SPACE: u8 = b' ';
+const ASCII_TAB: u8 = b'\t';
+const ASCII_CARRIAGE_RETURN: u8 = b'\r';
 
 pub enum BoundaryError { OutOfRange, InsideScalar }
 

@@ -1,10 +1,10 @@
-static DIGIT_ZERO: u8 = 48;
-static DIGIT_NINE: u8 = 57;
-static DECIMAL_RADIX: u128 = 10;
-static PLUS_SIGN: u8 = 43;
-static MINUS_SIGN: u8 = 45;
-static MAX_U128: u128 = 340282366920938463463374607431768211455;
-static MAX_I128_MAGNITUDE: u128 = 170141183460469231731687303715884105727;
+const DIGIT_ZERO: u8 = b'0';
+const DIGIT_NINE: u8 = b'9';
+const DECIMAL_RADIX: u128 = 10;
+const PLUS_SIGN: u8 = b'+';
+const MINUS_SIGN: u8 = b'-';
+const MAX_U128: u128 = 340282366920938463463374607431768211455;
+const MAX_I128_MAGNITUDE: u128 = 170141183460469231731687303715884105727;
 
 pub enum ParseError { Empty, InvalidDigit, Overflow }
 pub enum FormatError { InsufficientCapacity }

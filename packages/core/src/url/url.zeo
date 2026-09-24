@@ -1,25 +1,27 @@
 use ascii;
 
-static COLON: u8 = b':';
-static SLASH: u8 = b'/';
-static QUESTION_MARK: u8 = b'?';
-static HASH: u8 = b'#';
-static PERCENT: u8 = b'%';
-static AT_SIGN: u8 = b'@';
-static DOT: u8 = b'.';
-static OPEN_BRACKET: u8 = b'[';
-static CLOSE_BRACKET: u8 = b']';
-static DIGIT_ZERO: u8 = b'0';
-static DIGIT_NINE: u8 = b'9';
-static UPPER_A: u8 = b'A';
-static UPPER_F: u8 = b'F';
-static UPPER_Z: u8 = b'Z';
-static LOWER_A: u8 = b'a';
-static LOWER_F: u8 = b'f';
-static LOWER_Z: u8 = b'z';
-static DECIMAL_RADIX: u32 = 10;
-static HEX_RADIX: u8 = 16;
-static MAX_PORT: u32 = 65535;
+const COLON: u8 = b':';
+const SLASH: u8 = b'/';
+const QUESTION_MARK: u8 = b'?';
+const HASH: u8 = b'#';
+const PERCENT: u8 = b'%';
+const AT_SIGN: u8 = b'@';
+const DOT: u8 = b'.';
+const OPEN_BRACKET: u8 = b'[';
+const CLOSE_BRACKET: u8 = b']';
+const DIGIT_ZERO: u8 = b'0';
+const DIGIT_NINE: u8 = b'9';
+const UPPER_A: u8 = b'A';
+const UPPER_F: u8 = b'F';
+const UPPER_Z: u8 = b'Z';
+const LOWER_A: u8 = b'a';
+const LOWER_F: u8 = b'f';
+const LOWER_Z: u8 = b'z';
+const DECIMAL_RADIX: u32 = 10;
+const HEX_RADIX: u8 = 16;
+const MAX_PORT: u32 = 65535;
+const HTTP_SCHEME_LENGTH: usize = 7;
+const HTTPS_SCHEME_LENGTH: usize = 8;
 
 pub enum Scheme { Http, Https }
 enum ComponentKind { Host, Path, QueryOrFragment }
@@ -111,16 +113,16 @@ struct ParsedAuthority { end: usize, host_end: usize, port: Option<u16> }
 
 fn parse_scheme(bytes: Slice) -> Result<ParsedScheme, UrlError> {
     const length = mem.len(bytes);
-    if length >= 7 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
-        && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
+    if length >= HTTP_SCHEME_LENGTH && lower(bytes[0]) == b'h' && lower(bytes[1]) == b't'
+        && lower(bytes[2]) == b't' && lower(bytes[3]) == b'p'
         && bytes[4] == COLON && bytes[5] == SLASH && bytes[6] == SLASH {
-        return Result.Ok(new ParsedScheme { scheme: Scheme.Http, start: 7 });
+        return Result.Ok(new ParsedScheme { scheme: Scheme.Http, start: HTTP_SCHEME_LENGTH });
     }
-    if length >= 8 && lower(bytes[0]) == 104 && lower(bytes[1]) == 116
-        && lower(bytes[2]) == 116 && lower(bytes[3]) == 112
-        && lower(bytes[4]) == 115 && bytes[5] == COLON
+    if length >= HTTPS_SCHEME_LENGTH && lower(bytes[0]) == b'h' && lower(bytes[1]) == b't'
+        && lower(bytes[2]) == b't' && lower(bytes[3]) == b'p'
+        && lower(bytes[4]) == b's' && bytes[5] == COLON
         && bytes[6] == SLASH && bytes[7] == SLASH {
-        return Result.Ok(new ParsedScheme { scheme: Scheme.Https, start: 8 });
+        return Result.Ok(new ParsedScheme { scheme: Scheme.Https, start: HTTPS_SCHEME_LENGTH });
     }
     return Result.Err(UrlError.InvalidScheme);
 }
@@ -271,8 +273,8 @@ fn validate_format(value: Url) -> Result<void, UrlError> {
 }
 
 fn formatted_length(value: Url, capacity: usize) -> Result<usize, UrlError> {
-    var length: usize = 7;
-    match value.scheme { Scheme.Http => {} Scheme.Https => { length = 8; } }
+    var length: usize = HTTP_SCHEME_LENGTH;
+    match value.scheme { Scheme.Http => {} Scheme.Https => { length = HTTPS_SCHEME_LENGTH; } }
     length = try reserve(length, text.len(value.host), capacity);
     match value.port {
         Option.Some(port) => { length = try reserve(length, 1 + port_digits(port), capacity); }

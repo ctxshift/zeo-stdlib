@@ -27,6 +27,7 @@ extern C fn zstd_http_upload(handle: RawPointer, source: RawPointer, length: usi
 extern C fn zstd_http_finish(handle: RawPointer) -> NativeOpen;
 
 pub struct HttpError { pub native_code: i32 }
+const INVALID_INPUT_CODE: i32 = -1;
 pub enum Method { Get, Head, Post, Put, Patch, Delete, Options }
 pub resource struct Client { marker: i32 }
 pub resource struct CookieJar { native: RawPointer }
@@ -59,7 +60,7 @@ fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     const source = text.bytes(url);
     const ca_source = text.bytes(ca_file);
     if mem.len(source) < 9 || mem.len(source) > scratch_capacity - 1 || mem.len(ca_source) > scratch_capacity - 1 {
-        return Result.Err(new HttpError { native_code: -1 });
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var url_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var url_allocator = mem.fixed(&mut url_storage);
@@ -108,7 +109,7 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
     const value_bytes = text.bytes(value);
     const length = mem.len(name_bytes) + mem.len(value_bytes) + 2;
     if length > header_capacity || mem.len(name_bytes) == 0 {
-        return Result.Err(new HttpError { native_code: -1 });
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var storage: [u8; header_capacity] = [0; header_capacity];
     var allocator = mem.fixed(&mut storage);
@@ -119,8 +120,8 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
         const bytes = mem.slice_mut(&mut line);
         var i: usize = 0;
         while i < mem.len(name_bytes) { bytes[i] = name_bytes[i]; i = i + 1; }
-        bytes[i] = 58;
-        bytes[i + 1] = 32;
+        bytes[i] = b':';
+        bytes[i + 1] = b' ';
         var j: usize = 0;
         while j < mem.len(value_bytes) { bytes[i + 2 + j] = value_bytes[j]; j = j + 1; }
     }
@@ -171,7 +172,7 @@ pub fn cookies(request: &mut Request, jar: CookieJar) -> Result<void, HttpError>
     match (*request).cookie {
         Option.Some(_) => {
             unsafe { _ = zstd_http_cookie_close(native); }
-            return Result.Err(new HttpError { native_code: -1 });
+            return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
         }
         Option.None => {}
     }
@@ -189,7 +190,7 @@ pub fn proxy_explicit(request: &mut Request, proxy: Text) -> Result<void, HttpEr
     const scratch_capacity: usize = 4096;
     const source = text.bytes(proxy);
     if mem.len(source) == 0 || mem.len(source) > scratch_capacity - 1 {
-        return Result.Err(new HttpError { native_code: -1 });
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var allocator = mem.fixed(&mut storage);
@@ -221,7 +222,7 @@ pub fn identity_pkcs12(request: &mut Request, path: Text,
     const source = text.bytes(path);
     const secret = text.bytes(password);
     if mem.len(source) == 0 || mem.len(source) > scratch_capacity - 1 || mem.len(secret) > scratch_capacity - 1 {
-        return Result.Err(new HttpError { native_code: -1 });
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var path_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var path_allocator = mem.fixed(&mut path_storage);
@@ -255,7 +256,7 @@ pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, Htt
     const scratch_capacity: usize = 4096;
     const source = text.bytes(selector);
     if mem.len(source) == 0 || mem.len(source) > scratch_capacity - 1 {
-        return Result.Err(new HttpError { native_code: -1 });
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var allocator = mem.fixed(&mut storage);
@@ -277,7 +278,7 @@ pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, Htt
 pub fn write_some(request: &mut Request, buffer: &mut Buffer) -> Result<usize, HttpError> {
     var length: usize = 0;
     { const view = mem.slice(&*buffer); length = mem.len(view); }
-    if length == 0 { return Result.Err(new HttpError { native_code: -1 }); }
+    if length == 0 { return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE }); }
     var result = new NativeRead { count: 0, code: -1, eof: 0 };
     unsafe { result = zstd_http_upload((*request).native, mem.raw(&mut *buffer), length); }
     if result.code != 0 { return Result.Err(new HttpError { native_code: result.code }); }
@@ -329,7 +330,7 @@ fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     const source = text.bytes(url);
     const ca_source = text.bytes(ca_file);
     if mem.len(source) < 9 || mem.len(source) > scratch_capacity - 1 || mem.len(ca_source) > scratch_capacity - 1 {
-        return Result.Err(new HttpError { native_code: -1 });
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var url_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var url_allocator = mem.fixed(&mut url_storage);
@@ -378,7 +379,7 @@ pub fn get_with_ca(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
 pub fn read_some(response: &mut Response, buffer: &mut Buffer) -> Result<usize, HttpError> {
     var capacity: usize = 0;
     { const view = mem.slice_mut(&mut *buffer); capacity = mem.len(view); }
-    if capacity == 0 { return Result.Err(new HttpError { native_code: -1 }); }
+    if capacity == 0 { return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE }); }
     var received = new NativeRead { count: 0, code: -1, eof: 0 };
     unsafe { received = zstd_http_read((*response).native, mem.raw(&mut *buffer), capacity); }
     if received.code != 0 {
@@ -412,7 +413,7 @@ pub fn close_keep_cookies(response: Response) -> Result<CookieJar, HttpError> {
     var code = 0;
     unsafe { code = zstd_http_close(native); }
     match cookie {
-        Option.None => { return Result.Err(new HttpError { native_code: -1 }); }
+        Option.None => { return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE }); }
         Option.Some(jar) => {
             if code != 0 {
                 unsafe { _ = zstd_http_cookie_close(jar); }

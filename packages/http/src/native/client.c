@@ -8,6 +8,21 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum {
+    HTTP_IO_CAPACITY = 65536,
+    HTTP_TEXT_MAX = 4095,
+    HTTP_HEADER_MAX = 8192,
+    HTTP_MIN_URL_LENGTH = 9,
+    HTTP_MIN_HEADER_LENGTH = 3,
+    HTTP_MAX_REDIRECTS = 20,
+    HTTP_SUCCESS_MIN = 200,
+    HTTP_REDIRECT_MIN = 300,
+    HTTP_REDIRECT_END = 400,
+    HTTP_INVALID_INPUT = -1,
+    HTTP_MULTI_ERROR_BASE = -10000,
+    HTTP_SHARE_ERROR_BASE = -20000,
+};
+
 typedef struct Client Client;
 typedef struct {
     uv_poll_t handle;
@@ -21,8 +36,8 @@ struct Client {
     CURLM *multi;
     CURL *easy;
     struct curl_slist *headers;
-    unsigned char body[65536];
-    unsigned char upload[65536];
+    unsigned char body[HTTP_IO_CAPACITY];
+    unsigned char upload[HTTP_IO_CAPACITY];
     size_t upload_used;
     size_t upload_offset;
     int upload_eof;
@@ -77,7 +92,7 @@ static void on_poll(uv_poll_t *handle, int status, int events) {
     if (events & UV_WRITABLE) action |= CURL_CSELECT_OUT;
     if (status < 0) action |= CURL_CSELECT_ERR;
     CURLMcode code = curl_multi_socket_action(client->multi, poll->socket, action, &running);
-    if (code != CURLM_OK) client->failure = -10000 - (int)code;
+    if (code != CURLM_OK) client->failure = HTTP_MULTI_ERROR_BASE - (int)code;
     finished(client);
 }
 
@@ -85,7 +100,7 @@ static void on_timeout(uv_timer_t *timer) {
     Client *client = timer->data;
     int running;
     CURLMcode code = curl_multi_socket_action(client->multi, CURL_SOCKET_TIMEOUT, 0, &running);
-    if (code != CURLM_OK) client->failure = -10000 - (int)code;
+    if (code != CURLM_OK) client->failure = HTTP_MULTI_ERROR_BASE - (int)code;
     finished(client);
 }
 
@@ -133,9 +148,9 @@ static size_t on_header(char *bytes, size_t size, size_t count, void *data) {
     if (length >= 5 && memcmp(bytes, "HTTP/", 5) == 0) client->headers_ready = 0;
     if (length == 2 && bytes[0] == '\r' && bytes[1] == '\n') {
         curl_easy_getinfo(client->easy, CURLINFO_RESPONSE_CODE, &client->status);
-        if (client->status >= 200 &&
-            !(client->redirects_enabled && client->status >= 300 &&
-              client->status < 400)) client->headers_ready = 1;
+        if (client->status >= HTTP_SUCCESS_MIN &&
+            !(client->redirects_enabled && client->status >= HTTP_REDIRECT_MIN &&
+              client->status < HTTP_REDIRECT_END)) client->headers_ready = 1;
     }
     return length;
 }
@@ -203,12 +218,12 @@ int32_t zstd_http_close(void *handle) {
 HttpOpen zstd_http_begin(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
                         const uint8_t *ca_file, uintptr_t ca_length,
                         int32_t force_http1, int32_t method) {
-    HttpOpen fail = {NULL, -1, 0, 0};
+    HttpOpen fail = {NULL, HTTP_INVALID_INPUT, 0, 0};
     if (method < 0 || method > 6) return fail;
-    if (url == NULL || length < 9 || length > 4095 || timeout_ms <= 0 ||
+    if (url == NULL || length < HTTP_MIN_URL_LENGTH || length > HTTP_TEXT_MAX || timeout_ms <= 0 ||
         memcmp(url, "https://", 8) != 0 || memchr(url, 0, length) != NULL)
         return fail;
-    if (ca_length > 4095 || (ca_length > 0 &&
+    if (ca_length > HTTP_TEXT_MAX || (ca_length > 0 &&
         (ca_file == NULL || memchr(ca_file, 0, ca_length) != NULL))) return fail;
     char *url_copy = malloc(length + 1);
     char *ca_copy = ca_length > 0 ? malloc(ca_length + 1) : NULL;
@@ -284,30 +299,30 @@ static int start_transfer(Client *client) {
     }
     CURLMcode added = curl_multi_add_handle(client->multi, client->easy);
     if (added != CURLM_OK) {
-        return -10000 - (int)added;
+        return HTTP_MULTI_ERROR_BASE - (int)added;
     }
     client->started = 1;
     int running;
     added = curl_multi_socket_action(client->multi, CURL_SOCKET_TIMEOUT, 0, &running);
-    if (added != CURLM_OK) client->failure = -10000 - (int)added;
+    if (added != CURLM_OK) client->failure = HTTP_MULTI_ERROR_BASE - (int)added;
     finished(client);
     return client->failure;
 }
 
 int32_t zstd_http_header(void *handle, const uint8_t *bytes, uintptr_t length) {
     Client *client = handle;
-    if (client == NULL || client->started || bytes == NULL || length < 3 || length > 8192)
-        return -1;
+    if (client == NULL || client->started || bytes == NULL || length < HTTP_MIN_HEADER_LENGTH || length > HTTP_HEADER_MAX)
+        return HTTP_INVALID_INPUT;
     size_t colon = 0;
     while (colon < length && bytes[colon] != ':') {
         unsigned char byte = bytes[colon];
         if (!((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
-              (byte >= '0' && byte <= '9') || byte == '-')) return -1;
+              (byte >= '0' && byte <= '9') || byte == '-')) return HTTP_INVALID_INPUT;
         colon++;
     }
-    if (colon == 0 || colon >= length - 1 || bytes[colon + 1] != ' ') return -1;
+    if (colon == 0 || colon >= length - 1 || bytes[colon + 1] != ' ') return HTTP_INVALID_INPUT;
     for (size_t i = colon + 2; i < length; i++)
-        if (bytes[i] == '\r' || bytes[i] == '\n' || bytes[i] == 0) return -1;
+        if (bytes[i] == '\r' || bytes[i] == '\n' || bytes[i] == 0) return HTTP_INVALID_INPUT;
     char *line = malloc(length + 1);
     if (line == NULL) return -2;
     memcpy(line, bytes, length); line[length] = 0;
@@ -320,7 +335,7 @@ int32_t zstd_http_header(void *handle, const uint8_t *bytes, uintptr_t length) {
 
 int32_t zstd_http_redirects(void *handle, int32_t maximum) {
     Client *client = handle;
-    if (client == NULL || client->started || maximum < 0 || maximum > 20) return -1;
+    if (client == NULL || client->started || maximum < 0 || maximum > HTTP_MAX_REDIRECTS) return HTTP_INVALID_INPUT;
     CURLcode code = curl_easy_setopt(client->easy, CURLOPT_MAXREDIRS, (long)maximum);
     if (code != CURLE_OK) return (int)code;
     code = curl_easy_setopt(client->easy, CURLOPT_FOLLOWLOCATION,
@@ -331,7 +346,7 @@ int32_t zstd_http_redirects(void *handle, int32_t maximum) {
 
 int32_t zstd_http_decompress(void *handle, int32_t enabled) {
     Client *client = handle;
-    if (client == NULL || client->started || (enabled != 0 && enabled != 1)) return -1;
+    if (client == NULL || client->started || (enabled != 0 && enabled != 1)) return HTTP_INVALID_INPUT;
     return (int)curl_easy_setopt(client->easy, CURLOPT_ACCEPT_ENCODING,
                                  enabled ? "" : NULL);
 }
@@ -348,21 +363,21 @@ HttpOpen zstd_http_cookie_open(void) {
     if (code != CURLSHE_OK) {
         curl_share_cleanup(share);
         curl_global_cleanup();
-        return (HttpOpen){NULL, -20000 - (int)code, 0, 0};
+        return (HttpOpen){NULL, HTTP_SHARE_ERROR_BASE - (int)code, 0, 0};
     }
     return (HttpOpen){share, 0, 0, 0};
 }
 
 int32_t zstd_http_cookie_close(void *handle) {
-    if (handle == NULL) return -1;
+    if (handle == NULL) return HTTP_INVALID_INPUT;
     CURLSHcode code = curl_share_cleanup((CURLSH *)handle);
     if (code == CURLSHE_OK) curl_global_cleanup();
-    return code == CURLSHE_OK ? 0 : -20000 - (int)code;
+    return code == CURLSHE_OK ? 0 : HTTP_SHARE_ERROR_BASE - (int)code;
 }
 
 int32_t zstd_http_cookie_attach(void *handle, void *jar) {
     Client *client = handle;
-    if (client == NULL || client->started || jar == NULL) return -1;
+    if (client == NULL || client->started || jar == NULL) return HTTP_INVALID_INPUT;
     CURLcode code = curl_easy_setopt(client->easy, CURLOPT_SHARE, (CURLSH *)jar);
     if (code != CURLE_OK) return (int)code;
     code = curl_easy_setopt(client->easy, CURLOPT_COOKIEFILE, "");
@@ -372,7 +387,7 @@ int32_t zstd_http_cookie_attach(void *handle, void *jar) {
 int32_t zstd_http_proxy_explicit(void *handle, const uint8_t *bytes, uintptr_t length) {
     Client *client = handle;
     if (client == NULL || client->started || bytes == NULL || length == 0 ||
-        length > 4095 || memchr(bytes, 0, length) != NULL) return -1;
+        length > HTTP_TEXT_MAX || memchr(bytes, 0, length) != NULL) return HTTP_INVALID_INPUT;
     char *copy = malloc(length + 1);
     if (copy == NULL) return -2;
     memcpy(copy, bytes, length); copy[length] = 0;
@@ -386,7 +401,7 @@ int32_t zstd_http_proxy_explicit(void *handle, const uint8_t *bytes, uintptr_t l
 
 int32_t zstd_http_proxy_system(void *handle) {
     Client *client = handle;
-    if (client == NULL || client->started) return -1;
+    if (client == NULL || client->started) return HTTP_INVALID_INPUT;
     CURLcode code = curl_easy_setopt(client->easy, CURLOPT_PROXY, NULL);
     if (code == CURLE_OK) code = curl_easy_setopt(client->easy, CURLOPT_NOPROXY, NULL);
     if (code != CURLE_OK) return (int)code;
@@ -405,10 +420,10 @@ int32_t zstd_http_identity_pkcs12(void *handle, const uint8_t *path,
 #else
     Client *client = handle;
     if (client == NULL || client->started || path == NULL || path_length == 0 ||
-        path_length > 4095 || password_length > 4095 ||
+        path_length > HTTP_TEXT_MAX || password_length > HTTP_TEXT_MAX ||
         memchr(path, 0, path_length) != NULL ||
         (password_length > 0 && (password == NULL ||
-         memchr(password, 0, password_length) != NULL))) return -1;
+         memchr(password, 0, password_length) != NULL))) return HTTP_INVALID_INPUT;
     char *path_copy = malloc(path_length + 1);
     char *password_copy = malloc(password_length + 1);
     if (path_copy == NULL || password_copy == NULL) {
@@ -446,7 +461,7 @@ int32_t zstd_http_identity_store(void *handle, const uint8_t *selector,
 #else
     Client *client = handle;
     if (client == NULL || client->started || selector == NULL || length == 0 ||
-        length > 4095 || memchr(selector, 0, length) != NULL) return -1;
+        length > HTTP_TEXT_MAX || memchr(selector, 0, length) != NULL) return HTTP_INVALID_INPUT;
     char *copy = malloc(length + 1);
     if (copy == NULL) return -2;
     memcpy(copy, selector, length); copy[length] = 0;
@@ -461,7 +476,7 @@ int32_t zstd_http_identity_store(void *handle, const uint8_t *selector,
 HttpRead zstd_http_upload(void *handle, const uint8_t *bytes, uintptr_t length) {
     Client *client = handle;
     if (client == NULL || !client->upload_enabled || client->upload_eof ||
-        bytes == NULL || length == 0) return (HttpRead){0, -1, 0};
+        bytes == NULL || length == 0) return (HttpRead){0, HTTP_INVALID_INPUT, 0};
     int code = start_transfer(client);
     if (code != 0) return (HttpRead){0, code, 0};
     while (client->upload_offset != client->upload_used && !client->done && client->failure == 0)
@@ -484,7 +499,7 @@ HttpRead zstd_http_upload(void *handle, const uint8_t *bytes, uintptr_t length) 
 
 HttpOpen zstd_http_finish(void *handle) {
     Client *client = handle;
-    HttpOpen fail = {NULL, -1, 0, 0};
+    HttpOpen fail = {NULL, HTTP_INVALID_INPUT, 0, 0};
     if (client == NULL) return fail;
     client->upload_eof = 1;
     int code = start_transfer(client);
@@ -519,7 +534,7 @@ HttpOpen zstd_http_get(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
 HttpRead zstd_http_read(void *handle, uint8_t *target, uintptr_t capacity) {
     Client *client = handle;
     if (client == NULL || target == NULL || capacity == 0)
-        return (HttpRead){0, -1, 0};
+        return (HttpRead){0, HTTP_INVALID_INPUT, 0};
     while (client->offset == client->used && !client->done && client->failure == 0) {
         client->offset = client->used = 0;
         if (client->paused) {

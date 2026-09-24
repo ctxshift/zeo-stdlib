@@ -14,10 +14,11 @@
 #endif
 
 typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
-static ProcessRead ok(uintptr_t count) { return (ProcessRead){count, 0, 0}; }
-static ProcessRead absent(void) { return (ProcessRead){0, 1, 0}; }
-static ProcessRead short_buffer(uintptr_t required) { return (ProcessRead){required, 2, 0}; }
-static ProcessRead failure(int32_t code) { return (ProcessRead){0, 3, code}; }
+enum { READ_OK, READ_ABSENT, READ_SHORT_BUFFER, READ_FAILURE };
+static ProcessRead ok(uintptr_t count) { return (ProcessRead){count, READ_OK, 0}; }
+static ProcessRead absent(void) { return (ProcessRead){0, READ_ABSENT, 0}; }
+static ProcessRead short_buffer(uintptr_t required) { return (ProcessRead){required, READ_SHORT_BUFFER, 0}; }
+static ProcessRead failure(int32_t code) { return (ProcessRead){0, READ_FAILURE, code}; }
 
 #ifdef _WIN32
 static ProcessRead copy_wide(const wchar_t *source, uint8_t *target, uintptr_t capacity) {
