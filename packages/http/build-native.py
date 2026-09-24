@@ -1,0 +1,150 @@
+"""Build the pinned x64 HTTP native assets for the current host."""
+
+from hashlib import sha256
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+
+
+PACKAGE = Path(__file__).resolve().parent
+ROOT = PACKAGE.parents[1]
+HOST = {"Windows": "windows-x64", "Linux": "linux-x64"}[platform.system()]
+VENDOR = (ROOT / "build/vendor/http" if HOST == "windows-x64"
+          else Path("/tmp/zeo-http-native"))
+NATIVE = PACKAGE / "src/native"
+ASSETS = NATIVE / "assets" / HOST
+SOURCES = {
+    "libuv": ("https://github.com/libuv/libuv.git", "v1.52.1",
+              "1cfa32ff59c076ffb6ed735bbc8c18361558661f"),
+    "nghttp2": ("https://github.com/nghttp2/nghttp2.git", "v1.70.0",
+                "85e300c79fb6dbcfa9c1013215c8710c1c2cd3d2"),
+    "curl": ("https://github.com/curl/curl.git", "curl-8_22_0",
+             "01346829096c61b372692f6dc43ffa778c6caccd"),
+}
+if HOST == "linux-x64":
+    SOURCES["openssl"] = (
+        "https://github.com/openssl/openssl.git", "openssl-3.5.8",
+        "f4dc4d58b48d346a8270183f89acf826d459b0ca")
+
+
+def run(*args: str, cwd: Path | None = None) -> None:
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def source(name: str) -> Path:
+    url, tag, commit = SOURCES[name]
+    path = VENDOR / name
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        run("git", "clone", "--depth", "1", "--branch", tag, url, str(path))
+    actual = subprocess.check_output(
+        ["git", "-C", str(path), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if actual != commit:
+        raise SystemExit(f"Unexpected {name} commit: {actual}")
+    return path
+
+
+if platform.machine().lower() not in ("amd64", "x86_64"):
+    raise SystemExit("Only x64 assets are supported")
+ASSETS.mkdir(parents=True, exist_ok=True)
+uv = source("libuv")
+nghttp2 = source("nghttp2")
+curl = source("curl")
+
+uv_build = VENDOR / "libuv-build"
+uv_options = ["-DLIBUV_BUILD_SHARED=OFF", "-DLIBUV_BUILD_TESTS=OFF",
+              "-DBUILD_TESTING=OFF", "-DENABLE_CLANG_TIDY=OFF"]
+if HOST == "windows-x64":
+    uv_options += ["-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+                   "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW"]
+else:
+    uv_options += ["-DCMAKE_BUILD_TYPE=Release"]
+if not (uv_build / "CMakeCache.txt").exists():
+    run("cmake", "-S", str(uv), "-B", str(uv_build), *uv_options)
+run("cmake", "--build", str(uv_build), "--config", "Release",
+    "--target", "uv_a", "--parallel", "8")
+
+ng_build = VENDOR / "nghttp2-build"
+ng_options = ["-DENABLE_LIB_ONLY=ON", "-DBUILD_SHARED_LIBS=OFF",
+              "-DBUILD_STATIC_LIBS=ON", "-DBUILD_TESTING=OFF", "-DENABLE_DOC=OFF"]
+if HOST == "windows-x64":
+    ng_options += ["-DENABLE_STATIC_CRT=ON"]
+else:
+    ng_options += ["-DCMAKE_BUILD_TYPE=Release"]
+if not (ng_build / "CMakeCache.txt").exists():
+    run("cmake", "-S", str(nghttp2), "-B", str(ng_build), *ng_options)
+run("cmake", "--build", str(ng_build), "--config", "Release",
+    "--target", "nghttp2_static", "--parallel", "8")
+ng_include = ng_build / "lib/includes"
+(ng_include / "nghttp2").mkdir(parents=True, exist_ok=True)
+shutil.copyfile(nghttp2 / "lib/includes/nghttp2/nghttp2.h",
+                ng_include / "nghttp2/nghttp2.h")
+ng_archive = (ng_build / "lib/Release/nghttp2.lib" if HOST == "windows-x64"
+              else ng_build / "lib/libnghttp2.a")
+
+openssl_prefix = VENDOR / "openssl-install"
+if HOST == "linux-x64":
+    openssl = source("openssl")
+    if not (openssl_prefix / "lib64/libssl.a").exists():
+        run("./Configure", "linux-x86_64", "no-shared", "no-tests",
+            "no-module", f"--prefix={openssl_prefix}",
+            "--openssldir=/etc/ssl", cwd=openssl)
+        run("make", "-j8", "build_sw", cwd=openssl)
+        run("make", "install_sw", cwd=openssl)
+
+curl_build = VENDOR / "curl-build"
+curl_options = [
+    "-DBUILD_CURL_EXE=OFF", "-DBUILD_SHARED_LIBS=OFF",
+    "-DBUILD_STATIC_LIBS=ON", "-DBUILD_TESTING=OFF", "-DHTTP_ONLY=ON",
+    "-DUSE_NGHTTP2=ON", "-DNGHTTP2_USE_STATIC_LIBS=ON",
+    f"-DNGHTTP2_INCLUDE_DIR={ng_include}",
+    f"-DNGHTTP2_LIBRARY={ng_archive}",
+    "-DCURL_ZLIB=OFF", "-DCURL_ZSTD=OFF", "-DCURL_BROTLI=OFF",
+    "-DCURL_USE_LIBPSL=OFF",
+]
+if HOST == "windows-x64":
+    curl_options += ["-DCURL_USE_SCHANNEL=ON", "-DCURL_USE_OPENSSL=OFF",
+                     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+                     "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW"]
+else:
+    curl_options += [
+        "-DCURL_USE_OPENSSL=ON", "-DCMAKE_BUILD_TYPE=Release",
+        "-DOPENSSL_USE_STATIC_LIBS=TRUE",
+        f"-DOPENSSL_INCLUDE_DIR={openssl_prefix / 'include'}",
+        f"-DOPENSSL_SSL_LIBRARY={openssl_prefix / 'lib64/libssl.a'}",
+        f"-DOPENSSL_CRYPTO_LIBRARY={openssl_prefix / 'lib64/libcrypto.a'}",
+    ]
+if not (curl_build / "CMakeCache.txt").exists():
+    run("cmake", "-S", str(curl), "-B", str(curl_build), *curl_options)
+run("cmake", "--build", str(curl_build), "--config", "Release",
+    "--target", "libcurl_static", "--parallel", "8")
+curl_archive = (curl_build / "lib/Release/libcurl.lib" if HOST == "windows-x64"
+                else curl_build / "lib/libcurl.a")
+
+for archive in (uv_build / ("Release/libuv.lib" if HOST == "windows-x64"
+                             else "libuv.a"), ng_archive, curl_archive):
+    shutil.copyfile(archive, ASSETS / archive.name)
+if HOST == "linux-x64":
+    for name in ("libssl.a", "libcrypto.a"):
+        shutil.copyfile(openssl_prefix / "lib64" / name, ASSETS / name)
+    shutil.copyfile(openssl / "LICENSE.txt", NATIVE / "OPENSSL-LICENSE")
+
+shutil.copytree(uv / "include", NATIVE / "include", dirs_exist_ok=True)
+for name in ("unix.h", "win.h"):
+    header = NATIVE / "include/uv" / name
+    content = header.read_text()
+    for sibling in ("threadpool.h", "tree.h", "linux.h", "os390.h",
+                    "posix.h", "aix.h", "sunos.h", "darwin.h", "bsd.h"):
+        content = content.replace(f'"uv/{sibling}"', f'"{sibling}"')
+    header.write_text(content)
+for header in (curl / "include/curl").glob("*.h"):
+    shutil.copyfile(header, NATIVE / "include/curl" / header.name)
+for filename, original in (("LIBUV-LICENSE", uv / "LICENSE"),
+                           ("LIBCURL-LICENSE", curl / "COPYING"),
+                           ("NGHTTP2-LICENSE", nghttp2 / "COPYING")):
+    shutil.copyfile(original, NATIVE / filename)
+
+for asset in sorted(ASSETS.iterdir()):
+    print(f"{HOST}: {sha256(asset.read_bytes()).hexdigest()} {asset.name}")

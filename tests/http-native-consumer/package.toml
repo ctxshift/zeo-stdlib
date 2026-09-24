@@ -1,0 +1,13 @@
+manifest-version = 1
+
+[package]
+name = "http-native-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+http = { path = "../../packages/http" }
+
+[targets.app]
+kind = "executable"
+root-module = "app"
