@@ -1,9 +1,10 @@
+use testing;
 use decimal as numbers;
 
 test "unsigned decimal parses and formats u128 max" {
     match numbers.parse_u128("1234") {
-        Result.Ok(number) => { test.expect(number == 1234); }
-        Result.Err(error) => { test.expect(false); }
+        Result.Ok(number) => { try testing.expect(number == 1234); }
+        Result.Err(error) => { try testing.expect(false); }
     }
 
     var backing: [u8; 40] = [0; 40];
@@ -13,18 +14,18 @@ test "unsigned decimal parses and formats u128 max" {
     defer mem.release(move output);
     match numbers.format_u128(340282366920938463463374607431768211455, mem.slice_mut(&mut output)) {
         Result.Ok(length) => {
-            test.expect(length == 39);
+            try testing.expect(length == 39);
             match text.validate(mem.subslice(mem.slice(&output), 0, length)) {
                 Result.Ok(formatted) => {
                     match numbers.parse_u128(formatted) {
-                        Result.Ok(number) => { test.expect(number == 340282366920938463463374607431768211455); }
-                        Result.Err(error) => { test.expect(false); }
+                        Result.Ok(number) => { try testing.expect(number == 340282366920938463463374607431768211455); }
+                        Result.Err(error) => { try testing.expect(false); }
                     }
                 }
-                Result.Err(error) => { test.expect(false); }
+                Result.Err(error) => { try testing.expect(false); }
             }
         }
-        Result.Err(error) => { test.expect(false); }
+        Result.Err(error) => { try testing.expect(false); }
     }
 }
 
@@ -36,37 +37,37 @@ test "signed decimal formats and parses i128 min" {
     defer mem.release(move output);
     match numbers.format_i128(-170141183460469231731687303715884105728, mem.slice_mut(&mut output)) {
         Result.Ok(length) => {
-            test.expect(length == 40);
+            try testing.expect(length == 40);
             match text.validate(mem.slice(&output)) {
                 Result.Ok(formatted) => {
                     match numbers.parse_i128(formatted) {
-                        Result.Ok(number) => { test.expect(number == -170141183460469231731687303715884105728); }
-                        Result.Err(error) => { test.expect(false); }
+                        Result.Ok(number) => { try testing.expect(number == -170141183460469231731687303715884105728); }
+                        Result.Err(error) => { try testing.expect(false); }
                     }
                 }
-                Result.Err(error) => { test.expect(false); }
+                Result.Err(error) => { try testing.expect(false); }
             }
         }
-        Result.Err(error) => { test.expect(false); }
+        Result.Err(error) => { try testing.expect(false); }
     }
 }
 
 test "decimal parsing reports invalid and overflowing input" {
     match numbers.parse_u128("3402823669209384634633746074317682114560") {
-        Result.Ok(number) => { test.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { test.expect(false); } } }
+        Result.Ok(number) => { try testing.expect(false); }
+        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { try testing.expect(false); } } }
     }
     match numbers.parse_u128("12x") {
-        Result.Ok(number) => { test.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.InvalidDigit => {} _ => { test.expect(false); } } }
+        Result.Ok(number) => { try testing.expect(false); }
+        Result.Err(error) => { match error { numbers.ParseError.InvalidDigit => {} _ => { try testing.expect(false); } } }
     }
     match numbers.parse_i128("") {
-        Result.Ok(number) => { test.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.Empty => {} _ => { test.expect(false); } } }
+        Result.Ok(number) => { try testing.expect(false); }
+        Result.Err(error) => { match error { numbers.ParseError.Empty => {} _ => { try testing.expect(false); } } }
     }
     match numbers.parse_i128("170141183460469231731687303715884105728") {
-        Result.Ok(number) => { test.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { test.expect(false); } } }
+        Result.Ok(number) => { try testing.expect(false); }
+        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { try testing.expect(false); } } }
     }
 }
 
@@ -78,9 +79,9 @@ test "decimal formatting leaves insufficient output unchanged" {
     defer mem.release(move output);
     { const view = mem.slice_mut(&mut output); view[0] = b'X'; }
     match numbers.format_u128(1234, mem.slice_mut(&mut output)) {
-        Result.Ok(length) => { test.expect(false); }
+        Result.Ok(length) => { try testing.expect(false); }
         Result.Err(error) => { match error { numbers.FormatError.InsufficientCapacity => {} } }
     }
     const view = mem.slice(&output);
-    test.expect(view[0] == b'X');
+    try testing.expect(view[0] == b'X');
 }
