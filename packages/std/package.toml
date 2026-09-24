@@ -8,6 +8,6 @@ source-root = "src"
 [dependencies]
 core = { path = "../core" }
 
-[targets.test_probe]
+[targets.test_core]
 kind = "executable"
-root-module = "tests.probe"
+root-module = "tests.core"

@@ -1,0 +1,37 @@
+use ascii;
+use bytes;
+
+fn check() -> Result<i32, TextError> {
+    if !ascii.is_digit(48) || !ascii.is_digit(57) { return Result.Ok(1); }
+    if ascii.is_digit(47) || ascii.is_digit(58) { return Result.Ok(2); }
+    if ascii.to_lower(65) != 97 || ascii.to_lower(90) != 122 { return Result.Ok(3); }
+    if ascii.to_lower(97) != 97 || ascii.to_lower(200) != 200 { return Result.Ok(4); }
+
+    const empty: [u8; 0] = [];
+    const word: [u8; 3] = [65, 0, 90];
+    const same: [u8; 3] = [65, 0, 90];
+    const different: [u8; 3] = [65, 0, 89];
+    const prefix: [u8; 2] = [65, 0];
+    const empty_view = try text.validate(&empty);
+    const word_view = try text.validate(&word);
+    const same_view = try text.validate(&same);
+    const different_view = try text.validate(&different);
+    const prefix_view = try text.validate(&prefix);
+    const e = text.bytes(empty_view);
+    const w = text.bytes(word_view);
+    const s = text.bytes(same_view);
+    const d = text.bytes(different_view);
+    const p = text.bytes(prefix_view);
+    if !bytes.equal(e, e) || !bytes.equal(w, s) { return Result.Ok(5); }
+    if bytes.equal(w, d) || bytes.equal(w, p) { return Result.Ok(6); }
+    if !bytes.starts_with(w, e) || !bytes.starts_with(w, p) { return Result.Ok(7); }
+    if bytes.starts_with(p, w) || bytes.starts_with(w, d) { return Result.Ok(8); }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 9; }
+    }
+}

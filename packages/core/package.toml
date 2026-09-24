@@ -5,6 +5,6 @@ name = "zeo-core"
 version = "0.1.0"
 source-root = "src"
 
-[targets.test_probe]
+[targets.test_core]
 kind = "executable"
-root-module = "tests.probe"
+root-module = "tests.core"

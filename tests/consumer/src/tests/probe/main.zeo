@@ -1,6 +1,0 @@
-use std.probe as standard_probe;
-
-fn main() -> i32 {
-    if standard_probe.answer() == 42 { return 0; }
-    return 1;
-}

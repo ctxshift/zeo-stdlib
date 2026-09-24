@@ -1,3 +1,0 @@
-use core.probe as core_probe;
-
-pub fn answer() -> i32 { return core_probe.twice(21); }

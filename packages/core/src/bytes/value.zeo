@@ -1,0 +1,19 @@
+pub fn equal(left: Slice, right: Slice) -> bool {
+    if mem.len(left) != mem.len(right) { return false; }
+    var index: usize = 0;
+    while index < mem.len(left) {
+        if left[index] != right[index] { return false; }
+        index = index + 1;
+    }
+    return true;
+}
+
+pub fn starts_with(value: Slice, prefix: Slice) -> bool {
+    if mem.len(prefix) > mem.len(value) { return false; }
+    var index: usize = 0;
+    while index < mem.len(prefix) {
+        if value[index] != prefix[index] { return false; }
+        index = index + 1;
+    }
+    return true;
+}

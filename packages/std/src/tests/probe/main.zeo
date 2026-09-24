@@ -1,6 +1,0 @@
-use probe;
-
-fn main() -> i32 {
-    if probe.answer() == 42 { return 0; }
-    return 1;
-}

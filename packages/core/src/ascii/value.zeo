@@ -1,0 +1,6 @@
+pub fn is_digit(byte: u8) -> bool { return byte >= 48 && byte <= 57; }
+
+pub fn to_lower(byte: u8) -> u8 {
+    if byte >= 65 && byte <= 90 { return byte + 32; }
+    return byte;
+}

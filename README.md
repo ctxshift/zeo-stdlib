@@ -2,9 +2,9 @@
 
 This repository is an independent Zeo source-package workspace. `packages/core`
 is reserved for portable code that needs no OS, heap, or scheduler. `packages/std`
-is reserved for hosted operations and depends on core. The `probe` modules are
-temporary public functions used to verify package wiring; they are not the MVP
-library interface.
+depends on core and will add hosted operations. The first public modules are
+[`ascii` and `bytes`](docs/core-api.md). They perform useful, allocation-free
+work and replace the package wiring probes.
 
 Use an installed `zeo` executable and a C11 toolchain. On Windows, configure
 installed x64 MSVC tools once in an ordinary PowerShell session:
@@ -31,4 +31,5 @@ zeo build tests/consumer/package.toml -o tests/consumer/build/app.exe --target a
 The consumer depends on `std` only through `package.toml`; `std` depends on
 `core`. Its build outputs stay under `tests/consumer/build/`. No command uses a
 compiler-repository script or imports compiler implementation code. The public
-library contracts and hosted native interface are the next design steps.
+output and file interfaces, including their native boundary, are being designed
+before implementation.

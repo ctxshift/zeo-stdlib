@@ -1,6 +1,19 @@
-use std.probe as standard_probe;
+use std.ascii;
+use std.bytes;
+
+fn check() -> Result<i32, TextError> {
+    const word: [u8; 3] = [90, 101, 111];
+    const prefix: [u8; 1] = [90];
+    const word_view = try text.validate(&word);
+    const prefix_view = try text.validate(&prefix);
+    if !bytes.starts_with(text.bytes(word_view), text.bytes(prefix_view)) { return Result.Ok(1); }
+    if ascii.to_lower(word[0]) != 122 { return Result.Ok(2); }
+    return Result.Ok(0);
+}
 
 fn main() -> i32 {
-    if standard_probe.answer() == 42 { return 0; }
-    return 1;
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 3; }
+    }
 }
