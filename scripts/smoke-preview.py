@@ -43,6 +43,8 @@ def main() -> None:
             pass
 
     project = ROOT / "build/smoke-preview" / HOST / uuid.uuid4().hex[:8]
+    console_project = ROOT / "build/smoke-preview" / HOST / f"{uuid.uuid4().hex[:8]}-console"
+    run(str(ZEO), "init", str(console_project))
     app = project / "src/app"
     native = project / "src/native"
     app.mkdir(parents=True)
@@ -62,6 +64,7 @@ def main() -> None:
                     native / "fixture.c")
 
     if args.published:
+        run(str(ZEO), "fetch", str(console_project / "package.toml"))
         run(str(ZEO), "fetch", str(project / "package.toml"))
     else:
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -69,6 +72,8 @@ def main() -> None:
             worker.start()
             try:
                 base = f"http://127.0.0.1:{server.server_address[1]}"
+                run(str(ZEO), "fetch", str(console_project / "package.toml"),
+                    "--registry-url", base)
                 run(str(ZEO), "fetch", str(project / "package.toml"),
                     "--registry-url", base)
             finally:
@@ -76,6 +81,8 @@ def main() -> None:
                 worker.join()
 
     for profile in ("iteration", "shipping"):
+        run(str(ZEO), "run", str(console_project / "package.toml"),
+            "--target", "app", "--profile", profile, "--locked")
         run("uv", "run", "--with", "h2==4.3.0", "python",
             str(ROOT / "tests/http-fixture/serve.py"), str(ZEO), "run",
             str(project / "package.toml"), "--target", "app",

@@ -2,9 +2,23 @@
 
 This repository is an independent Zeo source-package workspace. `packages/core`
 is reserved for portable code that needs no OS, heap, or scheduler. `packages/std`
-depends on core and provides hosted console output. The first public modules are
-[`ascii` and `bytes`](docs/core-api.md). They perform useful, allocation-free
-work and replace the package wiring probes.
+depends on core and provides hosted console output. `packages/http` is an opt-in
+HTTPS client backed by pinned native assets. The [Core API](docs/core-api.md)
+covers portable text, bytes, numbers, paths, and URLs.
+
+For a new application, run `zeo init DIRECTORY`, enter the directory, then run
+`zeo fetch package.toml`. Initialization selects the compatible `zeo-std` preview;
+fetch writes `package.lock` with exact source hashes. Commit the lockfile and use
+`--locked` when building. Add HTTP under the generated `[dependencies]` section
+when needed:
+
+```toml
+http = { registry = "zeo", package = "zeo-http", version = "0.1.0" }
+```
+
+The [0.1.0 preview notes](docs/releases/0.1.0-preview.md) describe the current
+API and native dependencies. The [archive smoke test](scripts/smoke-preview.py)
+checks fresh installs on Windows x64 and Linux x64.
 
 Use an installed `zeo` executable and a C11 toolchain. On Windows, configure
 installed x64 MSVC tools once in an ordinary PowerShell session:
