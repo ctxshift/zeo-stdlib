@@ -1,0 +1,51 @@
+repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32 }
+extern C fn zstd_probe_open() -> NativeOpen;
+extern C fn zstd_probe_borrow(handle: RawPointer, bytes: RawPointer, length: usize) -> i32;
+extern C fn zstd_probe_cancel(handle: RawPointer) -> i32;
+extern C fn zstd_probe_run_once(handle: RawPointer) -> i32;
+extern C fn zstd_probe_drained(handle: RawPointer) -> i32;
+extern C fn zstd_probe_done(handle: RawPointer) -> i32;
+extern C fn zstd_probe_close(handle: RawPointer) -> i32;
+
+fn open_native() -> NativeOpen { unsafe { return zstd_probe_open(); } }
+fn cancel_native(native: RawPointer) -> i32 { unsafe { return zstd_probe_cancel(native); } }
+fn run_native(native: RawPointer) -> i32 { unsafe { return zstd_probe_run_once(native); } }
+fn drained_native(native: RawPointer) -> i32 { unsafe { return zstd_probe_drained(native); } }
+fn done_native(native: RawPointer) -> i32 { unsafe { return zstd_probe_done(native); } }
+fn close_native(native: RawPointer) -> i32 { unsafe { return zstd_probe_close(native); } }
+
+async fn borrowed_wait(buffer: &mut Buffer, native: RawPointer) -> i32 {
+    // The native timer retains this pointer until its close callback has run.
+    unsafe {
+        if zstd_probe_borrow(native, mem.raw(&mut *buffer), 1) != 0 { return 1; }
+    }
+    while drained_native(native) == 0 {
+        await task.suspend();
+    }
+    return 0;
+}
+
+fn main() -> i32 {
+    const open = open_native();
+    if open.code != 0 { return 1; }
+    var backing: [u8; 1] = [0];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, 1, 0);
+    defer mem.release(move buffer);
+    var slot = task.storage(borrowed_wait);
+    const running = task.start(&mut slot, borrowed_wait(&mut buffer, open.handle));
+    var result = 0;
+    if task.poll(&running) { result = 2; }
+    if cancel_native(open.handle) != 0 { result = 3; }
+    while !task.poll(&running) {
+        if run_native(open.handle) != 0 { result = 4; }
+    }
+    if task.run(move running) != 0 { result = 5; }
+    { const view = mem.slice(&buffer); if view[0] != 0 { result = 6; } }
+    while done_native(open.handle) == 0 {
+        if run_native(open.handle) != 0 { result = 7; }
+    }
+    if close_native(open.handle) != 0 { result = 8; }
+    return result;
+}

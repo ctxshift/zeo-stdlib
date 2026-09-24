@@ -1,0 +1,17 @@
+manifest-version = 1
+native-sources = ["src/native/reactor.c"]
+
+[native-assets.windows-x64]
+link-inputs = ["src/native/assets/windows-x64/libuv.lib"]
+
+[native-assets.linux-x64]
+link-inputs = ["src/native/assets/linux-x64/libuv.a"]
+
+[package]
+name = "reactor-proof"
+version = "0.1.0"
+source-root = "src"
+
+[targets.app]
+kind = "executable"
+root-module = "app"
