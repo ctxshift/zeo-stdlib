@@ -11,6 +11,7 @@ link-inputs = ["src/native/assets/linux-x64/libcurl.a", "src/native/assets/linux
 name = "zeo-http"
 version = "0.1.0"
 source-root = "src"
+minimum-compiler-version = "0.2.0"
 
 [dependencies]
 std = { path = "../std" }

@@ -4,8 +4,8 @@ from hashlib import sha256
 from pathlib import Path
 
 
-package = Path(__file__).resolve().parent
-for line in (package / "native-assets.sha256").read_text().splitlines():
+package = Path(__file__).resolve().parents[2]
+for line in (package / "src/native/assets.sha256").read_text().splitlines():
     expected, relative = line.split(maxsplit=1)
     asset = (package / relative).resolve()
     if not asset.is_relative_to(package):

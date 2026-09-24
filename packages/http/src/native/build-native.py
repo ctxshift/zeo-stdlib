@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 
-PACKAGE = Path(__file__).resolve().parent
+PACKAGE = Path(__file__).resolve().parents[2]
 ROOT = PACKAGE.parents[1]
 HOST = {"Windows": "windows-x64", "Linux": "linux-x64"}[platform.system()]
 VENDOR = (ROOT / "build/vendor/http" if HOST == "windows-x64"

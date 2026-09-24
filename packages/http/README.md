@@ -39,12 +39,12 @@ methods. Client certificates use `identity_pkcs12` on Linux and
 Each backend rejects the other identity form with a typed unsupported error;
 the API never disables peer or host verification.
 
-`build-native.py` fetches these upstream source tags and checks their exact
+`src/native/build-native.py` fetches these upstream source tags and checks their exact
 commits before compiling. Run it in a C toolchain shell on each host. On
 Windows, configure MSVC first with `Invoke-Expression (& zeo env powershell)`.
 The build script prints the archive hashes; review changes against
-`native-assets.sha256` before releasing new assets. Run `python
-packages/http/verify-native.py` to verify the package's committed archives.
+`src/native/assets.sha256` before releasing new assets. Run `python
+packages/http/src/native/verify-native.py` to verify the package's committed archives.
 The MSVC libcurl archive currently changes hash across repeated rebuilds;
 the committed bytes are pinned, while bit-for-bit Windows rebuilds remain
 unproven.
