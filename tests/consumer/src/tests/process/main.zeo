@@ -1,0 +1,66 @@
+use std.process;
+use std.bytes;
+
+fn check() -> Result<i32, AllocError> {
+    var heap = mem.heap();
+    defer mem.end(move heap);
+    var output = try mem.allocate_heap(&heap, 4096, 0);
+    defer mem.release(move output);
+    match process.argument_count() {
+        Result.Ok(count) => { if count != 2 { return Result.Ok(1); } }
+        Result.Err(error) => { return Result.Ok(2); }
+    }
+    match process.argument(1, &mut output) {
+        Result.Ok(value) => {
+            match value {
+                Option.Some(argument) => {
+                    if !bytes.equal(text.bytes(argument), text.bytes("café")) { return Result.Ok(3); }
+                }
+                Option.None => { return Result.Ok(4); }
+            }
+        }
+        Result.Err(error) => { return Result.Ok(5); }
+    }
+    match process.argument(2, &mut output) {
+        Result.Ok(value) => { match value { Option.None => {} _ => { return Result.Ok(6); } } }
+        Result.Err(error) => { return Result.Ok(7); }
+    }
+    match process.environment("ZSTD_PROCESS_TEST", &mut output) {
+        Result.Ok(value) => {
+            match value {
+                Option.Some(found) => {
+                    if !bytes.equal(text.bytes(found), text.bytes("value Ω")) { return Result.Ok(8); }
+                }
+                Option.None => { return Result.Ok(9); }
+            }
+        }
+        Result.Err(error) => { return Result.Ok(10); }
+    }
+    match process.environment("ZSTD_PROCESS_MISSING_UNLIKELY_0947", &mut output) {
+        Result.Ok(value) => { match value { Option.None => {} _ => { return Result.Ok(11); } } }
+        Result.Err(error) => { return Result.Ok(12); }
+    }
+    match process.current_directory(&mut output) {
+        Result.Ok(path) => { if text.len(path) == 0 { return Result.Ok(13); } }
+        Result.Err(error) => { return Result.Ok(14); }
+    }
+    var small = try mem.allocate_heap(&heap, 1, 0);
+    defer mem.release(move small);
+    match process.current_directory(&mut small) {
+        Result.Ok(path) => { return Result.Ok(15); }
+        Result.Err(error) => {
+            match error.kind {
+                process.ErrorKind.InsufficientCapacity => { if error.required <= 1 { return Result.Ok(16); } }
+                _ => { return Result.Ok(17); }
+            }
+        }
+    }
+    return Result.Ok(37);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 99; }
+    }
+}

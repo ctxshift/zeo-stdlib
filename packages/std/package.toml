@@ -1,5 +1,5 @@
 manifest-version = 1
-native-sources = ["src/native/console.c"]
+native-sources = ["src/native/console.c", "src/native/process.c"]
 
 [package]
 name = "zeo-std"

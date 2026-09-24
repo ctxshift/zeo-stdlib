@@ -74,3 +74,24 @@ before the Client and borrowed buffers are released. The consumer must install
 locked native assets and build with normal Zeo commands. The first compiling
 HTTP example belongs to the verified-HTTPS slice, after the loop and native
 package prerequisites are proved.
+
+## Hosted process inputs
+
+`std.process.argument_count` includes the executable path at index zero.
+`argument(index, buffer)` returns `None` beyond the final argument.
+`environment(name, buffer)` returns `None` for an unset variable; an empty
+value returns empty `Text`. Names can contain up to 1024 UTF-8 bytes.
+`current_directory(buffer)` returns a path.
+All three return borrowed validated UTF-8 `Text` from the caller-owned
+`Buffer`. Keep the buffer live and do not reuse or resize it until the text
+borrow ends. An undersized buffer returns `InsufficientCapacity` and the
+required byte count without truncating. Invalid native text and OS failures
+have distinct error kinds; OS failures retain the native code. Windows
+converts native UTF-16; Linux reads process arguments from `/proc/self/cmdline`
+and uses UTF-8 environment and directory bytes. Programs select their exit
+status through their `main() -> i32` return value.
+
+The standalone `probe_process` target accepts one Unicode argument and an
+environment value of `ZSTD_PROCESS_TEST=value Ω`; it returns status 37 when
+all process input checks pass. The probe is built and invoked separately
+because `zeo test` treats a nonzero exit status as failure.

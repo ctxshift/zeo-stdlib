@@ -2,3 +2,4 @@
 **/.zeo-cache/
 **/.zeo-packages/
 **/__pycache__/
+/target/
