@@ -16,3 +16,8 @@ _Avoid_: compiler runtime, built-ins.
 **Native seam**:
 A reviewed boundary where hosted Zeo code calls a small platform-specific C
 implementation. _Avoid_: hidden runtime.
+
+**MVP acceptance app**:
+A standalone Zeo command-line program that exercises the released library's
+console, file, HTTPS, and async timer capabilities on each supported host.
+_Avoid_: unit-test fixture, compiler integration test.
