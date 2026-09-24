@@ -12,6 +12,8 @@ extern C fn zstd_http_close(handle: RawPointer) -> i32;
 extern C fn zstd_http_begin(url: RawPointer, url_length: usize, timeout_ms: i32,
     ca_file: RawPointer, ca_length: usize, force_http1: i32, method: i32) -> NativeOpen;
 extern C fn zstd_http_header(handle: RawPointer, line: RawPointer, length: usize) -> i32;
+extern C fn zstd_http_redirects(handle: RawPointer, maximum: i32) -> i32;
+extern C fn zstd_http_decompress(handle: RawPointer, enabled: i32) -> i32;
 extern C fn zstd_http_upload(handle: RawPointer, source: RawPointer, length: usize) -> NativeRead;
 extern C fn zstd_http_finish(handle: RawPointer) -> NativeOpen;
 
@@ -111,6 +113,22 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
     }
     var code = 0;
     unsafe { code = zstd_http_header((*request).native, mem.raw(&mut line), length); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}
+
+pub fn redirects(request: &mut Request, maximum: i32) -> Result<void, HttpError> {
+    var code = 0;
+    unsafe { code = zstd_http_redirects((*request).native, maximum); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}
+
+pub fn decompress(request: &mut Request, enabled: bool) -> Result<void, HttpError> {
+    var flag = 0;
+    if enabled { flag = 1; }
+    var code = 0;
+    unsafe { code = zstd_http_decompress((*request).native, flag); }
     if code != 0 { return Result.Err(new HttpError { native_code: code }); }
     return Result.Ok;
 }

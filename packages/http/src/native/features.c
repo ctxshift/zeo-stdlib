@@ -24,6 +24,7 @@ int32_t zstd_http_native_features(void) {
     int32_t result = 0;
     if (version != NULL && (version->features & CURL_VERSION_SSL)) result |= 1;
     if (version != NULL && (version->features & CURL_VERSION_HTTP2)) result |= 2;
+    if (version != NULL && version->libz_version != NULL) result |= 4;
     curl_global_cleanup();
     return result;
 }

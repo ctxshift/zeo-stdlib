@@ -29,6 +29,7 @@ struct Client {
     int upload_paused;
     int upload_enabled;
     int started;
+    int redirects_enabled;
     size_t used;
     size_t offset;
     int headers_ready;
@@ -128,7 +129,9 @@ static size_t on_header(char *bytes, size_t size, size_t count, void *data) {
     if (length >= 5 && memcmp(bytes, "HTTP/", 5) == 0) client->headers_ready = 0;
     if (length == 2 && bytes[0] == '\r' && bytes[1] == '\n') {
         curl_easy_getinfo(client->easy, CURLINFO_RESPONSE_CODE, &client->status);
-        if (client->status >= 200) client->headers_ready = 1;
+        if (client->status >= 200 &&
+            !(client->redirects_enabled && client->status >= 300 &&
+              client->status < 400)) client->headers_ready = 1;
     }
     return length;
 }
@@ -302,6 +305,24 @@ int32_t zstd_http_header(void *handle, const uint8_t *bytes, uintptr_t length) {
     if (updated == NULL) return -2;
     client->headers = updated;
     return 0;
+}
+
+int32_t zstd_http_redirects(void *handle, int32_t maximum) {
+    Client *client = handle;
+    if (client == NULL || client->started || maximum < 0 || maximum > 20) return -1;
+    CURLcode code = curl_easy_setopt(client->easy, CURLOPT_MAXREDIRS, (long)maximum);
+    if (code != CURLE_OK) return (int)code;
+    code = curl_easy_setopt(client->easy, CURLOPT_FOLLOWLOCATION,
+                            maximum > 0 ? 1L : 0L);
+    if (code == CURLE_OK) client->redirects_enabled = maximum > 0;
+    return (int)code;
+}
+
+int32_t zstd_http_decompress(void *handle, int32_t enabled) {
+    Client *client = handle;
+    if (client == NULL || client->started || (enabled != 0 && enabled != 1)) return -1;
+    return (int)curl_easy_setopt(client->easy, CURLOPT_ACCEPT_ENCODING,
+                                 enabled ? "" : NULL);
 }
 
 HttpRead zstd_http_upload(void *handle, const uint8_t *bytes, uintptr_t length) {

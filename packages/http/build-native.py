@@ -21,6 +21,8 @@ SOURCES = {
                 "85e300c79fb6dbcfa9c1013215c8710c1c2cd3d2"),
     "curl": ("https://github.com/curl/curl.git", "curl-8_22_0",
              "01346829096c61b372692f6dc43ffa778c6caccd"),
+    "zlib": ("https://github.com/madler/zlib.git", "v1.3.2",
+             "da607da739fa6047df13e66a2af6b8bec7c2a498"),
 }
 if HOST == "linux-x64":
     SOURCES["openssl"] = (
@@ -52,6 +54,7 @@ ASSETS.mkdir(parents=True, exist_ok=True)
 uv = source("libuv")
 nghttp2 = source("nghttp2")
 curl = source("curl")
+zlib = source("zlib")
 
 uv_build = VENDOR / "libuv-build"
 uv_options = ["-DLIBUV_BUILD_SHARED=OFF", "-DLIBUV_BUILD_TESTS=OFF",
@@ -94,6 +97,23 @@ if HOST == "linux-x64":
         run("make", "-j8", "build_sw", cwd=openssl)
         run("make", "install_sw", cwd=openssl)
 
+zlib_build = VENDOR / "zlib-build"
+zlib_prefix = VENDOR / "zlib-install"
+zlib_options = ["-DZLIB_BUILD_SHARED=OFF", "-DZLIB_BUILD_STATIC=ON",
+                "-DZLIB_BUILD_TESTING=OFF",
+                f"-DCMAKE_INSTALL_PREFIX={zlib_prefix}"]
+if HOST == "windows-x64":
+    zlib_options += ["-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
+                     "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW"]
+else:
+    zlib_options += ["-DCMAKE_BUILD_TYPE=Release"]
+run("cmake", "-S", str(zlib), "-B", str(zlib_build), *zlib_options)
+run("cmake", "--build", str(zlib_build), "--config", "Release",
+    "--target", "zlibstatic", "--parallel", "8")
+run("cmake", "--install", str(zlib_build), "--config", "Release")
+zlib_archive = zlib_prefix / "lib" / ("zs.lib" if HOST == "windows-x64"
+                                      else "libz.a")
+
 curl_build = VENDOR / "curl-build"
 curl_options = [
     "-DBUILD_CURL_EXE=OFF", "-DBUILD_SHARED_LIBS=OFF",
@@ -101,7 +121,9 @@ curl_options = [
     "-DUSE_NGHTTP2=ON", "-DNGHTTP2_USE_STATIC_LIBS=ON",
     f"-DNGHTTP2_INCLUDE_DIR={ng_include}",
     f"-DNGHTTP2_LIBRARY={ng_archive}",
-    "-DCURL_ZLIB=OFF", "-DCURL_ZSTD=OFF", "-DCURL_BROTLI=OFF",
+    "-DCURL_ZLIB=ON", "-DCURL_ZSTD=OFF", "-DCURL_BROTLI=OFF",
+    f"-DZLIB_LIBRARY={zlib_archive}",
+    f"-DZLIB_INCLUDE_DIR={zlib_prefix / 'include'}",
     "-DCURL_USE_LIBPSL=OFF",
 ]
 if HOST == "windows-x64":
@@ -116,15 +138,15 @@ else:
         f"-DOPENSSL_SSL_LIBRARY={openssl_prefix / 'lib64/libssl.a'}",
         f"-DOPENSSL_CRYPTO_LIBRARY={openssl_prefix / 'lib64/libcrypto.a'}",
     ]
-if not (curl_build / "CMakeCache.txt").exists():
-    run("cmake", "-S", str(curl), "-B", str(curl_build), *curl_options)
+run("cmake", "-S", str(curl), "-B", str(curl_build), *curl_options)
 run("cmake", "--build", str(curl_build), "--config", "Release",
     "--target", "libcurl_static", "--parallel", "8")
 curl_archive = (curl_build / "lib/Release/libcurl.lib" if HOST == "windows-x64"
                 else curl_build / "lib/libcurl.a")
 
 for archive in (uv_build / ("Release/libuv.lib" if HOST == "windows-x64"
-                             else "libuv.a"), ng_archive, curl_archive):
+                             else "libuv.a"), ng_archive, curl_archive,
+                zlib_archive):
     shutil.copyfile(archive, ASSETS / archive.name)
 if HOST == "linux-x64":
     for name in ("libssl.a", "libcrypto.a"):
@@ -143,7 +165,8 @@ for header in (curl / "include/curl").glob("*.h"):
     shutil.copyfile(header, NATIVE / "include/curl" / header.name)
 for filename, original in (("LIBUV-LICENSE", uv / "LICENSE"),
                            ("LIBCURL-LICENSE", curl / "COPYING"),
-                           ("NGHTTP2-LICENSE", nghttp2 / "COPYING")):
+                           ("NGHTTP2-LICENSE", nghttp2 / "COPYING"),
+                           ("ZLIB-LICENSE", zlib / "LICENSE")):
     shutil.copyfile(original, NATIVE / filename)
 
 for asset in sorted(ASSETS.iterdir()):

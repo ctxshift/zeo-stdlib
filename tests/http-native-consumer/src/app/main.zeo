@@ -2,7 +2,7 @@ extern C fn zstd_http_native_features() -> i32;
 
 fn main() -> i32 {
     unsafe {
-        if zstd_http_native_features() == 3 { return 0; }
+        if zstd_http_native_features() == 7 { return 0; }
     }
     return 1;
 }

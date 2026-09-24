@@ -1,6 +1,7 @@
 """Local verified TLS fixture for the Zeo HTTP consumer (HTTP/1.1 and HTTP/2)."""
 
 import pathlib
+import gzip
 import socket
 import ssl
 import subprocess
@@ -16,6 +17,7 @@ from h2.events import DataReceived, RequestReceived, StreamEnded
 HERE = pathlib.Path(__file__).resolve().parent
 BODY = b"0123456789abcdef" * 2048
 HTTP1_BODY = BODY * 4
+GZIP_BODY = gzip.compress(BODY, mtime=0)
 
 
 def valid_upload(data: bytes, start: int) -> bool:
@@ -108,12 +110,32 @@ def serve_one(raw: socket.socket, context: ssl.SSLContext) -> None:
                                 == stream["method"]
                             )
                             status = b"200" if valid else b"400"
+                            body = BODY
+                            extra = []
+                            if path.startswith(b"/redirect/"):
+                                status = b"302"
+                                body = b""
+                                remaining = int(path.rsplit(b"/", 1)[1])
+                                next_path = (b"/redirect/" + str(remaining - 1).encode()
+                                             if remaining > 0 else b"/")
+                                extra.append((b"location", b"https://localhost:"
+                                              + str(peer.getsockname()[1]).encode() + next_path))
+                            elif path == b"/gzip":
+                                body = GZIP_BODY
+                                extra.append((b"content-encoding", b"gzip"))
+                            elif path == b"/bad-gzip":
+                                body = b"not-gzip"
+                                extra.append((b"content-encoding", b"gzip"))
                             connection.send_headers(event.stream_id, [
                                 (b":status", status),
-                                (b"content-length", str(len(BODY)).encode()),
-                            ])
-                            connection.send_data(event.stream_id, BODY[:16384])
-                            connection.send_data(event.stream_id, BODY[16384:], end_stream=True)
+                                (b"content-length", str(len(body)).encode()),
+                                *extra,
+                            ], end_stream=not body)
+                            if body:
+                                for offset in range(0, len(body), 16384):
+                                    connection.send_data(event.stream_id,
+                                                         body[offset:offset + 16384],
+                                                         end_stream=offset + 16384 >= len(body))
                     peer.sendall(connection.data_to_send())
             else:
                 method, path, headers, upload_valid = http1_request(peer)
@@ -127,11 +149,29 @@ def serve_one(raw: socket.socket, context: ssl.SSLContext) -> None:
                     method in (b"GET", b"HEAD", b"DELETE", b"OPTIONS")
                     and headers.get(b"x-zeo-method") == method)
                 status = b"200 OK" if valid else b"400 Bad Request"
+                body = HTTP1_BODY
+                extra = b""
+                if path.startswith(b"/redirect/"):
+                    status = b"302 Found"
+                    body = b""
+                    remaining = int(path.rsplit(b"/", 1)[1])
+                    next_path = (b"/redirect/" + str(remaining - 1).encode()
+                                 if remaining > 0 else b"/")
+                    extra = (b"Location: https://localhost:"
+                             + str(peer.getsockname()[1]).encode()
+                             + next_path + b"\r\n")
+                elif path == b"/gzip":
+                    body = gzip.compress(HTTP1_BODY, mtime=0)
+                    extra = b"Content-Encoding: gzip\r\n"
+                elif path == b"/bad-gzip":
+                    body = b"not-gzip"
+                    extra = b"Content-Encoding: gzip\r\n"
                 peer.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: "
-                             + str(len(HTTP1_BODY)).encode()
-                             + b"\r\nConnection: close\r\n\r\n"
-                             + (b"" if method == b"HEAD" else HTTP1_BODY))
-    except (BrokenPipeError, ConnectionResetError, ssl.SSLError, TimeoutError):
+                             + str(len(body)).encode() + b"\r\n" + extra
+                             + b"Connection: close\r\n\r\n"
+                             + (b"" if method == b"HEAD" else body))
+    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError,
+            ssl.SSLError, TimeoutError):
         pass
 
 

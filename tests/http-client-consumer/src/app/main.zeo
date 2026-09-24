@@ -168,6 +168,163 @@ fn cancel_upload(url: Text, ca: Text) -> i32 {
     }
 }
 
+fn redirect_policy(url: Text, ca: Text) -> i32 {
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 70; }
+        Result.Ok(request) => {
+            match client.finish(move request) {
+                Result.Err(_) => { return 71; }
+                Result.Ok(response) => {
+                    const status = response.status;
+                    _ = client.close(move response);
+                    if status != 302 { return 72; }
+                }
+            }
+        }
+    }
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 73; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.redirects(&mut outbound, 2) {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 74; }
+                Result.Ok => {}
+            }
+            match client.finish(move outbound) {
+                Result.Ok(response) => { _ = client.close(move response); return 75; }
+                Result.Err(error) => { if error.native_code != 47 { return 76; } }
+            }
+        }
+    }
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 77; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.redirects(&mut outbound, 3) {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 78; }
+                Result.Ok => {}
+            }
+            match client.finish(move outbound) {
+                Result.Err(_) => { return 79; }
+                Result.Ok(response) => { return read_response(move response, 3); }
+            }
+        }
+    }
+}
+
+fn gzip_policy(url: Text, ca: Text) -> i32 {
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 80; }
+        Result.Ok(request) => {
+            match client.finish(move request) {
+                Result.Err(_) => { return 81; }
+                Result.Ok(response) => {
+                    var answer = move response;
+                    var storage: [u8; 8] = [0; 8];
+                    var allocator = mem.fixed(&mut storage);
+                    defer mem.end(move allocator);
+                    var buffer = mem.allocate_or_panic(&mut allocator, 8, 0);
+                    defer mem.release(move buffer);
+                    match client.read_some(&mut answer, &mut buffer) {
+                        Result.Err(_) => { _ = client.close(move answer); return 82; }
+                        Result.Ok(count) => {
+                            const bytes = mem.slice(&buffer);
+                            if count < 2 || bytes[0] != 31 || bytes[1] != 139 {
+                                _ = client.close(move answer); return 83;
+                            }
+                        }
+                    }
+                    _ = client.close(move answer);
+                }
+            }
+        }
+    }
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 84; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.decompress(&mut outbound, true) {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 85; }
+                Result.Ok => {}
+            }
+            match client.finish(move outbound) {
+                Result.Err(_) => { return 86; }
+                Result.Ok(response) => { return read_response(move response, 3); }
+            }
+        }
+    }
+}
+
+fn bad_gzip_policy(url: Text, ca: Text) -> i32 {
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 90; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.decompress(&mut outbound, true) {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 91; }
+                Result.Ok => {}
+            }
+            match client.finish(move outbound) {
+                Result.Err(error) => {
+                    if error.native_code != 61 { return 92; }
+                    return 0;
+                }
+                Result.Ok(response) => {
+                    var answer = move response;
+                    var storage: [u8; 8] = [0; 8];
+                    var allocator = mem.fixed(&mut storage);
+                    defer mem.end(move allocator);
+                    var buffer = mem.allocate_or_panic(&mut allocator, 8, 0);
+                    defer mem.release(move buffer);
+                    match client.read_some(&mut answer, &mut buffer) {
+                        Result.Ok(_) => { _ = client.close(move answer); return 93; }
+                        Result.Err(error) => {
+                            _ = client.close(move answer);
+                            if error.native_code != 61 { return 94; }
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn policy_path(base: Text, suffix: Text, ca: Text, kind: i32) -> i32 {
+    const base_bytes = text.bytes(base);
+    const suffix_bytes = text.bytes(suffix);
+    const length = mem.len(base_bytes) + mem.len(suffix_bytes);
+    if length > 128 { return 95; }
+    var storage: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
+    defer mem.release(move buffer);
+    {
+        const bytes = mem.slice_mut(&mut buffer);
+        var i: usize = 0;
+        while i < mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
+        var j: usize = 0;
+        while j < mem.len(suffix_bytes) {
+            bytes[i + j] = suffix_bytes[j]; j = j + 1;
+        }
+    }
+    match text.validate(mem.slice(&buffer)) {
+        Result.Err(_) => { return 96; }
+        Result.Ok(url) => {
+            if kind == 1 { return redirect_policy(url, ca); }
+            if kind == 2 { return gzip_policy(url, ca); }
+            return bad_gzip_policy(url, ca);
+        }
+    }
+}
+
 fn main() -> i32 {
     var port: i32 = 0;
     unsafe { port = zstd_test_fixture_port(); }
@@ -298,6 +455,12 @@ fn run(url: Text, slow_url: Text) -> i32 {
         Result.Ok(response) => { _ = client.close(move response); return 4; }
         Result.Err(error) => { if error.native_code != 28 { return 31; } }
     }
+    const redirect_code = policy_path(url, "redirect/2", ca, 1);
+    if redirect_code != 0 { return redirect_code; }
+    const gzip_code = policy_path(url, "gzip", ca, 2);
+    if gzip_code != 0 { return gzip_code; }
+    const bad_gzip_code = policy_path(url, "bad-gzip", ca, 3);
+    if bad_gzip_code != 0 { return bad_gzip_code; }
     match client.get_with_ca(client.open(), url, 2000, ca, false) {
         Result.Err(_) => { return 5; }
         Result.Ok(response) => {
