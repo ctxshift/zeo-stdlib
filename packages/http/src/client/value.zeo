@@ -19,6 +19,10 @@ extern C fn zstd_http_cookie_close(handle: RawPointer) -> i32;
 extern C fn zstd_http_cookie_attach(handle: RawPointer, jar: RawPointer) -> i32;
 extern C fn zstd_http_proxy_explicit(handle: RawPointer, proxy: RawPointer, length: usize) -> i32;
 extern C fn zstd_http_proxy_system(handle: RawPointer) -> i32;
+extern C fn zstd_http_identity_pkcs12(handle: RawPointer, path: RawPointer,
+    path_length: usize, password: RawPointer, password_length: usize) -> i32;
+extern C fn zstd_http_identity_store(handle: RawPointer, selector: RawPointer,
+    length: usize) -> i32;
 extern C fn zstd_http_upload(handle: RawPointer, source: RawPointer, length: usize) -> NativeRead;
 extern C fn zstd_http_finish(handle: RawPointer) -> NativeOpen;
 
@@ -204,6 +208,63 @@ pub fn proxy_explicit(request: &mut Request, proxy: Text) -> Result<void, HttpEr
 pub fn proxy_system(request: &mut Request) -> Result<void, HttpError> {
     var code = 0;
     unsafe { code = zstd_http_proxy_system((*request).native); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}
+
+pub fn identity_pkcs12(request: &mut Request, path: Text,
+    password: Text) -> Result<void, HttpError> {
+    const source = text.bytes(path);
+    const secret = text.bytes(password);
+    if mem.len(source) == 0 || mem.len(source) > 4095 || mem.len(secret) > 4095 {
+        return Result.Err(new HttpError { native_code: -1 });
+    }
+    var path_storage: [u8; 4096] = [0; 4096];
+    var path_allocator = mem.fixed(&mut path_storage);
+    defer mem.end(move path_allocator);
+    var path_buffer = mem.allocate_or_panic(&mut path_allocator, 4096, 0);
+    defer mem.release(move path_buffer);
+    {
+        const bytes = mem.slice_mut(&mut path_buffer);
+        var i: usize = 0;
+        while i < mem.len(source) { bytes[i] = source[i]; i = i + 1; }
+    }
+    var secret_storage: [u8; 4096] = [0; 4096];
+    var secret_allocator = mem.fixed(&mut secret_storage);
+    defer mem.end(move secret_allocator);
+    var secret_buffer = mem.allocate_or_panic(&mut secret_allocator, 4096, 0);
+    defer mem.release(move secret_buffer);
+    {
+        const bytes = mem.slice_mut(&mut secret_buffer);
+        var i: usize = 0;
+        while i < mem.len(secret) { bytes[i] = secret[i]; i = i + 1; }
+    }
+    var code = 0;
+    unsafe { code = zstd_http_identity_pkcs12((*request).native,
+        mem.raw(&mut path_buffer), mem.len(source),
+        mem.raw(&mut secret_buffer), mem.len(secret)); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}
+
+pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, HttpError> {
+    const source = text.bytes(selector);
+    if mem.len(source) == 0 || mem.len(source) > 4095 {
+        return Result.Err(new HttpError { native_code: -1 });
+    }
+    var storage: [u8; 4096] = [0; 4096];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, 4096, 0);
+    defer mem.release(move buffer);
+    {
+        const target = mem.slice_mut(&mut buffer);
+        var i: usize = 0;
+        while i < mem.len(source) { target[i] = source[i]; i = i + 1; }
+    }
+    var code = 0;
+    unsafe { code = zstd_http_identity_store((*request).native,
+        mem.raw(&mut buffer), mem.len(source)); }
     if code != 0 { return Result.Err(new HttpError { native_code: code }); }
     return Result.Ok;
 }

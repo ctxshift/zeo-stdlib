@@ -1,6 +1,10 @@
 use http.client as client;
 extern C fn zstd_test_fixture_port() -> i32;
 extern C fn zstd_test_proxy_port() -> i32;
+extern C fn zstd_test_mtls_port() -> i32;
+extern C fn zstd_test_host_windows() -> i32;
+extern C fn zstd_test_identity_length() -> i32;
+extern C fn zstd_test_identity_byte(index: i32) -> i32;
 
 fn read_response(incoming: client.Response, version: i32) -> i32 {
     var response = move incoming;
@@ -524,6 +528,166 @@ fn proxy_policy(base: Text, ca: Text) -> i32 {
     }
 }
 
+fn linux_identity(request: &mut client.Request, valid: bool)
+    -> Result<void, client.HttpError> {
+    if valid {
+        return client.identity_pkcs12(&mut *request,
+            "tests/http-fixture/client.p12", "zeo-test");
+    }
+    return client.identity_pkcs12(&mut *request,
+        "tests/http-fixture/client.p12", "wrong-password");
+}
+
+fn mtls_request(url: Text, ca: Text, valid_identity: bool,
+    expected_success: bool) -> i32 {
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => { return 120; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            var windows = 0;
+            unsafe { windows = zstd_test_host_windows(); }
+            if windows == 1 {
+                if !valid_identity {
+                    match client.identity_store(&mut outbound,
+                        "CurrentUser\\MY\\0000000000000000000000000000000000000000") {
+                        Result.Err(_) => { _ = client.close_request(move outbound); return 121; }
+                        Result.Ok => {}
+                    }
+                } else {
+                    var identity_length: i32 = 0;
+                    unsafe { identity_length = zstd_test_identity_length(); }
+                    if identity_length < 1 || identity_length > 128 {
+                        _ = client.close_request(move outbound); return 131;
+                    }
+                    var identity_storage: [u8; 128] = [0; 128];
+                    var identity_allocator = mem.fixed(&mut identity_storage);
+                    defer mem.end(move identity_allocator);
+                    var identity_buffer = mem.allocate_or_panic(&mut identity_allocator,
+                        num.assert_exact(usize, identity_length), 0);
+                    defer mem.release(move identity_buffer);
+                    {
+                        const bytes = mem.slice_mut(&mut identity_buffer);
+                        var index: i32 = 0;
+                        while index < identity_length {
+                            var byte: i32 = 0;
+                            unsafe { byte = zstd_test_identity_byte(index); }
+                            if byte < 0 || byte > 127 {
+                                _ = client.close_request(move outbound); return 132;
+                            }
+                            bytes[num.assert_exact(usize, index)] = num.assert_exact(u8, byte);
+                            index = index + 1;
+                        }
+                    }
+                    match text.validate(mem.slice(&identity_buffer)) {
+                        Result.Err(_) => { _ = client.close_request(move outbound); return 133; }
+                        Result.Ok(selector) => {
+                            match client.identity_store(&mut outbound, selector) {
+                                Result.Err(_) => {
+                                    _ = client.close_request(move outbound); return 134;
+                                }
+                                Result.Ok => {}
+                            }
+                        }
+                    }
+                }
+            } else {
+                match linux_identity(&mut outbound, valid_identity) {
+                    Result.Err(_) => { _ = client.close_request(move outbound); return 121; }
+                    Result.Ok => {}
+                }
+            }
+            match client.finish(move outbound) {
+                Result.Err(error) => {
+                    if expected_success { return 122; }
+                    if error.native_code <= 0 { return 130; }
+                    return 0;
+                }
+                Result.Ok(response) => {
+                    if !expected_success { _ = client.close(move response); return 123; }
+                    return read_response(move response, 3);
+                }
+            }
+        }
+    }
+}
+
+fn mtls_policy(ca: Text) -> i32 {
+    var port: i32 = 0;
+    unsafe { port = zstd_test_mtls_port(); }
+    if port < 1 || port > 65535 { return 124; }
+    var digits: [u8; 5] = [0; 5];
+    var count: usize = 0;
+    var remaining = num.assert_exact(usize, port);
+    while remaining > 0 {
+        digits[4 - count] = num.assert_exact(u8, remaining % 10) + 48;
+        remaining = remaining / 10;
+        count = count + 1;
+    }
+    const prefix = text.bytes("https://localhost:");
+    const suffix = text.bytes("/mtls");
+    const length = mem.len(prefix) + count + mem.len(suffix);
+    var storage: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
+    defer mem.release(move buffer);
+    {
+        const bytes = mem.slice_mut(&mut buffer);
+        var i: usize = 0;
+        while i < mem.len(prefix) { bytes[i] = prefix[i]; i = i + 1; }
+        var j: usize = 0;
+        while j < count { bytes[i + j] = digits[5 - count + j]; j = j + 1; }
+        var k: usize = 0;
+        while k < mem.len(suffix) {
+            bytes[i + count + k] = suffix[k]; k = k + 1;
+        }
+    }
+    match text.validate(mem.slice(&buffer)) {
+        Result.Err(_) => { return 125; }
+        Result.Ok(url) => {
+            match client.begin_with_ca(client.open(), url, 2000, ca, false,
+                client.Method.Get) {
+                Result.Err(_) => { return 135; }
+                Result.Ok(request) => {
+                    var unsupported = move request;
+                    var windows = 0;
+                    unsafe { windows = zstd_test_host_windows(); }
+                    if windows == 1 {
+                        match client.identity_pkcs12(&mut unsupported,
+                            "tests/http-fixture/client.p12", "zeo-test") {
+                            Result.Ok => { _ = client.close_request(move unsupported); return 136; }
+                            Result.Err(error) => {
+                                if error.native_code != -5 {
+                                    _ = client.close_request(move unsupported); return 137;
+                                }
+                            }
+                        }
+                    } else {
+                        match client.identity_store(&mut unsupported,
+                            "CurrentUser\\MY\\0000000000000000000000000000000000000000") {
+                            Result.Ok => { _ = client.close_request(move unsupported); return 138; }
+                            Result.Err(error) => {
+                                if error.native_code != -5 {
+                                    _ = client.close_request(move unsupported); return 139;
+                                }
+                            }
+                        }
+                    }
+                    _ = client.close_request(move unsupported);
+                }
+            }
+            match client.get_with_ca(client.open(), url, 2000, ca, false) {
+                Result.Ok(response) => { _ = client.close(move response); return 126; }
+                Result.Err(error) => { if error.native_code <= 0 { return 127; } }
+            }
+            const wrong_password = mtls_request(url, ca, false, false);
+            if wrong_password != 0 { return wrong_password; }
+            return mtls_request(url, ca, true, true);
+        }
+    }
+}
+
 fn main() -> i32 {
     var port: i32 = 0;
     unsafe { port = zstd_test_fixture_port(); }
@@ -588,6 +752,13 @@ fn run(url: Text, slow_url: Text) -> i32 {
         Result.Ok(response) => { _ = client.close(move response); return 1; }
         Result.Err(error) => { if error.native_code != 60 { return 30; } }
     }
+    match client.get_with_ca(client.open(), url, 2000,
+        "tests/http-fixture/client-ca.crt", false) {
+        Result.Ok(response) => { _ = client.close(move response); return 128; }
+        Result.Err(error) => { if error.native_code != 60 { return 129; } }
+    }
+    const mtls_code = mtls_policy(ca);
+    if mtls_code != 0 { return mtls_code; }
     match client.get_with_ca(client.open(), url, 2000, ca, true) {
         Result.Err(error) => { return 100 + error.native_code; }
         Result.Ok(response) => {

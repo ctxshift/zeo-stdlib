@@ -33,7 +33,11 @@ Closing the response normally also closes an attached jar. A request may use
 is a direct connection. These policies must be set before the transfer starts.
 The optional
 `get_with_ca` supplies a PEM trust file while keeping verification enabled and
-can request HTTP/1.1. Mutual TLS follows in the next HTTP issue.
+can request HTTP/1.1. `begin_with_ca` provides the same trust choice for other
+methods. Client certificates use `identity_pkcs12` on Linux and
+`identity_store` with a `CurrentUser\\MY\\<thumbprint>` selector on Windows.
+Each backend rejects the other identity form with a typed unsupported error;
+the API never disables peer or host verification.
 
 `build-native.py` fetches these upstream source tags and checks their exact
 commits before compiling. Run it in a C toolchain shell on each host. On
@@ -67,7 +71,10 @@ successful HTTP/1.1 and HTTP/2 negotiation with an explicit local CA,
 streamed request and response bytes (including partial writes and pause/resume
 past the native buffer), standard methods and headers, timeouts, and early
 close, redirect limits, opt-in gzip decoding with invalid-data errors, cookie
-isolation, and explicit/system CONNECT proxy selection. It
+isolation, explicit/system CONNECT proxy selection, rejected trust roots, and
+client certificate authentication. The Windows fixture imports its test
+certificate into CurrentUser\\MY for the test process and removes that exact
+thumbprint afterward. It
 uses `h2==4.3.0` only for the local test server:
 
 ```text

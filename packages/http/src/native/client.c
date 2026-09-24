@@ -42,6 +42,9 @@ struct Client {
     char *url;
     char *ca_file;
     char *proxy;
+    char *identity_path;
+    char *identity_password;
+    size_t identity_password_length;
 };
 
 typedef struct { void *handle; int32_t code; int32_t status; int32_t version; } HttpOpen;
@@ -186,6 +189,12 @@ int32_t zstd_http_close(void *handle) {
     free(client->url);
     free(client->ca_file);
     free(client->proxy);
+    free(client->identity_path);
+    if (client->identity_password != NULL) {
+        volatile char *secret = client->identity_password;
+        for (size_t i = 0; i < client->identity_password_length; i++) secret[i] = 0;
+        free(client->identity_password);
+    }
     free(client);
     curl_global_cleanup();
     return code;
@@ -384,6 +393,69 @@ int32_t zstd_http_proxy_system(void *handle) {
     free(client->proxy);
     client->proxy = NULL;
     return 0;
+}
+
+int32_t zstd_http_identity_pkcs12(void *handle, const uint8_t *path,
+                                  uintptr_t path_length, const uint8_t *password,
+                                  uintptr_t password_length) {
+#ifdef _WIN32
+    (void)handle; (void)path; (void)path_length;
+    (void)password; (void)password_length;
+    return -5;
+#else
+    Client *client = handle;
+    if (client == NULL || client->started || path == NULL || path_length == 0 ||
+        path_length > 4095 || password_length > 4095 ||
+        memchr(path, 0, path_length) != NULL ||
+        (password_length > 0 && (password == NULL ||
+         memchr(password, 0, password_length) != NULL))) return -1;
+    char *path_copy = malloc(path_length + 1);
+    char *password_copy = malloc(password_length + 1);
+    if (path_copy == NULL || password_copy == NULL) {
+        free(path_copy); free(password_copy); return -2;
+    }
+    memcpy(path_copy, path, path_length); path_copy[path_length] = 0;
+    if (password_length > 0) memcpy(password_copy, password, password_length);
+    password_copy[password_length] = 0;
+    CURLcode code = curl_easy_setopt(client->easy, CURLOPT_SSLCERTTYPE, "P12");
+    if (code == CURLE_OK) code = curl_easy_setopt(client->easy, CURLOPT_SSLCERT, path_copy);
+    if (code == CURLE_OK) code = curl_easy_setopt(client->easy, CURLOPT_KEYPASSWD, password_copy);
+    if (code != CURLE_OK) {
+        volatile char *secret = password_copy;
+        for (size_t i = 0; i < password_length; i++) secret[i] = 0;
+        free(path_copy); free(password_copy); return (int)code;
+    }
+    free(client->identity_path);
+    if (client->identity_password != NULL) {
+        volatile char *secret = client->identity_password;
+        for (size_t i = 0; i < client->identity_password_length; i++) secret[i] = 0;
+        free(client->identity_password);
+    }
+    client->identity_path = path_copy;
+    client->identity_password = password_copy;
+    client->identity_password_length = password_length;
+    return 0;
+#endif
+}
+
+int32_t zstd_http_identity_store(void *handle, const uint8_t *selector,
+                                 uintptr_t length) {
+#ifndef _WIN32
+    (void)handle; (void)selector; (void)length;
+    return -5;
+#else
+    Client *client = handle;
+    if (client == NULL || client->started || selector == NULL || length == 0 ||
+        length > 4095 || memchr(selector, 0, length) != NULL) return -1;
+    char *copy = malloc(length + 1);
+    if (copy == NULL) return -2;
+    memcpy(copy, selector, length); copy[length] = 0;
+    CURLcode code = curl_easy_setopt(client->easy, CURLOPT_SSLCERT, copy);
+    if (code != CURLE_OK) { free(copy); return (int)code; }
+    free(client->identity_path);
+    client->identity_path = copy;
+    return 0;
+#endif
 }
 
 HttpRead zstd_http_upload(void *handle, const uint8_t *bytes, uintptr_t length) {

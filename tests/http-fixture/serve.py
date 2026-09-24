@@ -2,7 +2,10 @@
 
 import pathlib
 import gzip
+import hashlib
 import select
+import os
+import platform
 import socket
 import ssl
 import subprocess
@@ -229,7 +232,13 @@ def main() -> int:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(HERE / "localhost.crt", HERE / "localhost.key")
     context.set_alpn_protocols(["h2", "http/1.1"])
-    with socket.socket() as listener, socket.socket() as proxy_listener:
+    mtls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    mtls_context.load_cert_chain(HERE / "localhost.crt", HERE / "localhost.key")
+    mtls_context.load_verify_locations(HERE / "client-ca.crt")
+    mtls_context.verify_mode = ssl.CERT_REQUIRED
+    mtls_context.set_alpn_protocols(["h2", "http/1.1"])
+    with socket.socket() as listener, socket.socket() as proxy_listener, \
+            socket.socket() as mtls_listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -240,6 +249,11 @@ def main() -> int:
         proxy_port = proxy_listener.getsockname()[1]
         proxy_listener.listen(10)
         proxy_listener.settimeout(0.1)
+        mtls_listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        mtls_listener.bind(("127.0.0.1", 0))
+        mtls_port = mtls_listener.getsockname()[1]
+        mtls_listener.listen(10)
+        mtls_listener.settimeout(0.1)
         stop = threading.Event()
 
         def accept() -> None:
@@ -263,24 +277,61 @@ def main() -> int:
 
         proxy_worker = threading.Thread(target=accept_proxy)
         proxy_worker.start()
+
+        def accept_mtls() -> None:
+            while not stop.is_set():
+                try:
+                    peer, _ = mtls_listener.accept()
+                except socket.timeout:
+                    continue
+                threading.Thread(target=serve_one, args=(peer, mtls_context), daemon=True).start()
+
+        mtls_worker = threading.Thread(target=accept_mtls)
+        mtls_worker.start()
+        certificate_thumbprint = None
         try:
-            import os
             environment = dict(os.environ)
             environment["ZSTD_HTTP_FIXTURE_PORT"] = str(port)
             environment["ZSTD_HTTP_PROXY_PORT"] = str(proxy_port)
+            environment["ZSTD_HTTP_MTLS_PORT"] = str(mtls_port)
             environment["HTTPS_PROXY"] = f"http://127.0.0.1:{proxy_port}"
             environment["https_proxy"] = environment["HTTPS_PROXY"]
             environment["NO_PROXY"] = ""
             environment["no_proxy"] = ""
-            result = subprocess.run(sys.argv[1:], cwd=HERE.parent.parent,
+            if platform.system() == "Windows":
+                cert_der = ssl.PEM_cert_to_DER_cert(
+                    (HERE / "client.crt").read_text())
+                candidate = hashlib.sha1(cert_der).hexdigest().upper()
+                imported = subprocess.run(
+                    ["certutil", "-user", "-p", "zeo-test", "-importPFX",
+                     str(HERE / "client.p12"), "NoRoot"],
+                    capture_output=True, text=True, check=False)
+                if imported.returncode != 0:
+                    raise RuntimeError(imported.stderr.strip())
+                certificate_thumbprint = candidate
+                environment["ZSTD_HTTP_CERT_SELECTOR"] = (
+                    f"CurrentUser\\MY\\{candidate}")
+            command = [arg.replace("{tls_port}", str(port))
+                       .replace("{mtls_port}", str(mtls_port))
+                       .replace("{proxy_port}", str(proxy_port))
+                       for arg in sys.argv[1:]]
+            result = subprocess.run(command, cwd=HERE.parent.parent,
                                     env=environment, check=False)
             if result.returncode != 0:
                 print(f"HTTP consumer exited {result.returncode}", file=sys.stderr)
             return result.returncode
         finally:
-            stop.set()
-            worker.join(timeout=1)
-            proxy_worker.join(timeout=1)
+            try:
+                if certificate_thumbprint is not None:
+                    subprocess.run([
+                        "certutil", "-user", "-delstore", "My",
+                        certificate_thumbprint,
+                    ], check=True, capture_output=True)
+            finally:
+                stop.set()
+                worker.join(timeout=1)
+                proxy_worker.join(timeout=1)
+                mtls_worker.join(timeout=1)
 
 
 if __name__ == "__main__":
