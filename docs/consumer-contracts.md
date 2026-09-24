@@ -13,8 +13,8 @@ It validates borrowed UTF-8 input, copies it into caller-owned fixed storage,
 uses the copy, explicitly releases the owner, ends the allocator, and handles
 `OutOfMemory` from a smaller storage region. The hosted consumer imports the
 same operations through `std`, and its ownership test creates and releases a
-C-compatible string. These are current compiler primitives plus real portable
-library functions; neither example claims console or file I/O is implemented.
+C-compatible string. The hosted console tests exercise UTF-8 stdout and stderr
+and an observable native write failure. File I/O remains planned.
 
 After configuring a C11 toolchain, these commands check and run the examples:
 
@@ -41,6 +41,7 @@ zeo run tests/core-consumer/package.toml --profile shipping
 | `text.copy` | Uses caller-supplied fixed storage and returns an owner | Allocation failure leaves storage available; release the owner before ending the allocator |
 | `text.c_string` | Owns a copied, zero-terminated buffer | Embedded zero and allocation failure are explicit; release the owner |
 | `core.text` operations | Borrow validated Text and return scalar data or borrowed subviews | Bad scalar offsets return typed boundary errors; subviews retain their source borrow |
+| `std.console` output | Borrows Text and copies chunks through fixed local storage; no heap capability is needed | Returns a native error code and completed byte count when a write fails |
 
 ## Reproducible compiler prerequisites
 

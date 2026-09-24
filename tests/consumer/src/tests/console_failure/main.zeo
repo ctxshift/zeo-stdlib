@@ -1,0 +1,15 @@
+use std.console;
+
+extern C fn zstd_test_close_stdout() -> void;
+
+fn main() -> i32 {
+    // The test shim closes only the process descriptor, so stdio remains live.
+    unsafe { zstd_test_close_stdout(); }
+    match console.print("fail") {
+        Result.Ok => { return 1; }
+        Result.Err(error) => {
+            if error.native_code == 0 { return 2; }
+            return 0;
+        }
+    }
+}

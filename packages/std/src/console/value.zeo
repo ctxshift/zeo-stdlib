@@ -1,0 +1,47 @@
+repr(C) struct NativeWrite { pub written: usize, pub code: i32 }
+extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) -> NativeWrite;
+
+pub struct WriteError { pub native_code: i32, pub written: usize }
+
+fn write(value: Text, stream: i32) -> Result<void, WriteError> {
+    const source = text.bytes(value);
+    var storage: [u8; 1024] = [0; 1024];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, 1024, 0);
+    defer mem.release(move buffer);
+    var offset: usize = 0;
+    while offset < mem.len(source) {
+        var count = mem.len(source) - offset;
+        if count > 1024 { count = 1024; }
+        {
+            const chunk = mem.slice_mut(&mut buffer);
+            var index: usize = 0;
+            while index < count {
+                chunk[index] = source[offset + index];
+                index = index + 1;
+            }
+        }
+        // The native call writes synchronously and retains no pointer.
+        var outcome = new NativeWrite { written: 0, code: 0 };
+        unsafe { outcome = zstd_console_write(mem.raw(&mut buffer), count, stream); }
+        if outcome.code != 0 {
+            return Result.Err(new WriteError { native_code: outcome.code, written: offset + outcome.written });
+        }
+        offset = offset + count;
+    }
+    return Result.Ok;
+}
+
+pub fn print(value: Text) -> Result<void, WriteError> { return write(value, 1); }
+pub fn eprint(value: Text) -> Result<void, WriteError> { return write(value, 2); }
+
+pub fn println(value: Text) -> Result<void, WriteError> {
+    try print(value);
+    return print("\n");
+}
+
+pub fn eprintln(value: Text) -> Result<void, WriteError> {
+    try eprint(value);
+    return eprint("\n");
+}

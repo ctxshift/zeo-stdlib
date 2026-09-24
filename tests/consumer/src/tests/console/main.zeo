@@ -1,0 +1,12 @@
+use std.console;
+
+fn main() -> i32 {
+    match console.println("Zeo café") {
+        Result.Ok => {}
+        Result.Err(error) => { return 1; }
+    }
+    match console.eprintln("error Ω") {
+        Result.Ok => { return 0; }
+        Result.Err(error) => { return 2; }
+    }
+}

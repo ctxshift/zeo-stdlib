@@ -2,7 +2,7 @@
 
 This repository is an independent Zeo source-package workspace. `packages/core`
 is reserved for portable code that needs no OS, heap, or scheduler. `packages/std`
-depends on core and will add hosted operations. The first public modules are
+depends on core and provides hosted console output. The first public modules are
 [`ascii` and `bytes`](docs/core-api.md). They perform useful, allocation-free
 work and replace the package wiring probes.
 
@@ -31,8 +31,9 @@ zeo build tests/consumer/package.toml -o tests/consumer/build/app.exe --target a
 The consumer depends on `std` only through `package.toml`; `std` depends on
 `core`. Its build outputs stay under `tests/consumer/build/`. No command uses a
 compiler-repository script or imports compiler implementation code. The public
-output and file interfaces, including their native boundary, are being designed
-before implementation.
+`std.console` module provides `print`, `println`, `eprint`, and `eprintln` for
+UTF-8 Text. Output uses fixed local storage and reports native write errors.
+File interfaces remain planned.
 
 The [MVP specification](docs/mvp-spec.md) defines the developer stories,
 implementation decisions, and release tests. The [scope and release proof](docs/mvp-scope.md)

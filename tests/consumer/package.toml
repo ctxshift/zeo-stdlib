@@ -1,4 +1,5 @@
 manifest-version = 1
+native-sources = ["src/native/console_test.c"]
 
 [package]
 name = "stdlib-consumer"
@@ -19,3 +20,11 @@ root-module = "tests.core"
 [targets.test_ownership]
 kind = "executable"
 root-module = "tests.ownership"
+
+[targets.test_console]
+kind = "executable"
+root-module = "tests.console"
+
+[targets.test_console_failure]
+kind = "executable"
+root-module = "tests.console_failure"
