@@ -1,0 +1,12 @@
+use client;
+
+fn main() -> i32 {
+    const owner = client.open();
+    match client.get(move owner, "http://example.invalid", 1000) {
+        Result.Err(_) => { return 0; }
+        Result.Ok(response) => {
+            _ = client.close(move response);
+            return 1;
+        }
+    }
+}

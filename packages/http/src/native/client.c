@@ -1,0 +1,272 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "include/uv.h"
+#define CURL_STATICLIB
+#include "include/curl/curl.h"
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct Client Client;
+typedef struct {
+    uv_poll_t handle;
+    curl_socket_t socket;
+    Client *client;
+} SocketPoll;
+
+struct Client {
+    uv_loop_t loop;
+    uv_timer_t timer;
+    CURLM *multi;
+    CURL *easy;
+    unsigned char body[65536];
+    size_t used;
+    size_t offset;
+    int headers_ready;
+    int done;
+    int result;
+    int failure;
+    int paused;
+    long status;
+    long version;
+    char *url;
+    char *ca_file;
+};
+
+typedef struct { void *handle; int32_t code; int32_t status; int32_t version; } HttpOpen;
+typedef struct { uintptr_t count; int32_t code; int32_t eof; } HttpRead;
+
+static void finished(Client *client) {
+    int queued;
+    CURLMsg *message;
+    while ((message = curl_multi_info_read(client->multi, &queued)) != NULL) {
+        if (message->msg != CURLMSG_DONE) continue;
+        client->result = (int)message->data.result;
+        client->done = 1;
+        curl_easy_getinfo(client->easy, CURLINFO_RESPONSE_CODE, &client->status);
+        curl_easy_getinfo(client->easy, CURLINFO_HTTP_VERSION, &client->version);
+        curl_multi_remove_handle(client->multi, client->easy);
+        uv_timer_stop(&client->timer);
+    }
+}
+
+static void poll_closed(uv_handle_t *handle) {
+    free(handle->data);
+}
+
+static void on_poll(uv_poll_t *handle, int status, int events) {
+    SocketPoll *poll = handle->data;
+    Client *client = poll->client;
+    int running;
+    int action = 0;
+    if (events & UV_READABLE) action |= CURL_CSELECT_IN;
+    if (events & UV_WRITABLE) action |= CURL_CSELECT_OUT;
+    if (status < 0) action |= CURL_CSELECT_ERR;
+    CURLMcode code = curl_multi_socket_action(client->multi, poll->socket, action, &running);
+    if (code != CURLM_OK) client->failure = -10000 - (int)code;
+    finished(client);
+}
+
+static void on_timeout(uv_timer_t *timer) {
+    Client *client = timer->data;
+    int running;
+    CURLMcode code = curl_multi_socket_action(client->multi, CURL_SOCKET_TIMEOUT, 0, &running);
+    if (code != CURLM_OK) client->failure = -10000 - (int)code;
+    finished(client);
+}
+
+static int set_timeout(CURLM *multi, long timeout, void *data) {
+    Client *client = data;
+    (void)multi;
+    if (timeout < 0) return uv_timer_stop(&client->timer);
+    return uv_timer_start(&client->timer, on_timeout, timeout == 0 ? 1 : (uint64_t)timeout, 0);
+}
+
+static int set_socket(CURL *easy, curl_socket_t socket, int action,
+                      void *data, void *socket_data) {
+    Client *client = data;
+    SocketPoll *poll = socket_data;
+    (void)easy;
+    if (action == CURL_POLL_REMOVE) {
+        if (poll != NULL) {
+            uv_poll_stop(&poll->handle);
+            uv_close((uv_handle_t *)&poll->handle, poll_closed);
+            curl_multi_assign(client->multi, socket, NULL);
+        }
+        return 0;
+    }
+    if (poll == NULL) {
+        poll = calloc(1, sizeof(*poll));
+        if (poll == NULL) return -1;
+        poll->socket = socket;
+        poll->client = client;
+        if (uv_poll_init_socket(&client->loop, &poll->handle, socket) < 0) {
+            free(poll);
+            return -1;
+        }
+        poll->handle.data = poll;
+        curl_multi_assign(client->multi, socket, poll);
+    }
+    int events = 0;
+    if (action != CURL_POLL_IN) events |= UV_WRITABLE;
+    if (action != CURL_POLL_OUT) events |= UV_READABLE;
+    return uv_poll_start(&poll->handle, events, on_poll);
+}
+
+static size_t on_header(char *bytes, size_t size, size_t count, void *data) {
+    Client *client = data;
+    size_t length = size * count;
+    if (length >= 5 && memcmp(bytes, "HTTP/", 5) == 0) client->headers_ready = 0;
+    if (length == 2 && bytes[0] == '\r' && bytes[1] == '\n') {
+        curl_easy_getinfo(client->easy, CURLINFO_RESPONSE_CODE, &client->status);
+        if (client->status >= 200) client->headers_ready = 1;
+    }
+    return length;
+}
+
+static size_t on_body(char *bytes, size_t size, size_t count, void *data) {
+    Client *client = data;
+    size_t length = size * count;
+    if (length > sizeof(client->body) - client->used) {
+        client->paused = 1;
+        return CURL_WRITEFUNC_PAUSE;
+    }
+    memcpy(client->body + client->used, bytes, length);
+    client->used += length;
+    return length;
+}
+
+static void close_handle(uv_handle_t *handle, void *arg) {
+    (void)arg;
+    if (!uv_is_closing(handle))
+        uv_close(handle, handle->type == UV_POLL ? poll_closed : NULL);
+}
+
+int32_t zstd_http_close(void *handle) {
+    Client *client = handle;
+    if (client == NULL) return 0;
+    if (client->easy != NULL) {
+        if (!client->done && client->multi != NULL)
+            curl_multi_remove_handle(client->multi, client->easy);
+        curl_easy_cleanup(client->easy);
+    }
+    if (client->multi != NULL) curl_multi_cleanup(client->multi);
+    uv_walk(&client->loop, close_handle, NULL);
+    while (uv_loop_alive(&client->loop)) uv_run(&client->loop, UV_RUN_NOWAIT);
+    int code = uv_loop_close(&client->loop);
+    free(client->url);
+    free(client->ca_file);
+    free(client);
+    curl_global_cleanup();
+    return code;
+}
+
+HttpOpen zstd_http_get(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
+                      const uint8_t *ca_file, uintptr_t ca_length, int32_t force_http1) {
+    HttpOpen fail = {NULL, -1, 0, 0};
+    if (url == NULL || length < 9 || length > 4095 || timeout_ms <= 0 ||
+        memcmp(url, "https://", 8) != 0 || memchr(url, 0, length) != NULL)
+        return fail;
+    if (ca_length > 4095 || (ca_length > 0 &&
+        (ca_file == NULL || memchr(ca_file, 0, ca_length) != NULL))) return fail;
+    char *url_copy = malloc(length + 1);
+    char *ca_copy = ca_length > 0 ? malloc(ca_length + 1) : NULL;
+    if (url_copy == NULL || (ca_length > 0 && ca_copy == NULL)) {
+        free(url_copy); free(ca_copy);
+        fail.code = -2;
+        return fail;
+    }
+    memcpy(url_copy, url, length); url_copy[length] = 0;
+    if (ca_copy != NULL) { memcpy(ca_copy, ca_file, ca_length); ca_copy[ca_length] = 0; }
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+        free(url_copy); free(ca_copy); fail.code = -3; return fail;
+    }
+    Client *client = calloc(1, sizeof(*client));
+    if (client == NULL) {
+        free(url_copy); free(ca_copy); curl_global_cleanup(); fail.code = -2; return fail;
+    }
+    int code = uv_loop_init(&client->loop);
+    if (code < 0) { free(client); free(url_copy); free(ca_copy); curl_global_cleanup(); fail.code = code; return fail; }
+    client->url = url_copy;
+    client->ca_file = ca_copy;
+    code = uv_timer_init(&client->loop, &client->timer);
+    if (code < 0) {
+        zstd_http_close(client); fail.code = code; return fail;
+    }
+    client->timer.data = client;
+    client->multi = curl_multi_init();
+    client->easy = curl_easy_init();
+    if (client->multi == NULL || client->easy == NULL) {
+        zstd_http_close(client); fail.code = -2; return fail;
+    }
+    curl_multi_setopt(client->multi, CURLMOPT_SOCKETFUNCTION, set_socket);
+    curl_multi_setopt(client->multi, CURLMOPT_SOCKETDATA, client);
+    curl_multi_setopt(client->multi, CURLMOPT_TIMERFUNCTION, set_timeout);
+    curl_multi_setopt(client->multi, CURLMOPT_TIMERDATA, client);
+    CURLcode option = CURLE_OK;
+#define SETOPT(key, value) do { if (option == CURLE_OK) option = curl_easy_setopt(client->easy, key, value); } while (0)
+    SETOPT(CURLOPT_URL, url_copy);
+    SETOPT(CURLOPT_PROTOCOLS_STR, "https");
+    SETOPT(CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    SETOPT(CURLOPT_FOLLOWLOCATION, 0L);
+    SETOPT(CURLOPT_PROXY, "");
+    SETOPT(CURLOPT_SSL_VERIFYPEER, 1L);
+    SETOPT(CURLOPT_SSL_VERIFYHOST, 2L);
+    SETOPT(CURLOPT_TIMEOUT_MS, (long)timeout_ms);
+    SETOPT(CURLOPT_HTTP_VERSION, force_http1 ? CURL_HTTP_VERSION_1_1 : CURL_HTTP_VERSION_2TLS);
+    SETOPT(CURLOPT_HEADERFUNCTION, on_header);
+    SETOPT(CURLOPT_HEADERDATA, client);
+    SETOPT(CURLOPT_WRITEFUNCTION, on_body);
+    SETOPT(CURLOPT_WRITEDATA, client);
+    if (ca_copy != NULL) SETOPT(CURLOPT_CAINFO, ca_copy);
+#undef SETOPT
+    if (option != CURLE_OK) {
+        zstd_http_close(client); fail.code = (int)option; return fail;
+    }
+    CURLMcode added = curl_multi_add_handle(client->multi, client->easy);
+    if (added != CURLM_OK) {
+        zstd_http_close(client); fail.code = -10000 - (int)added; return fail;
+    }
+    int running;
+    added = curl_multi_socket_action(client->multi, CURL_SOCKET_TIMEOUT, 0, &running);
+    if (added != CURLM_OK) client->failure = -10000 - (int)added;
+    finished(client);
+    while (!client->headers_ready && !client->done && client->failure == 0)
+        uv_run(&client->loop, UV_RUN_ONCE);
+    if (client->failure != 0 || client->result != 0) {
+        fail.code = client->failure != 0 ? client->failure : client->result;
+        zstd_http_close(client);
+        return fail;
+    }
+    curl_easy_getinfo(client->easy, CURLINFO_RESPONSE_CODE, &client->status);
+    curl_easy_getinfo(client->easy, CURLINFO_HTTP_VERSION, &client->version);
+    return (HttpOpen){client, 0, (int32_t)client->status, (int32_t)client->version};
+}
+
+HttpRead zstd_http_read(void *handle, uint8_t *target, uintptr_t capacity) {
+    Client *client = handle;
+    if (client == NULL || target == NULL || capacity == 0)
+        return (HttpRead){0, -1, 0};
+    while (client->offset == client->used && !client->done && client->failure == 0) {
+        client->offset = client->used = 0;
+        if (client->paused) {
+            client->paused = 0;
+            CURLcode code = curl_easy_pause(client->easy, CURLPAUSE_CONT);
+            if (code != CURLE_OK) return (HttpRead){0, (int)code, 0};
+            finished(client);
+        }
+        if (!client->done && client->used == 0 && client->failure == 0)
+            uv_run(&client->loop, UV_RUN_ONCE);
+    }
+    size_t available = client->used - client->offset;
+    if (available > capacity) available = capacity;
+    if (available > 0) {
+        memcpy(target, client->body + client->offset, available);
+        client->offset += available;
+        return (HttpRead){available, 0, 0};
+    }
+    if (client->failure != 0) return (HttpRead){0, client->failure, 0};
+    if (client->result != 0) return (HttpRead){0, client->result, 0};
+    return (HttpRead){0, 0, 1};
+}

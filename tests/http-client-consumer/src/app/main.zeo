@@ -1,0 +1,137 @@
+use http.client as client;
+extern C fn zstd_test_fixture_port() -> i32;
+
+fn read_response(incoming: client.Response, version: i32) -> i32 {
+    var response = move incoming;
+    if response.status != 200 || response.version != version {
+        _ = client.close(move response);
+        return 10;
+    }
+    var storage: [u8; 1024] = [0; 1024];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, 1024, 0);
+    defer mem.release(move buffer);
+    var total: usize = 0;
+    while true {
+        match client.read_some(&mut response, &mut buffer) {
+            Result.Err(_) => { _ = client.close(move response); return 11; }
+            Result.Ok(count) => {
+                if count == 0 { break; }
+                const data = mem.slice(&buffer);
+                var i: usize = 0;
+                while i < count {
+                    var expected: usize = 48 + (total + i) % 16;
+                    if (total + i) % 16 >= 10 { expected = 97 + (total + i) % 16 - 10; }
+                    if data[i] != num.assert_exact(u8, expected) {
+                        _ = client.close(move response);
+                        return 12;
+                    }
+                    i = i + 1;
+                }
+                total = total + count;
+            }
+        }
+    }
+    match client.close(move response) {
+        Result.Err(_) => { return 13; }
+        Result.Ok => {}
+    }
+    if version == 2 && total != 131072 { return 14; }
+    if version == 3 && total != 32768 { return 15; }
+    return 0;
+}
+
+fn main() -> i32 {
+    var port: i32 = 0;
+    unsafe { port = zstd_test_fixture_port(); }
+    if port < 1 || port > 65535 { return 20; }
+    var digits: [u8; 5] = [0; 5];
+    var digit_count: usize = 0;
+    var remaining = num.assert_exact(usize, port);
+    while remaining > 0 {
+        digits[4 - digit_count] = num.assert_exact(u8, remaining % 10) + 48;
+        remaining = remaining / 10;
+        digit_count = digit_count + 1;
+    }
+    var url_storage: [u8; 128] = [0; 128];
+    const prefix = text.bytes("https://localhost:");
+    var i: usize = 0;
+    while i < mem.len(prefix) { url_storage[i] = prefix[i]; i = i + 1; }
+    var j: usize = 0;
+    while j < digit_count { url_storage[i + j] = digits[5 - digit_count + j]; j = j + 1; }
+    const url_length = i + digit_count + 1;
+    url_storage[url_length - 1] = 47;
+    var slow_storage: [u8; 128] = [0; 128];
+    var k: usize = 0;
+    while k < url_length { slow_storage[k] = url_storage[k]; k = k + 1; }
+    slow_storage[url_length] = 115;
+    slow_storage[url_length + 1] = 108;
+    slow_storage[url_length + 2] = 111;
+    slow_storage[url_length + 3] = 119;
+    var backing: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var url_buffer = mem.allocate_or_panic(&mut allocator, url_length, 0);
+    defer mem.release(move url_buffer);
+    var slow_backing: [u8; 128] = [0; 128];
+    var slow_allocator = mem.fixed(&mut slow_backing);
+    defer mem.end(move slow_allocator);
+    var slow_buffer = mem.allocate_or_panic(&mut slow_allocator, url_length + 4, 0);
+    defer mem.release(move slow_buffer);
+    {
+        const destination = mem.slice_mut(&mut url_buffer);
+        var index: usize = 0;
+        while index < url_length { destination[index] = url_storage[index]; index = index + 1; }
+    }
+    {
+        const destination = mem.slice_mut(&mut slow_buffer);
+        var index: usize = 0;
+        while index < url_length + 4 { destination[index] = slow_storage[index]; index = index + 1; }
+    }
+    match text.validate(mem.slice(&url_buffer)) {
+        Result.Err(_) => { return 22; }
+        Result.Ok(url) => {
+            match text.validate(mem.slice(&slow_buffer)) {
+                Result.Err(_) => { return 23; }
+                Result.Ok(slow_url) => { return run(url, slow_url); }
+            }
+        }
+    }
+}
+
+fn run(url: Text, slow_url: Text) -> i32 {
+    const ca = "tests/http-fixture/localhost.crt";
+    match client.get(client.open(), url, 2000) {
+        Result.Ok(response) => { _ = client.close(move response); return 1; }
+        Result.Err(error) => { if error.native_code != 60 { return 30; } }
+    }
+    match client.get_with_ca(client.open(), url, 2000, ca, true) {
+        Result.Err(error) => { return 100 + error.native_code; }
+        Result.Ok(response) => {
+            const code = read_response(move response, 2);
+            if code != 0 { return code; }
+        }
+    }
+    match client.get_with_ca(client.open(), url, 2000, ca, false) {
+        Result.Err(_) => { return 3; }
+        Result.Ok(response) => {
+            const code = read_response(move response, 3);
+            if code != 0 { return code; }
+        }
+    }
+    match client.get_with_ca(client.open(), slow_url, 50, ca, false) {
+        Result.Ok(response) => { _ = client.close(move response); return 4; }
+        Result.Err(error) => { if error.native_code != 28 { return 31; } }
+    }
+    match client.get_with_ca(client.open(), url, 2000, ca, false) {
+        Result.Err(_) => { return 5; }
+        Result.Ok(response) => {
+            match client.close(move response) {
+                Result.Err(_) => { return 6; }
+                Result.Ok => {}
+            }
+        }
+    }
+    return 0;
+}

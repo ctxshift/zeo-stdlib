@@ -1,0 +1,93 @@
+repr(C) struct NativeOpen {
+    pub handle: RawPointer,
+    pub code: i32,
+    pub status: i32,
+    pub version: i32,
+}
+repr(C) struct NativeRead { pub count: usize, pub code: i32, pub eof: i32 }
+extern C fn zstd_http_get(url: RawPointer, url_length: usize, timeout_ms: i32,
+    ca_file: RawPointer, ca_length: usize, force_http1: i32) -> NativeOpen;
+extern C fn zstd_http_read(handle: RawPointer, target: RawPointer, capacity: usize) -> NativeRead;
+extern C fn zstd_http_close(handle: RawPointer) -> i32;
+
+pub struct HttpError { pub native_code: i32 }
+pub resource struct Client { marker: i32 }
+pub resource struct Response {
+    native: RawPointer,
+    pub status: i32,
+    pub version: i32,
+}
+
+pub fn open() -> Client { return new Client { marker: 0 }; }
+
+fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
+    force_http1: bool) -> Result<Response, HttpError> {
+    unsafe { ownership.assume_released(move client); }
+    const source = text.bytes(url);
+    const ca_source = text.bytes(ca_file);
+    if mem.len(source) < 9 || mem.len(source) > 4095 || mem.len(ca_source) > 4095 {
+        return Result.Err(new HttpError { native_code: -1 });
+    }
+    var url_storage: [u8; 4096] = [0; 4096];
+    var url_allocator = mem.fixed(&mut url_storage);
+    defer mem.end(move url_allocator);
+    var url_buffer = mem.allocate_or_panic(&mut url_allocator, 4096, 0);
+    defer mem.release(move url_buffer);
+    {
+        const destination = mem.slice_mut(&mut url_buffer);
+        var i: usize = 0;
+        while i < mem.len(source) { destination[i] = source[i]; i = i + 1; }
+    }
+    var ca_storage: [u8; 4096] = [0; 4096];
+    var ca_allocator = mem.fixed(&mut ca_storage);
+    defer mem.end(move ca_allocator);
+    var ca_buffer = mem.allocate_or_panic(&mut ca_allocator, 4096, 0);
+    defer mem.release(move ca_buffer);
+    {
+        const destination = mem.slice_mut(&mut ca_buffer);
+        var i: usize = 0;
+        while i < mem.len(ca_source) { destination[i] = ca_source[i]; i = i + 1; }
+    }
+    var http1: i32 = 0;
+    if force_http1 { http1 = 1; }
+    var opened = new NativeOpen { handle: mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
+    unsafe {
+        opened = zstd_http_get(mem.raw(&mut url_buffer), mem.len(source), timeout_ms,
+            mem.raw(&mut ca_buffer), mem.len(ca_source), http1);
+    }
+    if opened.code != 0 { return Result.Err(new HttpError { native_code: opened.code }); }
+    return Result.Ok(new Response {
+        native: opened.handle, status: opened.status, version: opened.version,
+    });
+}
+
+pub fn get(client: Client, url: Text, timeout_ms: i32) -> Result<Response, HttpError> {
+    return start(move client, url, timeout_ms, "", false);
+}
+
+// Supplying a trust anchor keeps peer and host verification enabled.
+pub fn get_with_ca(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
+    force_http1: bool) -> Result<Response, HttpError> {
+    return start(move client, url, timeout_ms, ca_file, force_http1);
+}
+
+pub fn read_some(response: &mut Response, buffer: &mut Buffer) -> Result<usize, HttpError> {
+    var capacity: usize = 0;
+    { const view = mem.slice_mut(&mut *buffer); capacity = mem.len(view); }
+    if capacity == 0 { return Result.Err(new HttpError { native_code: -1 }); }
+    var received = new NativeRead { count: 0, code: -1, eof: 0 };
+    unsafe { received = zstd_http_read((*response).native, mem.raw(&mut *buffer), capacity); }
+    if received.code != 0 {
+        return Result.Err(new HttpError { native_code: received.code });
+    }
+    return Result.Ok(received.count);
+}
+
+pub fn close(response: Response) -> Result<void, HttpError> {
+    const native = response.native;
+    unsafe { ownership.assume_released(move response); }
+    var code = 0;
+    unsafe { code = zstd_http_close(native); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}

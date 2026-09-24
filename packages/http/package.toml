@@ -1,5 +1,5 @@
 manifest-version = 1
-native-sources = ["src/native/features.c"]
+native-sources = ["src/native/features.c", "src/native/client.c"]
 
 [native-assets.windows-x64]
 link-inputs = ["src/native/assets/windows-x64/libcurl.lib", "src/native/assets/windows-x64/nghttp2.lib", "src/native/assets/windows-x64/libuv.lib"]
@@ -18,3 +18,7 @@ std = { path = "../std" }
 [targets.test_features]
 kind = "executable"
 root-module = "tests.features"
+
+[targets.test_client]
+kind = "executable"
+root-module = "tests.client"
