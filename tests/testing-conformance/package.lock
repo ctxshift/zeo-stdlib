@@ -1,0 +1,21 @@
+lock-version = 1
+root = "testing-conformance@editable:dce283b26093a41b7a132445b87b46b2f3192118fa88fe1a72db5b977b3ac2ed"
+
+[[packages]]
+id = "testing-conformance@editable:dce283b26093a41b7a132445b87b46b2f3192118fa88fe1a72db5b977b3ac2ed"
+name = "testing-conformance"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.1.0"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]

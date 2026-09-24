@@ -2,3 +2,7 @@ use core.ascii as core_ascii;
 
 pub fn is_digit(byte: u8) -> bool { return core_ascii.is_digit(byte); }
 pub fn to_lower(byte: u8) -> u8 { return core_ascii.to_lower(byte); }
+
+test "hosted ASCII forwarding" {
+    test.expect(is_digit(b'7') && to_lower(b'Z') == b'z');
+}

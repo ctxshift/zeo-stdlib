@@ -1,8 +1,11 @@
 use testing;
-use decimal as numbers;
+
+test "decimal digit count stays private to its pair" {
+    try testing.expect(digit_count(0) == 1 && digit_count(1234) == 4);
+}
 
 test "unsigned decimal parses and formats u128 max" {
-    match numbers.parse_u128("1234") {
+    match parse_u128("1234") {
         Result.Ok(number) => { try testing.expect(number == 1234); }
         Result.Err(error) => { try testing.expect(false); }
     }
@@ -12,12 +15,12 @@ test "unsigned decimal parses and formats u128 max" {
     defer mem.end(move allocator);
     var output = mem.allocate_or_panic(&mut allocator, 40, 0);
     defer mem.release(move output);
-    match numbers.format_u128(340282366920938463463374607431768211455, mem.slice_mut(&mut output)) {
+    match format_u128(340282366920938463463374607431768211455, mem.slice_mut(&mut output)) {
         Result.Ok(length) => {
             try testing.expect(length == 39);
             match text.validate(mem.subslice(mem.slice(&output), 0, length)) {
                 Result.Ok(formatted) => {
-                    match numbers.parse_u128(formatted) {
+                    match parse_u128(formatted) {
                         Result.Ok(number) => { try testing.expect(number == 340282366920938463463374607431768211455); }
                         Result.Err(error) => { try testing.expect(false); }
                     }
@@ -35,12 +38,12 @@ test "signed decimal formats and parses i128 min" {
     defer mem.end(move allocator);
     var output = mem.allocate_or_panic(&mut allocator, 40, 0);
     defer mem.release(move output);
-    match numbers.format_i128(-170141183460469231731687303715884105728, mem.slice_mut(&mut output)) {
+    match format_i128(-170141183460469231731687303715884105728, mem.slice_mut(&mut output)) {
         Result.Ok(length) => {
             try testing.expect(length == 40);
             match text.validate(mem.slice(&output)) {
                 Result.Ok(formatted) => {
-                    match numbers.parse_i128(formatted) {
+                    match parse_i128(formatted) {
                         Result.Ok(number) => { try testing.expect(number == -170141183460469231731687303715884105728); }
                         Result.Err(error) => { try testing.expect(false); }
                     }
@@ -53,21 +56,21 @@ test "signed decimal formats and parses i128 min" {
 }
 
 test "decimal parsing reports invalid and overflowing input" {
-    match numbers.parse_u128("3402823669209384634633746074317682114560") {
+    match parse_u128("3402823669209384634633746074317682114560") {
         Result.Ok(number) => { try testing.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { try testing.expect(false); } } }
+        Result.Err(error) => { match error { ParseError.Overflow => {} _ => { try testing.expect(false); } } }
     }
-    match numbers.parse_u128("12x") {
+    match parse_u128("12x") {
         Result.Ok(number) => { try testing.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.InvalidDigit => {} _ => { try testing.expect(false); } } }
+        Result.Err(error) => { match error { ParseError.InvalidDigit => {} _ => { try testing.expect(false); } } }
     }
-    match numbers.parse_i128("") {
+    match parse_i128("") {
         Result.Ok(number) => { try testing.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.Empty => {} _ => { try testing.expect(false); } } }
+        Result.Err(error) => { match error { ParseError.Empty => {} _ => { try testing.expect(false); } } }
     }
-    match numbers.parse_i128("170141183460469231731687303715884105728") {
+    match parse_i128("170141183460469231731687303715884105728") {
         Result.Ok(number) => { try testing.expect(false); }
-        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { try testing.expect(false); } } }
+        Result.Err(error) => { match error { ParseError.Overflow => {} _ => { try testing.expect(false); } } }
     }
 }
 
@@ -78,9 +81,9 @@ test "decimal formatting leaves insufficient output unchanged" {
     var output = mem.allocate_or_panic(&mut allocator, 1, 0);
     defer mem.release(move output);
     { const view = mem.slice_mut(&mut output); view[0] = b'X'; }
-    match numbers.format_u128(1234, mem.slice_mut(&mut output)) {
+    match format_u128(1234, mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try testing.expect(false); }
-        Result.Err(error) => { match error { numbers.FormatError.InsufficientCapacity => {} } }
+        Result.Err(error) => { match error { FormatError.InsufficientCapacity => {} } }
     }
     const view = mem.slice(&output);
     try testing.expect(view[0] == b'X');

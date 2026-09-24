@@ -45,7 +45,7 @@ pub resource struct Response {
 
 pub fn open() -> Client { return new Client { marker: 0 }; }
 
-fn method_code(method: Method) -> i32 {
+private fn method_code(method: Method) -> i32 {
     match method {
         Method.Get => { return 0; }
         Method.Head => { return 1; }
@@ -55,6 +55,10 @@ fn method_code(method: Method) -> i32 {
         Method.Delete => { return 5; }
         Method.Options => { return 6; }
     }
+}
+
+test "GET method uses native code zero" {
+    test.expect(method_code(Method.Get) == 0);
 }
 
 fn copy_bytes(target: &mut SliceMut, offset: usize, source: Slice) -> Result<void, HttpError> {

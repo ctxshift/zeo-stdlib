@@ -1,8 +1,22 @@
-# Assertions in named Zeo tests
+# Testing stdlib packages
 
-The compiler discovers and runs each named `test` declaration. Core provides
-fallible assertions without requiring hosted services; `std.testing` reexports
-them for hosted projects.
+Keep a short unit test in its implementation file and put a larger suite in an
+exactly paired `<stem>_test.zeo` sibling. The sibling can use private helpers
+from `<stem>.zeo`; it cannot use another file's private declarations. Core uses
+[an in-file ASCII test](../packages/core/src/ascii/ascii.zeo) and
+[paired decimal tests](../packages/core/src/decimal/decimal_test.zeo). std and
+HTTP use the same layout for their private console writer and HTTP method
+mapping. Named tests and sidecars are excluded from ordinary builds.
+
+The remaining `src/tests/` modules are integration tests declared with
+`integration-test = true` in each package manifest. They import only public
+module APIs. The [consumer tests](../tests/consumer/package.toml) stay in their
+own package, so they exercise the published boundary. The
+[conformance fixture](../tests/testing-conformance/package.toml) checks that a
+consumer cannot call Core's private `digit_count` helper.
+
+Core provides fallible assertions without requiring hosted services;
+`std.testing` reexports them for hosted projects:
 
 ```zeo
 use core.testing as testing;
@@ -23,5 +37,25 @@ and owned Zeo values without silently discarding resources.
 The earlier compiler builtin `test.expect` still works, but it exits the
 process immediately when the condition is false, bypassing deferred cleanup.
 New tests should use the fallible library function.
+
+From the repository root, run `zeo test packages/core/package.toml --list` to
+see names such as `decimal::decimal_test::decimal digit count stays private to
+its pair`. Use `--filter "decimal digit count"` for one case or `--target
+test_core` for an integration target. Run `zeo check PACKAGE/package.toml
+--target TARGET` for compiler diagnostics. Test executables and cache data go
+under each package's `build/tests/` directory.
+
+A failed test reports its name, the failing source location and excerpt,
+captured output, and the final pass/fail count. `try` preserves deferred
+cleanup and reports the propagated i32 error code. `test.expect` exits
+immediately. To verify failure formatting and the public-only boundary on
+Windows and WSL, run `python scripts/verify-testing.py --zeo PATH_TO_ZEO`
+after configuring the native C toolchain.
+
+Executable targets named `test_*` continue to work as integration tests.
+New integration targets may use any name with `integration-test = true` and a
+root module distinct from implementation targets. When migrating an old test
+into a sidecar, remove its self-import (`use decimal as numbers`, for example)
+and call declarations directly. Keep cross-package tests external.
 
 Hosted temporary fixtures are planned separately from these Core assertions.

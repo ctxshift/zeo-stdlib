@@ -26,7 +26,10 @@ def main() -> None:
                         help="fetch from GitHub Releases instead of a local registry")
     parser.add_argument("--github-repo", default="ctxshift/zeo-stdlib",
                         help="OWNER/REPO containing the private preview releases")
+    parser.add_argument("--zeo", type=Path, default=ZEO,
+                        help="Zeo compiler to use for the smoke run")
     args = parser.parse_args()
+    zeo = args.zeo.resolve()
     registry = ROOT / "build/smoke-preview/registry"
     if not args.published:
         for name in ("zeo-core", "zeo-std", "zeo-http"):
@@ -46,10 +49,12 @@ def main() -> None:
 
     project = ROOT / "build/smoke-preview" / HOST / uuid.uuid4().hex[:8]
     console_project = ROOT / "build/smoke-preview" / HOST / f"{uuid.uuid4().hex[:8]}-console"
-    run(str(ZEO), "init", str(console_project))
+    run(str(zeo), "init", str(console_project))
     app = project / "src/app"
+    tests = project / "src/tests/http"
     native = project / "src/native"
     app.mkdir(parents=True)
+    tests.mkdir(parents=True)
     native.mkdir(parents=True)
     (project / "package.toml").write_text(
         'manifest-version = 1\n'
@@ -59,17 +64,28 @@ def main() -> None:
         '[dependencies]\n'
         'http = { registry = "zeo", package = "zeo-http", version = "0.1.0" }\n'
         '[targets.app]\nkind = "executable"\nroot-module = "app"\n'
-        '[targets.test_http]\nkind = "executable"\nroot-module = "app"\n'
+        '[targets.verify_http]\nkind = "executable"\n'
+        'root-module = "tests.http"\nintegration-test = true\n'
     )
     shutil.copyfile(ROOT / "tests/http-client-consumer/src/app/main.zeo",
                     app / "main.zeo")
+    (tests / "main.zeo").write_text(
+        'use http.client as client;\n'
+        'test "published HTTP client rejects an invalid URL" {\n'
+        '    const owner = client.open();\n'
+        '    match client.get(move owner, "http://", 1000) {\n'
+        '        Result.Err(_) => {}\n'
+        '        Result.Ok(response) => { _ = client.close(move response); test.expect(false); }\n'
+        '    }\n'
+        '}\n'
+    )
     shutil.copyfile(ROOT / "tests/http-client-consumer/src/native/fixture.c",
                     native / "fixture.c")
 
     if args.published:
-        run(str(ZEO), "fetch", str(console_project / "package.toml"),
+        run(str(zeo), "fetch", str(console_project / "package.toml"),
             "--github-repo", args.github_repo)
-        run(str(ZEO), "fetch", str(project / "package.toml"),
+        run(str(zeo), "fetch", str(project / "package.toml"),
             "--github-repo", args.github_repo)
     else:
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -77,26 +93,26 @@ def main() -> None:
             worker.start()
             try:
                 base = f"http://127.0.0.1:{server.server_address[1]}"
-                run(str(ZEO), "fetch", str(console_project / "package.toml"),
+                run(str(zeo), "fetch", str(console_project / "package.toml"),
                     "--registry-url", base)
-                run(str(ZEO), "fetch", str(project / "package.toml"),
+                run(str(zeo), "fetch", str(project / "package.toml"),
                     "--registry-url", base)
             finally:
                 server.shutdown()
                 worker.join()
 
     for profile in ("iteration", "shipping"):
-        run(str(ZEO), "run", str(console_project / "package.toml"),
+        run(str(zeo), "run", str(console_project / "package.toml"),
             "--target", "app", "--profile", profile, "--locked")
         run("uv", "run", "--with", "h2==4.3.0", "python",
-            str(ROOT / "tests/http-fixture/serve.py"), str(ZEO), "run",
+            str(ROOT / "tests/http-fixture/serve.py"), str(zeo), "run",
             str(project / "package.toml"), "--target", "app",
             "--profile", profile, "--locked")
-    run(str(ZEO), "test", str(console_project / "package.toml"),
+    run(str(zeo), "test", str(console_project / "package.toml"),
         "--profile", "iteration", "--locked")
     run("uv", "run", "--with", "h2==4.3.0", "python",
-        str(ROOT / "tests/http-fixture/serve.py"), str(ZEO), "test",
-        str(project / "package.toml"), "--target", "test_http",
+        str(ROOT / "tests/http-fixture/serve.py"), str(zeo), "test",
+        str(project / "package.toml"), "--target", "verify_http",
         "--profile", "iteration", "--locked")
     print(f"Preview fetch and run passed: {project}")
 

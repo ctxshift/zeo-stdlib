@@ -1,0 +1,19 @@
+manifest-version = 1
+
+[package]
+name = "testing-conformance"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+core = { path = "../../packages/core" }
+
+[targets.test_failure]
+kind = "executable"
+root-module = "tests.failure"
+integration-test = true
+
+[targets.test_private]
+kind = "executable"
+root-module = "tests.private"
+integration-test = true

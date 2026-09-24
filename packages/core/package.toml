@@ -9,31 +9,29 @@ minimum-compiler-version = "0.2.0"
 [targets.test_core]
 kind = "executable"
 root-module = "tests.core"
+integration-test = true
 
 [targets.test_text]
 kind = "executable"
 root-module = "tests.text"
-
-[targets.test_decimal]
-kind = "executable"
-root-module = "tests.decimal"
+integration-test = true
 
 [targets.test_buffer]
 kind = "executable"
 root-module = "tests.buffer"
+integration-test = true
 
 [targets.test_vector]
 kind = "executable"
 root-module = "tests.vector"
+integration-test = true
 
 [targets.test_path]
 kind = "executable"
 root-module = "tests.path"
-
-[targets.test_url]
-kind = "executable"
-root-module = "tests.url"
+integration-test = true
 
 [targets.test_testing]
 kind = "executable"
 root-module = "tests.testing"
+integration-test = true

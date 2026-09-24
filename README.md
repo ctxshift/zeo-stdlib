@@ -43,12 +43,15 @@ From this directory, run the package and consumer checks:
 ```text
 zeo check packages/core/package.toml
 zeo test packages/core/package.toml --profile iteration
+zeo test packages/core/package.toml --list
+zeo test packages/core/package.toml --filter "decimal digit count"
 zeo lock packages/std/package.toml
 zeo check packages/std/package.toml --locked
 zeo test packages/std/package.toml --profile iteration --locked
 zeo lock tests/consumer/package.toml
 zeo check tests/consumer/package.toml --locked
 zeo test tests/consumer/package.toml --profile iteration --locked
+python scripts/verify-testing.py --zeo PATH_TO_ZEO
 zeo run tests/consumer/package.toml --target app --profile iteration --locked
 zeo build tests/consumer/package.toml -o tests/consumer/build/app.exe --target app --profile iteration --locked
 ```

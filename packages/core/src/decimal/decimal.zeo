@@ -50,7 +50,7 @@ pub fn parse_i128(value: Text) -> Result<i128, ParseError> {
     return Result.Ok(num.assert_exact(i128, magnitude));
 }
 
-fn digit_count(value: u128) -> usize {
+private fn digit_count(value: u128) -> usize {
     var remaining = value;
     var length: usize = 1;
     while remaining >= DECIMAL_RADIX {

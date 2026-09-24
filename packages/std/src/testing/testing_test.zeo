@@ -1,0 +1,6 @@
+
+test "hosted assertions reexport Core" {
+    try expect(true);
+    try expect_equal_i32(4, 2 + 2);
+    try expect_error_code(Result.Err(9), 9);
+}

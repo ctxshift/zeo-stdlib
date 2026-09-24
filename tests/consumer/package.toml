@@ -16,22 +16,27 @@ root-module = "app"
 [targets.test_core]
 kind = "executable"
 root-module = "tests.core"
+integration-test = true
 
 [targets.test_testing]
 kind = "executable"
 root-module = "tests.testing"
+integration-test = true
 
 [targets.test_ownership]
 kind = "executable"
 root-module = "tests.ownership"
+integration-test = true
 
 [targets.test_console]
 kind = "executable"
 root-module = "tests.console"
+integration-test = true
 
 [targets.test_console_failure]
 kind = "executable"
 root-module = "tests.console_failure"
+integration-test = true
 
 [targets.probe_process]
 kind = "executable"
@@ -40,7 +45,9 @@ root-module = "tests.process"
 [targets.test_random]
 kind = "executable"
 root-module = "tests.random"
+integration-test = true
 
 [targets.test_file]
 kind = "executable"
 root-module = "tests.file"
+integration-test = true

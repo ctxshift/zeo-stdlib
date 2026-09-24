@@ -3,7 +3,7 @@ extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) ->
 
 pub struct WriteError { pub native_code: i32, pub written: usize }
 
-fn write(value: Text, stream: i32) -> Result<void, WriteError> {
+private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
     const source = text.bytes(value);
     var storage: [u8; chunk_capacity] = [0; chunk_capacity];

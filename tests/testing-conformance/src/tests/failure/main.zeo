@@ -1,0 +1,5 @@
+use core.testing as testing;
+
+test "failed expectation points to the call" {
+    try testing.expect(false);
+}

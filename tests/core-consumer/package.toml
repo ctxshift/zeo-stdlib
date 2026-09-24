@@ -15,11 +15,14 @@ root-module = "app"
 [targets.test_buffer]
 kind = "executable"
 root-module = "tests.buffer"
+integration-test = true
 
 [targets.test_vector]
 kind = "executable"
 root-module = "tests.vector"
+integration-test = true
 
 [targets.test_testing]
 kind = "executable"
 root-module = "tests.testing"
+integration-test = true

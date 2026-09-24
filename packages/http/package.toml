@@ -19,7 +19,4 @@ std = { path = "../std" }
 [targets.test_features]
 kind = "executable"
 root-module = "tests.features"
-
-[targets.test_client]
-kind = "executable"
-root-module = "tests.client"
+integration-test = true

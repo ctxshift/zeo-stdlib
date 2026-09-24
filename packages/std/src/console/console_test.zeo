@@ -1,0 +1,8 @@
+use testing;
+
+test "empty console write uses the private writer" {
+    match write("", 1) {
+        Result.Ok => {}
+        Result.Err(error) => { try testing.expect(false); }
+    }
+}
