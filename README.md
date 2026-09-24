@@ -33,3 +33,6 @@ The consumer depends on `std` only through `package.toml`; `std` depends on
 compiler-repository script or imports compiler implementation code. The public
 output and file interfaces, including their native boundary, are being designed
 before implementation.
+
+The [MVP scope and release proof](docs/mvp-scope.md) describe the planned
+Core, hosted, and HTTP packages and the staged preview path.
