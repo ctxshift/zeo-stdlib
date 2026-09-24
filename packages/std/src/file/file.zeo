@@ -36,7 +36,7 @@ pub fn open(path: Text, mode: Mode) -> Result<File, FileError> {
     if mem.len(source) == 0 || mem.len(source) >= path_capacity {
         return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
     }
-    var backing: [u8; 4096] = [0; 4096];
+    var backing: [u8; path_capacity] = [0; path_capacity];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
     var input = mem.allocate_or_panic(&mut allocator, path_capacity, 0);
@@ -98,7 +98,7 @@ pub fn write_some(file: &mut File, source: Slice) -> Result<usize, FileError> {
     const write_chunk_capacity: usize = 4096;
     var count = mem.len(source);
     if count > write_chunk_capacity { count = write_chunk_capacity; }
-    var backing: [u8; 4096] = [0; 4096];
+    var backing: [u8; write_chunk_capacity] = [0; write_chunk_capacity];
     var allocator = mem.fixed(&mut backing);
     defer mem.end(move allocator);
     var input = mem.allocate_or_panic(&mut allocator, write_chunk_capacity, 0);

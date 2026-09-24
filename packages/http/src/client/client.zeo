@@ -61,7 +61,7 @@ fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     if mem.len(source) < 9 || mem.len(source) > scratch_capacity - 1 || mem.len(ca_source) > scratch_capacity - 1 {
         return Result.Err(new HttpError { native_code: -1 });
     }
-    var url_storage: [u8; 4096] = [0; 4096];
+    var url_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var url_allocator = mem.fixed(&mut url_storage);
     defer mem.end(move url_allocator);
     var url_buffer = mem.allocate_or_panic(&mut url_allocator, scratch_capacity, 0);
@@ -71,7 +71,7 @@ fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
         var i: usize = 0;
         while i < mem.len(source) { destination[i] = source[i]; i = i + 1; }
     }
-    var ca_storage: [u8; 4096] = [0; 4096];
+    var ca_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var ca_allocator = mem.fixed(&mut ca_storage);
     defer mem.end(move ca_allocator);
     var ca_buffer = mem.allocate_or_panic(&mut ca_allocator, scratch_capacity, 0);
@@ -110,7 +110,7 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
     if length > header_capacity || mem.len(name_bytes) == 0 {
         return Result.Err(new HttpError { native_code: -1 });
     }
-    var storage: [u8; 8192] = [0; 8192];
+    var storage: [u8; header_capacity] = [0; header_capacity];
     var allocator = mem.fixed(&mut storage);
     defer mem.end(move allocator);
     var line = mem.allocate_or_panic(&mut allocator, header_capacity, 0);
@@ -191,7 +191,7 @@ pub fn proxy_explicit(request: &mut Request, proxy: Text) -> Result<void, HttpEr
     if mem.len(source) == 0 || mem.len(source) > scratch_capacity - 1 {
         return Result.Err(new HttpError { native_code: -1 });
     }
-    var storage: [u8; 4096] = [0; 4096];
+    var storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var allocator = mem.fixed(&mut storage);
     defer mem.end(move allocator);
     var buffer = mem.allocate_or_panic(&mut allocator, scratch_capacity, 0);
@@ -223,7 +223,7 @@ pub fn identity_pkcs12(request: &mut Request, path: Text,
     if mem.len(source) == 0 || mem.len(source) > scratch_capacity - 1 || mem.len(secret) > scratch_capacity - 1 {
         return Result.Err(new HttpError { native_code: -1 });
     }
-    var path_storage: [u8; 4096] = [0; 4096];
+    var path_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var path_allocator = mem.fixed(&mut path_storage);
     defer mem.end(move path_allocator);
     var path_buffer = mem.allocate_or_panic(&mut path_allocator, scratch_capacity, 0);
@@ -233,7 +233,7 @@ pub fn identity_pkcs12(request: &mut Request, path: Text,
         var i: usize = 0;
         while i < mem.len(source) { bytes[i] = source[i]; i = i + 1; }
     }
-    var secret_storage: [u8; 4096] = [0; 4096];
+    var secret_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var secret_allocator = mem.fixed(&mut secret_storage);
     defer mem.end(move secret_allocator);
     var secret_buffer = mem.allocate_or_panic(&mut secret_allocator, scratch_capacity, 0);
@@ -257,7 +257,7 @@ pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, Htt
     if mem.len(source) == 0 || mem.len(source) > scratch_capacity - 1 {
         return Result.Err(new HttpError { native_code: -1 });
     }
-    var storage: [u8; 4096] = [0; 4096];
+    var storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var allocator = mem.fixed(&mut storage);
     defer mem.end(move allocator);
     var buffer = mem.allocate_or_panic(&mut allocator, scratch_capacity, 0);
@@ -331,7 +331,7 @@ fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     if mem.len(source) < 9 || mem.len(source) > scratch_capacity - 1 || mem.len(ca_source) > scratch_capacity - 1 {
         return Result.Err(new HttpError { native_code: -1 });
     }
-    var url_storage: [u8; 4096] = [0; 4096];
+    var url_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var url_allocator = mem.fixed(&mut url_storage);
     defer mem.end(move url_allocator);
     var url_buffer = mem.allocate_or_panic(&mut url_allocator, scratch_capacity, 0);
@@ -341,7 +341,7 @@ fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
         var i: usize = 0;
         while i < mem.len(source) { destination[i] = source[i]; i = i + 1; }
     }
-    var ca_storage: [u8; 4096] = [0; 4096];
+    var ca_storage: [u8; scratch_capacity] = [0; scratch_capacity];
     var ca_allocator = mem.fixed(&mut ca_storage);
     defer mem.end(move ca_allocator);
     var ca_buffer = mem.allocate_or_panic(&mut ca_allocator, scratch_capacity, 0);

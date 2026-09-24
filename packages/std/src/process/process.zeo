@@ -55,7 +55,7 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
     const available = mem.slice(&*target);
     const capacity = mem.len(available);
     var result = new NativeRead { count: 0, code: 3, native_code: 0 };
-    var scratch: [u8; 1024] = [0; 1024];
+    var scratch: [u8; name_capacity] = [0; name_capacity];
     var allocator = mem.fixed(&mut scratch);
     defer mem.end(move allocator);
     var input = mem.allocate_or_panic(&mut allocator, name_capacity, 0);

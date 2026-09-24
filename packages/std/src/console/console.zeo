@@ -6,7 +6,7 @@ pub struct WriteError { pub native_code: i32, pub written: usize }
 fn write(value: Text, stream: i32) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
     const source = text.bytes(value);
-    var storage: [u8; 1024] = [0; 1024];
+    var storage: [u8; chunk_capacity] = [0; chunk_capacity];
     var allocator = mem.fixed(&mut storage);
     defer mem.end(move allocator);
     var buffer = mem.allocate_or_panic(&mut allocator, chunk_capacity, 0);
