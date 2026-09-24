@@ -1,0 +1,74 @@
+pub struct ByteBuffer { data: Buffer, length: usize }
+
+pub fn fixed<'a>(allocator: &'a mut FixedAllocator, capacity: usize) -> Result<ByteBuffer, AllocError> {
+    const data = try mem.allocate(&mut *allocator, capacity, 0);
+    return Result.Ok(new ByteBuffer { data: move data, length: 0 });
+}
+
+pub fn heap<'a>(allocator: &'a HeapAllocator, capacity: usize) -> Result<ByteBuffer, AllocError> {
+    const data = try mem.allocate_heap(allocator, capacity, 0);
+    return Result.Ok(new ByteBuffer { data: move data, length: 0 });
+}
+
+pub fn len(value: &ByteBuffer) -> usize { return (*value).length; }
+
+pub fn capacity(value: &ByteBuffer) -> usize {
+    const slice = mem.slice(&(*value).data);
+    return mem.len(slice);
+}
+
+pub fn reserve(value: &mut ByteBuffer, additional: usize) -> Result<void, AllocError> {
+    const maximum: usize = 18446744073709551615;
+    if additional > maximum - (*value).length { return Result.Err(AllocError.OutOfMemory); }
+    const required = (*value).length + additional;
+    const available = capacity(&*value);
+    if required <= available { return Result.Ok(); }
+    var next = available;
+    if next == 0 { next = 1; }
+    while next < required {
+        if next > maximum / 2 {
+            next = required;
+            break;
+        }
+        next = next * 2;
+    }
+    match mem.resize(&mut (*value).data, next, 0) {
+        Result.Ok => {}
+        Result.Err(error) => {
+            if next == required { return Result.Err(error); }
+            try mem.resize(&mut (*value).data, required, 0);
+        }
+    }
+    return Result.Ok();
+}
+
+pub fn push(value: &mut ByteBuffer, byte: u8) -> Result<void, AllocError> {
+    try reserve(&mut *value, 1);
+    { const output = mem.slice_mut(&mut (*value).data); output[(*value).length] = byte; }
+    (*value).length = (*value).length + 1;
+    return Result.Ok();
+}
+
+pub fn append(value: &mut ByteBuffer, source: Slice) -> Result<void, AllocError> {
+    const count = mem.len(source);
+    try reserve(&mut *value, count);
+    var index: usize = 0;
+    {
+        const output = mem.slice_mut(&mut (*value).data);
+        while index < count {
+            output[(*value).length + index] = source[index];
+            index = index + 1;
+        }
+    }
+    (*value).length = (*value).length + count;
+    return Result.Ok();
+}
+
+pub fn view<'a>(value: &'a ByteBuffer) -> Slice<'a> {
+    const slice = mem.slice(&(*value).data);
+    return mem.subslice(slice, 0, (*value).length);
+}
+
+pub fn clear(value: &mut ByteBuffer) -> void { (*value).length = 0; }
+
+pub fn release(value: ByteBuffer) -> void { mem.release(move value.data); }

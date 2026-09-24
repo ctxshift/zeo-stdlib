@@ -18,6 +18,10 @@ root-module = "tests.text"
 kind = "executable"
 root-module = "tests.decimal"
 
+[targets.test_buffer]
+kind = "executable"
+root-module = "tests.buffer"
+
 [targets.test_path]
 kind = "executable"
 root-module = "tests.path"

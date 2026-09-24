@@ -1,0 +1,44 @@
+use buffer as bytes;
+
+fn check() -> Result<i32, AllocError> {
+    var backing: [u8; 5] = [0; 5];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var output = try bytes.fixed(&mut allocator, 0);
+    defer bytes.release(move output);
+    try bytes.push(&mut output, 65);
+    try bytes.append(&mut output, text.bytes("BCDE"));
+    if bytes.len(&output) != 5 || bytes.capacity(&output) != 5 { return Result.Ok(1); }
+    {
+        const view = bytes.view(&output);
+        if view[0] != 65 || view[4] != 69 { return Result.Ok(2); }
+    }
+    match bytes.push(&mut output, 70) {
+        Result.Ok => { return Result.Ok(3); }
+        Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
+    }
+    if bytes.len(&output) != 5 { return Result.Ok(4); }
+    { const view = bytes.view(&output); if view[4] != 69 { return Result.Ok(7); } }
+    bytes.clear(&mut output);
+    if bytes.len(&output) != 0 { return Result.Ok(5); }
+
+    var heap = mem.heap();
+    defer mem.end(move heap);
+    var dynamic = try bytes.heap(&heap, 0);
+    defer bytes.release(move dynamic);
+    var index: usize = 0;
+    while index < 20 {
+        try bytes.push(&mut dynamic, num.assert_exact(u8, index));
+        index = index + 1;
+    }
+    if bytes.len(&dynamic) != 20 { return Result.Ok(6); }
+    { const view = bytes.view(&dynamic); if view[19] != 19 { return Result.Ok(8); } }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 99; }
+    }
+}

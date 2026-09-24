@@ -69,6 +69,21 @@ written as `0`. The package test covers full-width bounds, overflow, invalid
 input, and insufficient capacity. The independent Core consumer checks the
 public import, parsing, and formatting contracts.
 
+## Owned byte buffers
+
+`core.buffer` owns a growable `ByteBuffer` backed by a caller-provided fixed
+allocator or an explicit hosted heap allocator. `fixed` and `heap` create an
+empty buffer with a requested initial capacity. `push`, `append`, and `reserve`
+grow capacity while preserving existing bytes and logical length if allocation
+fails. Growth normally doubles capacity; fixed storage falls back to the exact
+required size when doubling exceeds its remaining space. `view` borrows only
+the initialized logical bytes, `clear` retains capacity, and `release` consumes
+the owner before its allocator is ended. The caller selects the allocator.
+
+The Core package test and an independent consumer test exercise fixed storage,
+heap growth, allocation failure, preserved contents, and explicit release on
+Windows x64 and WSL Linux x64.
+
 ## Portable paths
 
 `core.path` provides lexical helpers for UTF-8 paths with `/` separators.

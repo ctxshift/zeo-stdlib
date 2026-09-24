@@ -11,3 +11,7 @@ core = { path = "../../packages/core" }
 [targets.app]
 kind = "executable"
 root-module = "app"
+
+[targets.test_buffer]
+kind = "executable"
+root-module = "tests.buffer"
