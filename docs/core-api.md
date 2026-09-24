@@ -21,7 +21,7 @@ compiler's runtime-check setting. The compiler also provides `Result`,
 those facilities.
 
 The [consumer application](../tests/consumer/src/app/main.zeo) and
-[consumer test](../tests/consumer/src/tests/core/main.zeo) exercise imports
+[consumer test](../tests/consumer/src/tests/core/core.zeo) exercise imports
 through `std`. They use `text.validate` and `text.bytes` to make slices from
 fixed byte arrays without allocation. Core and hosted package tests cover
 empty inputs, unequal lengths, nonmatching bytes, and ASCII range boundaries.

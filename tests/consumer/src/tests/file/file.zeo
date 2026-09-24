@@ -135,7 +135,7 @@ fn check() -> Result<i32, AllocError> {
     return Result.Ok(0);
 }
 
-fn main() -> i32 {
+fn run_fixture() -> i32 {
     const result = check();
     var removed: i32 = -1;
     unsafe { removed = zstd_test_remove_fixture(); }
@@ -145,4 +145,8 @@ fn main() -> i32 {
     }
     if removed != 0 { return 26; }
     return 0;
+}
+
+test "files stream and close with observable errors" {
+    test.expect(run_fixture() == 0);
 }
