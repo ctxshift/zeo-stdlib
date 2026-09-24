@@ -6,7 +6,8 @@ compiling consumer when the corresponding capability lands.
 
 ## Working package consumers
 
-The independent Core consumer imports `core.ascii` and `core.bytes` directly.
+The independent Core consumer imports `core.ascii`, `core.bytes`, `core.text`,
+and `core.decimal` directly.
 It validates borrowed UTF-8 input, copies it into caller-owned fixed storage,
 uses the copy, explicitly releases the owner, ends the allocator, and handles
 `OutOfMemory` from a smaller storage region. The hosted consumer imports the
@@ -22,6 +23,14 @@ zeo check tests/core-consumer/package.toml --locked
 zeo run tests/core-consumer/package.toml --target app --profile iteration --locked
 zeo check tests/consumer/package.toml --locked
 zeo test tests/consumer/package.toml --profile iteration --locked
+```
+
+The Core package tests and independent consumer also pass on Windows x64 and
+Ubuntu x64 under WSL with the same source checkout and a native Zeo compiler:
+
+```text
+zeo test packages/core/package.toml
+zeo run tests/core-consumer/package.toml --profile shipping
 ```
 
 | Public operation | Storage and ownership | Failure and cleanup |
