@@ -24,6 +24,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--published", action="store_true",
                         help="fetch from GitHub Releases instead of a local registry")
+    parser.add_argument("--github-repo", default="ctxshift/zeo-stdlib",
+                        help="OWNER/REPO containing the private preview releases")
     args = parser.parse_args()
     registry = ROOT / "build/smoke-preview/registry"
     if not args.published:
@@ -64,8 +66,10 @@ def main() -> None:
                     native / "fixture.c")
 
     if args.published:
-        run(str(ZEO), "fetch", str(console_project / "package.toml"))
-        run(str(ZEO), "fetch", str(project / "package.toml"))
+        run(str(ZEO), "fetch", str(console_project / "package.toml"),
+            "--github-repo", args.github_repo)
+        run(str(ZEO), "fetch", str(project / "package.toml"),
+            "--github-repo", args.github_repo)
     else:
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             worker = threading.Thread(target=server.serve_forever)

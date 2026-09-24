@@ -7,7 +7,10 @@ HTTPS client backed by pinned native assets. The [Core API](docs/core-api.md)
 covers portable text, bytes, numbers, paths, and URLs.
 
 For a new application, run `zeo init DIRECTORY`, enter the directory, then run
-`zeo fetch package.toml`. Initialization selects the compatible `zeo-std` preview;
+`zeo fetch package.toml`. While this repository is private, install GitHub CLI
+and run `gh auth login` first with an account that can read it. The default
+first-party release source is `ctxshift/zeo-stdlib`. Initialization selects
+the compatible `zeo-std` preview;
 fetch writes `package.lock` with exact source hashes. Commit the lockfile and use
 `--locked` when building. Add HTTP under the generated `[dependencies]` section
 when needed:
