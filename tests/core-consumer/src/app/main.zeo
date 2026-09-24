@@ -1,6 +1,7 @@
 use core.ascii;
 use core.bytes;
 use core.text as core_text;
+use core.decimal;
 
 fn main() -> i32 {
     const input: [u8; 3] = [90, 101, 111];
@@ -58,5 +59,27 @@ fn main() -> i32 {
         }
         Result.Err(error) => { return 1; }
     }
+    const digits: [u8; 3] = [52, 50, 55];
+    match text.validate(&digits) {
+        Result.Ok(value) => {
+            match decimal.parse_u128(value) {
+                Result.Ok(number) => { if number != 427 { return 14; } }
+                Result.Err(error) => { return 15; }
+            }
+        }
+        Result.Err(error) => { return 16; }
+    }
+    var numeric_backing: [u8; 3] = [0; 3];
+    var numeric_allocator = mem.fixed(&mut numeric_backing);
+    defer mem.end(move numeric_allocator);
+    var numeric_buffer = mem.allocate_or_panic(&mut numeric_allocator, 3, 0);
+    defer mem.release(move numeric_buffer);
+    match decimal.format_i128(-42, mem.slice_mut(&mut numeric_buffer)) {
+        Result.Ok(length) => { if length != 3 { return 17; } }
+        Result.Err(error) => { return 18; }
+    }
+    const formatted = mem.slice(&numeric_buffer);
+    const valid = formatted[0] == 45 && formatted[1] == 52 && formatted[2] == 50;
+    if !valid { return 19; }
     return 0;
 }

@@ -12,3 +12,7 @@ root-module = "tests.core"
 [targets.test_text]
 kind = "executable"
 root-module = "tests.text"
+
+[targets.test_decimal]
+kind = "executable"
+root-module = "tests.decimal"

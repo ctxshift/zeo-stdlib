@@ -1,0 +1,79 @@
+use decimal as numbers;
+
+fn check() -> Result<i32, TextError> {
+    var backing: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var output = mem.allocate_or_panic(&mut allocator, 40, 0);
+    defer mem.release(move output);
+    var signed_backing: [u8; 40] = [0; 40];
+    var signed_allocator = mem.fixed(&mut signed_backing);
+    defer mem.end(move signed_allocator);
+    var signed_output = mem.allocate_or_panic(&mut signed_allocator, 40, 0);
+    defer mem.release(move signed_output);
+    var tiny_backing: [u8; 1] = [0; 1];
+    var tiny_allocator = mem.fixed(&mut tiny_backing);
+    defer mem.end(move tiny_allocator);
+    var tiny = mem.allocate_or_panic(&mut tiny_allocator, 1, 0);
+    defer mem.release(move tiny);
+    { const view = mem.slice_mut(&mut tiny); view[0] = 88; }
+    const digits: [u8; 4] = [49, 50, 51, 52];
+    const value = try text.validate(&digits);
+    match numbers.parse_u128(value) {
+        Result.Ok(number) => { if number != 1234 { return Result.Ok(1); } }
+        Result.Err(error) => { return Result.Ok(2); }
+    }
+    match numbers.format_u128(340282366920938463463374607431768211455, mem.slice_mut(&mut output)) {
+        Result.Ok(length) => {
+            if length != 39 { return Result.Ok(3); }
+        }
+        Result.Err(error) => { return Result.Ok(4); }
+    }
+    const max_text = try text.validate(mem.subslice(mem.slice(&output), 0, 39));
+    match numbers.parse_u128(max_text) {
+        Result.Ok(number) => { if number != 340282366920938463463374607431768211455 { return Result.Ok(5); } }
+        Result.Err(error) => { return Result.Ok(6); }
+    }
+    const overflow: [u8; 40] = [51, 52, 48, 50, 56, 50, 51, 54, 54, 57, 50, 48, 57, 51, 56, 52, 54, 51, 52, 54, 51, 51, 55, 52, 54, 48, 55, 52, 51, 49, 55, 54, 56, 50, 49, 49, 52, 53, 54, 48];
+    match numbers.parse_u128(try text.validate(&overflow)) {
+        Result.Ok(number) => { return Result.Ok(7); }
+        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { return Result.Ok(8); } } }
+    }
+    const invalid: [u8; 3] = [49, 50, 120];
+    match numbers.parse_u128(try text.validate(&invalid)) {
+        Result.Ok(number) => { return Result.Ok(9); }
+        Result.Err(error) => { match error { numbers.ParseError.InvalidDigit => {} _ => { return Result.Ok(10); } } }
+    }
+    const empty: [u8; 0] = [];
+    match numbers.parse_i128(try text.validate(&empty)) {
+        Result.Ok(number) => { return Result.Ok(11); }
+        Result.Err(error) => { match error { numbers.ParseError.Empty => {} _ => { return Result.Ok(12); } } }
+    }
+    match numbers.format_i128(-170141183460469231731687303715884105728, mem.slice_mut(&mut signed_output)) {
+        Result.Ok(length) => { if length != 40 { return Result.Ok(13); } }
+        Result.Err(error) => { return Result.Ok(14); }
+    }
+    match numbers.parse_i128(try text.validate(mem.slice(&signed_output))) {
+        Result.Ok(number) => { if number != -170141183460469231731687303715884105728 { return Result.Ok(15); } }
+        Result.Err(error) => { return Result.Ok(16); }
+    }
+    const too_large_signed = try text.validate(mem.subslice(mem.slice(&signed_output), 1, 39));
+    match numbers.parse_i128(too_large_signed) {
+        Result.Ok(number) => { return Result.Ok(20); }
+        Result.Err(error) => { match error { numbers.ParseError.Overflow => {} _ => { return Result.Ok(21); } } }
+    }
+    match numbers.format_u128(1234, mem.slice_mut(&mut tiny)) {
+        Result.Ok(length) => { return Result.Ok(17); }
+        Result.Err(error) => { match error { numbers.FormatError.InsufficientCapacity => {} } }
+    }
+    const tiny_view = mem.slice(&tiny);
+    if tiny_view[0] != 88 { return Result.Ok(19); }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    match check() {
+        Result.Ok(code) => { return code; }
+        Result.Err(error) => { return 99; }
+    }
+}

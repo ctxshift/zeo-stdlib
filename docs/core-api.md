@@ -51,3 +51,20 @@ it is not expected to fail. Full Unicode whitespace, normalization, and case
 folding are outside this initial API. The Core package test covers multibyte
 scalars, empty input, and invalid cursor boundaries; the independent Core
 consumer checks import and lifetime behavior.
+
+## Decimal integers
+
+`core.decimal` parses the entire validated `Text` input with `parse_u128` or
+`parse_i128`. ASCII digits are required; the signed parser accepts an optional
+leading `+` or `-`. Empty input or a sign without digits returns `Empty`, any
+other character returns `InvalidDigit`, and values outside the destination
+range return `Overflow`. Leading zeroes are accepted. Callers can narrow a
+parsed value with `num.exact` and handle its range error.
+
+`format_u128` and `format_i128` write decimal digits to a caller-owned
+`SliceMut` and return the number of bytes written. They do not add a terminator
+or allocate. An undersized buffer returns `InsufficientCapacity` without
+modifying the buffer. A signed negative value includes its minus sign; zero is
+written as `0`. The package test covers full-width bounds, overflow, invalid
+input, and insufficient capacity. The independent Core consumer checks the
+public import, parsing, and formatting contracts.
