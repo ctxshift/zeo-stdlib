@@ -4,9 +4,15 @@ This optional source package depends on hosted `zeo-std`. Its native foundation
 contains pinned libcurl 8.22.0, nghttp2 1.70.0, and libuv 1.52.1 builds for
 Windows x64 and WSL Linux x64. Windows uses Schannel and the system trust store.
 Linux uses a pinned OpenSSL 3.5.8 static build and `/etc/ssl` for host trust.
-`http.client` now exposes an owned, single-request `Client` and an owned
-streaming `Response`. `client.open()` creates the request owner;
-`client.get(move owner, url, timeout_ms)` consumes it and returns a response.
+`http.client` exposes an owned, single-request `Client`, a configurable
+`Request`, and an owned streaming `Response`. `client.open()` creates the
+request owner; `client.get(move owner, url, timeout_ms)` consumes it and returns
+a response. For other methods, `client.begin` (or `begin_with_ca`) consumes the
+owner and returns a `Request`. Add headers before starting the transfer, call
+`client.write_some` repeatedly for POST/PUT/PATCH bodies, then consume the
+request with `client.finish` to obtain the response. `write_some` copies from
+caller storage and reports partial progress. `client.close_request` cancels a
+request and drains native callbacks.
 `client.read_some(&mut response, &mut buffer)` fills caller storage and returns
 zero at EOF. `client.close(move response)` cancels any unfinished transfer,
 drains native callbacks, and reports a close error. `Response.status` is the
@@ -17,8 +23,8 @@ native code. This first slice limits URLs and custom CA paths to 4095 bytes.
 Only HTTPS is accepted. TLS peer and host verification are enabled, and proxy
 inheritance, redirects, and decompression are disabled by default. The optional
 `get_with_ca` supplies a PEM trust file while keeping verification enabled and
-can request HTTP/1.1. The remaining Request methods, reusable Client policies,
-cookies, proxies, and mutual TLS follow in the next HTTP issues.
+can request HTTP/1.1. Reusable Client policies, cookies, proxies, and mutual
+TLS follow in the next HTTP issues.
 
 `build-native.py` fetches these upstream source tags and checks their exact
 commits before compiling. Run it in a C toolchain shell on each host. On
@@ -48,8 +54,9 @@ zeo run tests/http-native-consumer/package.toml --profile iteration --locked
 
 The standalone client fixture also verifies rejection by default trust,
 successful HTTP/1.1 and HTTP/2 negotiation with an explicit local CA,
-streamed response bytes (including pause/resume past the native buffer),
-timeouts, and early close. It uses `h2==4.3.0` only for the local test server:
+streamed request and response bytes (including partial writes and pause/resume
+past the native buffer), standard methods and headers, timeouts, and early
+close. It uses `h2==4.3.0` only for the local test server:
 
 ```text
 uv run --with h2==4.3.0 python tests/http-fixture/serve.py zeo run tests/http-client-consumer/package.toml --target app --profile iteration --locked

@@ -20,7 +20,15 @@ struct Client {
     uv_timer_t timer;
     CURLM *multi;
     CURL *easy;
+    struct curl_slist *headers;
     unsigned char body[65536];
+    unsigned char upload[65536];
+    size_t upload_used;
+    size_t upload_offset;
+    int upload_eof;
+    int upload_paused;
+    int upload_enabled;
+    int started;
     size_t used;
     size_t offset;
     int headers_ready;
@@ -137,6 +145,21 @@ static size_t on_body(char *bytes, size_t size, size_t count, void *data) {
     return length;
 }
 
+static size_t on_upload(char *bytes, size_t size, size_t count, void *data) {
+    Client *client = data;
+    size_t capacity = size * count;
+    size_t available = client->upload_used - client->upload_offset;
+    if (available > capacity) available = capacity;
+    if (available > 0) {
+        memcpy(bytes, client->upload + client->upload_offset, available);
+        client->upload_offset += available;
+        return available;
+    }
+    if (client->upload_eof) return 0;
+    client->upload_paused = 1;
+    return CURL_READFUNC_PAUSE;
+}
+
 static void close_handle(uv_handle_t *handle, void *arg) {
     (void)arg;
     if (!uv_is_closing(handle))
@@ -147,11 +170,12 @@ int32_t zstd_http_close(void *handle) {
     Client *client = handle;
     if (client == NULL) return 0;
     if (client->easy != NULL) {
-        if (!client->done && client->multi != NULL)
+        if (client->started && !client->done && client->multi != NULL)
             curl_multi_remove_handle(client->multi, client->easy);
         curl_easy_cleanup(client->easy);
     }
     if (client->multi != NULL) curl_multi_cleanup(client->multi);
+    curl_slist_free_all(client->headers);
     uv_walk(&client->loop, close_handle, NULL);
     while (uv_loop_alive(&client->loop)) uv_run(&client->loop, UV_RUN_NOWAIT);
     int code = uv_loop_close(&client->loop);
@@ -162,9 +186,11 @@ int32_t zstd_http_close(void *handle) {
     return code;
 }
 
-HttpOpen zstd_http_get(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
-                      const uint8_t *ca_file, uintptr_t ca_length, int32_t force_http1) {
+HttpOpen zstd_http_begin(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
+                        const uint8_t *ca_file, uintptr_t ca_length,
+                        int32_t force_http1, int32_t method) {
     HttpOpen fail = {NULL, -1, 0, 0};
+    if (method < 0 || method > 6) return fail;
     if (url == NULL || length < 9 || length > 4095 || timeout_ms <= 0 ||
         memcmp(url, "https://", 8) != 0 || memchr(url, 0, length) != NULL)
         return fail;
@@ -220,28 +246,120 @@ HttpOpen zstd_http_get(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
     SETOPT(CURLOPT_WRITEFUNCTION, on_body);
     SETOPT(CURLOPT_WRITEDATA, client);
     if (ca_copy != NULL) SETOPT(CURLOPT_CAINFO, ca_copy);
+    const char *methods[] = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"};
+    if (method == 1) SETOPT(CURLOPT_NOBODY, 1L);
+    if (method != 0 && method != 1) SETOPT(CURLOPT_CUSTOMREQUEST, methods[method]);
+    if (method >= 2 && method <= 4) {
+        client->upload_enabled = 1;
+        SETOPT(CURLOPT_UPLOAD, 1L);
+        SETOPT(CURLOPT_READFUNCTION, on_upload);
+        SETOPT(CURLOPT_READDATA, client);
+    }
 #undef SETOPT
     if (option != CURLE_OK) {
         zstd_http_close(client); fail.code = (int)option; return fail;
     }
+    return (HttpOpen){client, 0, 0, 0};
+}
+
+static int start_transfer(Client *client) {
+    if (client->started) return 0;
+    if (client->headers != NULL) {
+        CURLcode option = curl_easy_setopt(client->easy, CURLOPT_HTTPHEADER, client->headers);
+        if (option != CURLE_OK) return (int)option;
+    }
     CURLMcode added = curl_multi_add_handle(client->multi, client->easy);
     if (added != CURLM_OK) {
-        zstd_http_close(client); fail.code = -10000 - (int)added; return fail;
+        return -10000 - (int)added;
     }
+    client->started = 1;
     int running;
     added = curl_multi_socket_action(client->multi, CURL_SOCKET_TIMEOUT, 0, &running);
     if (added != CURLM_OK) client->failure = -10000 - (int)added;
     finished(client);
+    return client->failure;
+}
+
+int32_t zstd_http_header(void *handle, const uint8_t *bytes, uintptr_t length) {
+    Client *client = handle;
+    if (client == NULL || client->started || bytes == NULL || length < 3 || length > 8192)
+        return -1;
+    size_t colon = 0;
+    while (colon < length && bytes[colon] != ':') {
+        unsigned char byte = bytes[colon];
+        if (!((byte >= 'A' && byte <= 'Z') || (byte >= 'a' && byte <= 'z') ||
+              (byte >= '0' && byte <= '9') || byte == '-')) return -1;
+        colon++;
+    }
+    if (colon == 0 || colon >= length - 1 || bytes[colon + 1] != ' ') return -1;
+    for (size_t i = colon + 2; i < length; i++)
+        if (bytes[i] == '\r' || bytes[i] == '\n' || bytes[i] == 0) return -1;
+    char *line = malloc(length + 1);
+    if (line == NULL) return -2;
+    memcpy(line, bytes, length); line[length] = 0;
+    struct curl_slist *updated = curl_slist_append(client->headers, line);
+    free(line);
+    if (updated == NULL) return -2;
+    client->headers = updated;
+    return 0;
+}
+
+HttpRead zstd_http_upload(void *handle, const uint8_t *bytes, uintptr_t length) {
+    Client *client = handle;
+    if (client == NULL || !client->upload_enabled || client->upload_eof ||
+        bytes == NULL || length == 0) return (HttpRead){0, -1, 0};
+    int code = start_transfer(client);
+    if (code != 0) return (HttpRead){0, code, 0};
+    while (client->upload_offset != client->upload_used && !client->done && client->failure == 0)
+        uv_run(&client->loop, UV_RUN_ONCE);
+    if (client->failure != 0) return (HttpRead){0, client->failure, 0};
+    if (client->result != 0) return (HttpRead){0, client->result, 0};
+    if (client->done) return (HttpRead){0, -4, 0};
+    client->upload_offset = client->upload_used = 0;
+    size_t count = length < sizeof(client->upload) ? length : sizeof(client->upload);
+    memcpy(client->upload, bytes, count);
+    client->upload_used = count;
+    if (client->upload_paused) {
+        client->upload_paused = 0;
+        CURLcode resumed = curl_easy_pause(client->easy, CURLPAUSE_CONT);
+        if (resumed != CURLE_OK) return (HttpRead){0, (int)resumed, 0};
+        finished(client);
+    }
+    return (HttpRead){count, 0, 0};
+}
+
+HttpOpen zstd_http_finish(void *handle) {
+    Client *client = handle;
+    HttpOpen fail = {NULL, -1, 0, 0};
+    if (client == NULL) return fail;
+    client->upload_eof = 1;
+    int code = start_transfer(client);
+    if (code != 0) client->failure = code;
+    if (client->upload_paused && client->failure == 0) {
+        client->upload_paused = 0;
+        CURLcode resumed = curl_easy_pause(client->easy, CURLPAUSE_CONT);
+        if (resumed != CURLE_OK) client->failure = (int)resumed;
+        finished(client);
+    }
     while (!client->headers_ready && !client->done && client->failure == 0)
         uv_run(&client->loop, UV_RUN_ONCE);
     if (client->failure != 0 || client->result != 0) {
         fail.code = client->failure != 0 ? client->failure : client->result;
-        zstd_http_close(client);
         return fail;
     }
     curl_easy_getinfo(client->easy, CURLINFO_RESPONSE_CODE, &client->status);
     curl_easy_getinfo(client->easy, CURLINFO_HTTP_VERSION, &client->version);
     return (HttpOpen){client, 0, (int32_t)client->status, (int32_t)client->version};
+}
+
+HttpOpen zstd_http_get(const uint8_t *url, uintptr_t length, int32_t timeout_ms,
+                      const uint8_t *ca_file, uintptr_t ca_length, int32_t force_http1) {
+    HttpOpen opened = zstd_http_begin(url, length, timeout_ms,
+                                     ca_file, ca_length, force_http1, 0);
+    if (opened.code != 0) return opened;
+    HttpOpen finished_request = zstd_http_finish(opened.handle);
+    if (finished_request.code != 0) zstd_http_close(opened.handle);
+    return finished_request;
 }
 
 HttpRead zstd_http_read(void *handle, uint8_t *target, uintptr_t capacity) {

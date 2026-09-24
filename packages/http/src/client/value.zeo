@@ -9,9 +9,16 @@ extern C fn zstd_http_get(url: RawPointer, url_length: usize, timeout_ms: i32,
     ca_file: RawPointer, ca_length: usize, force_http1: i32) -> NativeOpen;
 extern C fn zstd_http_read(handle: RawPointer, target: RawPointer, capacity: usize) -> NativeRead;
 extern C fn zstd_http_close(handle: RawPointer) -> i32;
+extern C fn zstd_http_begin(url: RawPointer, url_length: usize, timeout_ms: i32,
+    ca_file: RawPointer, ca_length: usize, force_http1: i32, method: i32) -> NativeOpen;
+extern C fn zstd_http_header(handle: RawPointer, line: RawPointer, length: usize) -> i32;
+extern C fn zstd_http_upload(handle: RawPointer, source: RawPointer, length: usize) -> NativeRead;
+extern C fn zstd_http_finish(handle: RawPointer) -> NativeOpen;
 
 pub struct HttpError { pub native_code: i32 }
+pub enum Method { Get, Head, Post, Put, Patch, Delete, Options }
 pub resource struct Client { marker: i32 }
+pub resource struct Request { native: RawPointer }
 pub resource struct Response {
     native: RawPointer,
     pub status: i32,
@@ -19,6 +26,127 @@ pub resource struct Response {
 }
 
 pub fn open() -> Client { return new Client { marker: 0 }; }
+
+fn method_code(method: Method) -> i32 {
+    match method {
+        Method.Get => { return 0; }
+        Method.Head => { return 1; }
+        Method.Post => { return 2; }
+        Method.Put => { return 3; }
+        Method.Patch => { return 4; }
+        Method.Delete => { return 5; }
+        Method.Options => { return 6; }
+    }
+}
+
+fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
+    force_http1: bool, method: Method) -> Result<Request, HttpError> {
+    unsafe { ownership.assume_released(move client); }
+    const source = text.bytes(url);
+    const ca_source = text.bytes(ca_file);
+    if mem.len(source) < 9 || mem.len(source) > 4095 || mem.len(ca_source) > 4095 {
+        return Result.Err(new HttpError { native_code: -1 });
+    }
+    var url_storage: [u8; 4096] = [0; 4096];
+    var url_allocator = mem.fixed(&mut url_storage);
+    defer mem.end(move url_allocator);
+    var url_buffer = mem.allocate_or_panic(&mut url_allocator, 4096, 0);
+    defer mem.release(move url_buffer);
+    {
+        const destination = mem.slice_mut(&mut url_buffer);
+        var i: usize = 0;
+        while i < mem.len(source) { destination[i] = source[i]; i = i + 1; }
+    }
+    var ca_storage: [u8; 4096] = [0; 4096];
+    var ca_allocator = mem.fixed(&mut ca_storage);
+    defer mem.end(move ca_allocator);
+    var ca_buffer = mem.allocate_or_panic(&mut ca_allocator, 4096, 0);
+    defer mem.release(move ca_buffer);
+    {
+        const destination = mem.slice_mut(&mut ca_buffer);
+        var i: usize = 0;
+        while i < mem.len(ca_source) { destination[i] = ca_source[i]; i = i + 1; }
+    }
+    var http1: i32 = 0;
+    if force_http1 { http1 = 1; }
+    var opened = new NativeOpen { handle: mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
+    unsafe {
+        opened = zstd_http_begin(mem.raw(&mut url_buffer), mem.len(source), timeout_ms,
+            mem.raw(&mut ca_buffer), mem.len(ca_source), http1, method_code(method));
+    }
+    if opened.code != 0 { return Result.Err(new HttpError { native_code: opened.code }); }
+    return Result.Ok(new Request { native: opened.handle });
+}
+
+pub fn begin(client: Client, url: Text, timeout_ms: i32, method: Method)
+    -> Result<Request, HttpError> {
+    return prepare(move client, url, timeout_ms, "", false, method);
+}
+
+pub fn begin_with_ca(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
+    force_http1: bool, method: Method) -> Result<Request, HttpError> {
+    return prepare(move client, url, timeout_ms, ca_file, force_http1, method);
+}
+
+pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, HttpError> {
+    const name_bytes = text.bytes(name);
+    const value_bytes = text.bytes(value);
+    const length = mem.len(name_bytes) + mem.len(value_bytes) + 2;
+    if length > 8192 || mem.len(name_bytes) == 0 {
+        return Result.Err(new HttpError { native_code: -1 });
+    }
+    var storage: [u8; 8192] = [0; 8192];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var line = mem.allocate_or_panic(&mut allocator, 8192, 0);
+    defer mem.release(move line);
+    {
+        const bytes = mem.slice_mut(&mut line);
+        var i: usize = 0;
+        while i < mem.len(name_bytes) { bytes[i] = name_bytes[i]; i = i + 1; }
+        bytes[i] = 58;
+        bytes[i + 1] = 32;
+        var j: usize = 0;
+        while j < mem.len(value_bytes) { bytes[i + 2 + j] = value_bytes[j]; j = j + 1; }
+    }
+    var code = 0;
+    unsafe { code = zstd_http_header((*request).native, mem.raw(&mut line), length); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}
+
+pub fn write_some(request: &mut Request, buffer: &mut Buffer) -> Result<usize, HttpError> {
+    var length: usize = 0;
+    { const view = mem.slice(&*buffer); length = mem.len(view); }
+    if length == 0 { return Result.Err(new HttpError { native_code: -1 }); }
+    var result = new NativeRead { count: 0, code: -1, eof: 0 };
+    unsafe { result = zstd_http_upload((*request).native, mem.raw(&mut *buffer), length); }
+    if result.code != 0 { return Result.Err(new HttpError { native_code: result.code }); }
+    return Result.Ok(result.count);
+}
+
+pub fn finish(request: Request) -> Result<Response, HttpError> {
+    const native = request.native;
+    unsafe { ownership.assume_released(move request); }
+    var result = new NativeOpen { handle: native, code: -1, status: 0, version: 0 };
+    unsafe { result = zstd_http_finish(native); }
+    if result.code != 0 {
+        unsafe { _ = zstd_http_close(native); }
+        return Result.Err(new HttpError { native_code: result.code });
+    }
+    return Result.Ok(new Response {
+        native: result.handle, status: result.status, version: result.version,
+    });
+}
+
+pub fn close_request(request: Request) -> Result<void, HttpError> {
+    const native = request.native;
+    unsafe { ownership.assume_released(move request); }
+    var code = 0;
+    unsafe { code = zstd_http_close(native); }
+    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    return Result.Ok;
+}
 
 fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     force_http1: bool) -> Result<Response, HttpError> {

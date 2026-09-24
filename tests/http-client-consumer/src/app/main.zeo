@@ -42,6 +42,132 @@ fn read_response(incoming: client.Response, version: i32) -> i32 {
     return 0;
 }
 
+fn upload_request(url: Text, ca: Text, force_http1: bool, version: i32,
+    method: client.Method) -> i32 {
+    match client.begin_with_ca(client.open(), url, 5000, ca, force_http1,
+        method) {
+        Result.Err(error) => { return 40 + error.native_code; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.header(&mut outbound, "Content-Type", "application/octet-stream") {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 41; }
+                Result.Ok => {}
+            }
+            match client.header(&mut outbound, "X-Zeo-Test", "yes") {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 42; }
+                Result.Ok => {}
+            }
+            var capacity: usize = 1024;
+            if force_http1 { capacity = 131072; }
+            var storage: [u8; 131072] = [0; 131072];
+            var allocator = mem.fixed(&mut storage);
+            defer mem.end(move allocator);
+            var buffer = mem.allocate_or_panic(&mut allocator, capacity, 0);
+            defer mem.release(move buffer);
+            {
+                const bytes = mem.slice_mut(&mut buffer);
+                var index: usize = 0;
+                while index < capacity {
+                    var expected: usize = 48 + index % 16;
+                    if index % 16 >= 10 { expected = 97 + index % 16 - 10; }
+                    bytes[index] = num.assert_exact(u8, expected);
+                    index = index + 1;
+                }
+            }
+            var written: usize = 0;
+            while written < 131072 {
+                match client.write_some(&mut outbound, &mut buffer) {
+                    Result.Err(_) => { _ = client.close_request(move outbound); return 43; }
+                    Result.Ok(count) => {
+                        var expected_count: usize = 1024;
+                        if force_http1 { expected_count = 65536; }
+                        if count != expected_count {
+                            _ = client.close_request(move outbound); return 44;
+                        }
+                        written = written + count;
+                    }
+                }
+            }
+            match client.finish(move outbound) {
+                Result.Err(_) => { return 45; }
+                Result.Ok(response) => { return read_response(move response, version); }
+            }
+        }
+    }
+}
+
+fn method_request(url: Text, ca: Text, method: client.Method, name: Text,
+    head: bool) -> i32 {
+    match client.begin_with_ca(client.open(), url, 2000, ca, true, method) {
+        Result.Err(_) => { return 50; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.header(&mut outbound, "X-Zeo-Method", name) {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 51; }
+                Result.Ok => {}
+            }
+            match client.finish(move outbound) {
+                Result.Err(_) => { return 52; }
+                Result.Ok(response) => {
+                    if head {
+                        var answer = move response;
+                        if answer.status != 200 || answer.version != 2 {
+                            _ = client.close(move answer); return 53;
+                        }
+                        var storage: [u8; 1] = [0];
+                        var allocator = mem.fixed(&mut storage);
+                        defer mem.end(move allocator);
+                        var buffer = mem.allocate_or_panic(&mut allocator, 1, 0);
+                        defer mem.release(move buffer);
+                        match client.read_some(&mut answer, &mut buffer) {
+                            Result.Err(_) => { _ = client.close(move answer); return 54; }
+                            Result.Ok(count) => {
+                                if count != 0 { _ = client.close(move answer); return 55; }
+                            }
+                        }
+                        _ = client.close(move answer);
+                        return 0;
+                    }
+                    return read_response(move response, 2);
+                }
+            }
+        }
+    }
+}
+
+fn cancel_upload(url: Text, ca: Text) -> i32 {
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Post) {
+        Result.Err(_) => { return 60; }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.header(&mut outbound, "X-Zeo-Test", "bad\r\nInjected: yes") {
+                Result.Ok => { _ = client.close_request(move outbound); return 61; }
+                Result.Err(error) => {
+                    if error.native_code != -1 {
+                        _ = client.close_request(move outbound); return 62;
+                    }
+                }
+            }
+            var storage: [u8; 1024] = [65; 1024];
+            var allocator = mem.fixed(&mut storage);
+            defer mem.end(move allocator);
+            var buffer = mem.allocate_or_panic(&mut allocator, 1024, 65);
+            defer mem.release(move buffer);
+            match client.write_some(&mut outbound, &mut buffer) {
+                Result.Err(_) => { _ = client.close_request(move outbound); return 63; }
+                Result.Ok(count) => { if count != 1024 {
+                    _ = client.close_request(move outbound); return 64;
+                } }
+            }
+            match client.close_request(move outbound) {
+                Result.Err(_) => { return 65; }
+                Result.Ok => { return 0; }
+            }
+        }
+    }
+}
+
 fn main() -> i32 {
     var port: i32 = 0;
     unsafe { port = zstd_test_fixture_port(); }
@@ -118,6 +244,54 @@ fn run(url: Text, slow_url: Text) -> i32 {
         Result.Ok(response) => {
             const code = read_response(move response, 3);
             if code != 0 { return code; }
+        }
+    }
+    var echo_storage: [u8; 128] = [0; 128];
+    var echo_index: usize = 0;
+    const base = text.bytes(url);
+    while echo_index < mem.len(base) {
+        echo_storage[echo_index] = base[echo_index]; echo_index = echo_index + 1;
+    }
+    const suffix = text.bytes("echo");
+    var suffix_index: usize = 0;
+    while suffix_index < mem.len(suffix) {
+        echo_storage[echo_index + suffix_index] = suffix[suffix_index];
+        suffix_index = suffix_index + 1;
+    }
+    var echo_backing: [u8; 128] = [0; 128];
+    var echo_allocator = mem.fixed(&mut echo_backing);
+    defer mem.end(move echo_allocator);
+    var echo_buffer = mem.allocate_or_panic(&mut echo_allocator,
+        echo_index + suffix_index, 0);
+    defer mem.release(move echo_buffer);
+    {
+        const bytes = mem.slice_mut(&mut echo_buffer);
+        var index: usize = 0;
+        while index < echo_index + suffix_index {
+            bytes[index] = echo_storage[index]; index = index + 1;
+        }
+    }
+    match text.validate(mem.slice(&echo_buffer)) {
+        Result.Err(_) => { return 24; }
+        Result.Ok(echo_url) => {
+            const h2_code = upload_request(echo_url, ca, false, 3, client.Method.Post);
+            if h2_code != 0 { return h2_code; }
+            const http1_code = upload_request(echo_url, ca, true, 2, client.Method.Post);
+            if http1_code != 0 { return http1_code; }
+            const put_code = upload_request(echo_url, ca, false, 3, client.Method.Put);
+            if put_code != 0 { return put_code; }
+            const patch_code = upload_request(echo_url, ca, true, 2, client.Method.Patch);
+            if patch_code != 0 { return patch_code; }
+            const get_code = method_request(echo_url, ca, client.Method.Get, "GET", false);
+            if get_code != 0 { return get_code; }
+            const head_code = method_request(echo_url, ca, client.Method.Head, "HEAD", true);
+            if head_code != 0 { return head_code; }
+            const delete_code = method_request(echo_url, ca, client.Method.Delete, "DELETE", false);
+            if delete_code != 0 { return delete_code; }
+            const options_code = method_request(echo_url, ca, client.Method.Options, "OPTIONS", false);
+            if options_code != 0 { return options_code; }
+            const cancel_code = cancel_upload(echo_url, ca);
+            if cancel_code != 0 { return cancel_code; }
         }
     }
     match client.get_with_ca(client.open(), slow_url, 50, ca, false) {
