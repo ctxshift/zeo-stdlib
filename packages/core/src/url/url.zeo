@@ -291,72 +291,63 @@ fn formatted_length(value: Url, capacity: usize) -> Result<usize, UrlError> {
     return Result.Ok(length);
 }
 
+fn write_scheme(output: &mut SliceMut, scheme: Scheme) -> usize {
+    (*output)[0] = b'h'; (*output)[1] = b't';
+    (*output)[2] = b't'; (*output)[3] = b'p';
+    var index: usize = 4;
+    match scheme {
+        Scheme.Http => {}
+        Scheme.Https => { (*output)[index] = b's'; index = index + 1; }
+    }
+    (*output)[index] = COLON;
+    (*output)[index + 1] = SLASH;
+    (*output)[index + 2] = SLASH;
+    return index + 3;
+}
+
+fn write_bytes(output: &mut SliceMut, start: usize, source: Slice) -> usize {
+    var index: usize = 0;
+    while index < mem.len(source) {
+        (*output)[start + index] = source[index];
+        index = index + 1;
+    }
+    return start + index;
+}
+
+fn write_port(output: &mut SliceMut, start: usize, port: u16) -> usize {
+    (*output)[start] = COLON;
+    const digits = port_digits(port);
+    var remaining = num.assert_exact(u32, port);
+    var place = start + 1 + digits;
+    while place > start + 1 {
+        place = place - 1;
+        (*output)[place] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
+        remaining = remaining / DECIMAL_RADIX;
+    }
+    return start + 1 + digits;
+}
+
 pub fn format(value: Url, output: SliceMut) -> Result<usize, UrlError> {
     try validate_format(value);
     const length = try formatted_length(value, mem.len(output));
-    const path = text.bytes(value.path);
-    output[0] = 104; output[1] = 116; output[2] = 116; output[3] = 112;
-    var index: usize = 4;
-    match value.scheme {
-        Scheme.Http => {}
-        Scheme.Https => { output[index] = 115; index = index + 1; }
-    }
-    output[index] = COLON; output[index + 1] = SLASH; output[index + 2] = SLASH;
-    index = index + 3;
-    const host = text.bytes(value.host);
-    var source_index: usize = 0;
-    while source_index < mem.len(host) {
-        output[index] = host[source_index];
-        source_index = source_index + 1;
-        index = index + 1;
-    }
+    var index = write_scheme(&mut output, value.scheme);
+    index = write_bytes(&mut output, index, text.bytes(value.host));
     match value.port {
-        Option.Some(port) => {
-            output[index] = COLON;
-            index = index + 1;
-            const digits = port_digits(port);
-            var remaining = num.assert_exact(u32, port);
-            var place = index + digits;
-            while place > index {
-                place = place - 1;
-                output[place] = num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
-                remaining = remaining / DECIMAL_RADIX;
-            }
-            index = index + digits;
-        }
+        Option.Some(port) => { index = write_port(&mut output, index, port); }
         Option.None => {}
     }
-    source_index = 0;
-    while source_index < mem.len(path) {
-        output[index] = path[source_index];
-        source_index = source_index + 1;
-        index = index + 1;
-    }
+    index = write_bytes(&mut output, index, text.bytes(value.path));
     match value.query {
         Option.Some(query) => {
             output[index] = QUESTION_MARK;
-            index = index + 1;
-            const query_bytes = text.bytes(query);
-            source_index = 0;
-            while source_index < mem.len(query_bytes) {
-                output[index] = query_bytes[source_index];
-                source_index = source_index + 1;
-                index = index + 1;
-            }
+            index = write_bytes(&mut output, index + 1, text.bytes(query));
         }
         Option.None => {}
     }
     match value.fragment {
         Option.Some(fragment) => {
             output[index] = HASH;
-            index = index + 1;
-            const fragment_bytes = text.bytes(fragment);
-            source_index = 0;
-            while source_index < mem.len(fragment_bytes) {
-                output[index] = fragment_bytes[source_index];
-                source_index = source_index + 1;
-                index = index + 1;
-            }
+            index = write_bytes(&mut output, index + 1, text.bytes(fragment));
         }
         Option.None => {}
     }
