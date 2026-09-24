@@ -95,3 +95,12 @@ The standalone `probe_process` target accepts one Unicode argument and an
 environment value of `ZSTD_PROCESS_TEST=value Ω`; it returns status 37 when
 all process input checks pass. The probe is built and invoked separately
 because `zeo test` treats a nonzero exit status as failure.
+
+## Secure random bytes
+
+`std.random.fill(&mut Buffer)` overwrites the whole caller-owned buffer with
+bytes from the operating system's cryptographic random provider. It makes no
+Zeo allocation. On Windows the provider is CNG; on Linux it is `getrandom`.
+`RandomError` identifies a provider failure and retains its native code.
+The caller can retry or report the failure; the operation never promises
+useful bytes on error.

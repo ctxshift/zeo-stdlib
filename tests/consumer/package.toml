@@ -32,3 +32,7 @@ root-module = "tests.console_failure"
 [targets.probe_process]
 kind = "executable"
 root-module = "tests.process"
+
+[targets.test_random]
+kind = "executable"
+root-module = "tests.random"

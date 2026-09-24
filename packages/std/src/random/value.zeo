@@ -1,0 +1,16 @@
+extern C fn zstd_random_fill(target: RawPointer, length: usize) -> i32;
+
+pub enum ErrorKind { ProviderFailure }
+pub struct RandomError { pub kind: ErrorKind, pub native_code: i32 }
+
+pub fn fill(target: &mut Buffer) -> Result<void, RandomError> {
+    const view = mem.slice(&*target);
+    const length = mem.len(view);
+    var code: i32 = 0;
+    unsafe { code = zstd_random_fill(mem.raw(&mut *target), length); }
+    if code != 0 {
+        return Result.Err(new RandomError { kind: ErrorKind.ProviderFailure,
+            native_code: code });
+    }
+    return Result.Ok();
+}
