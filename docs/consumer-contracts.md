@@ -1,0 +1,65 @@
+# Standalone consumer contracts and compiler gaps
+
+These examples separate APIs that work today from contracts that require
+compiler or library work. Exact signatures for future modules are fixed by a
+compiling consumer when the corresponding capability lands.
+
+## Working package consumers
+
+The independent Core consumer imports `core.ascii` and `core.bytes` directly.
+It validates borrowed UTF-8 input, copies it into caller-owned fixed storage,
+uses the copy, explicitly releases the owner, ends the allocator, and handles
+`OutOfMemory` from a smaller storage region. The hosted consumer imports the
+same operations through `std`, and its ownership test creates and releases a
+C-compatible string. These are current compiler primitives plus real portable
+library functions; neither example claims console or file I/O is implemented.
+
+After configuring a C11 toolchain, these commands check and run the examples:
+
+```text
+zeo lock tests/core-consumer/package.toml
+zeo check tests/core-consumer/package.toml --locked
+zeo run tests/core-consumer/package.toml --target app --profile iteration --locked
+zeo check tests/consumer/package.toml --locked
+zeo test tests/consumer/package.toml --profile iteration --locked
+```
+
+| Public operation | Storage and ownership | Failure and cleanup |
+| --- | --- | --- |
+| Core ASCII and byte helpers | Borrow input; retain nothing | Total for valid views |
+| `text.validate` | Borrows validated bytes | Returns an invalid-UTF-8 error |
+| `text.copy` | Uses caller-supplied fixed storage and returns an owner | Allocation failure leaves storage available; release the owner before ending the allocator |
+| `text.c_string` | Owns a copied, zero-terminated buffer | Embedded zero and allocation failure are explicit; release the owner |
+
+## Reproducible compiler prerequisites
+
+Run these from the repository root with the current Zeo compiler. The negative
+cases are intentionally outside normal `zeo test` discovery; they are evidence
+for the linked Chalk issues, not library tests to make green by hiding errors.
+
+| Chalk issue | Command | Current result | Required change |
+| --- | --- | --- | --- |
+| `zeo-124` | `zeo check tests/compiler-gaps/string-literal.zeo` | `E0001` at the opening quote | Validated string literals usable as Text |
+| `zeo-125` | `zeo check tests/compiler-gaps/generic-value-type.zeo` | `E0001` at `<T>` | Generic value-type declarations; a general growth contract is also needed beyond the existing one-reservation fixed allocator |
+| `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds, but the example can only use `task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
+| `zeo-127` | `zeo check tests/compiler-gaps/native-asset/package.toml` | `E0001`: unknown manifest field `native-sources` | Select native source/assets per host and propagate native links through package commands |
+| `zeo-128` | `zeo lock tests/compiler-gaps/remote-source/package.toml` | `E9000`: published source is missing from the local cache and must be populated explicitly | Fetch immutable published source and verify locked content |
+
+The native manifest's `native-sources` field is deliberately unsupported
+syntax: it is a small reproducer for missing package-level native declaration,
+not a proposed final field name. The async example is deliberately valid: the
+missing behavior is a wakeable operation and completion protocol, which cannot
+be expressed with the current API. The compiler's C boundary also needs a
+reviewed callback path suitable for the chosen reactor before its proof can
+pass; that requirement belongs in the async and native-seam work.
+
+## Planned HTTP consumer
+
+The optional HTTP source package does not exist yet. Its consumer contract is
+an owned Client with explicit timeout, redirect, cookie, proxy, decompression,
+and TLS policies; a Request with methods, headers, and streaming upload; and
+an owned streaming Response whose close or cancellation completes native work
+before the Client and borrowed buffers are released. The consumer must install
+locked native assets and build with normal Zeo commands. The first compiling
+HTTP example belongs to the verified-HTTPS slice, after the loop and native
+package prerequisites are proved.

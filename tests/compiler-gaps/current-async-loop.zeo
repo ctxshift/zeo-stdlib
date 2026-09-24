@@ -1,0 +1,11 @@
+async fn suspend_once() -> i32 {
+    await task.suspend();
+    return 0;
+}
+
+fn main() -> i32 {
+    const pending = suspend_once();
+    var storage = task.storage(suspend_once);
+    const running = task.start(&mut storage, move pending);
+    return task.run(move running);
+}

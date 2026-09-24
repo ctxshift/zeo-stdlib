@@ -1,0 +1,13 @@
+manifest-version = 1
+
+[package]
+name = "remote-source-reproducer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+std = { registry = "first-party", package = "zeo-std", version = "0.1.0" }
+
+[targets.app]
+kind = "executable"
+root-module = "app"

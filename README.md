@@ -37,3 +37,5 @@ before implementation.
 The [MVP specification](docs/mvp-spec.md) defines the developer stories,
 implementation decisions, and release tests. The [scope and release proof](docs/mvp-scope.md)
 summarize the planned Core, hosted, and HTTP packages and staged preview path.
+The [consumer contracts](docs/consumer-contracts.md) show the current public
+package examples and reproducible compiler gaps.

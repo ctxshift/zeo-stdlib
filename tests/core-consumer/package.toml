@@ -1,0 +1,13 @@
+manifest-version = 1
+
+[package]
+name = "core-contract-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+core = { path = "../../packages/core" }
+
+[targets.app]
+kind = "executable"
+root-module = "app"

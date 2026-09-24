@@ -1,0 +1,21 @@
+lock-version = 1
+root = "core-contract-consumer@editable:1a514e61d1badc62a379a5f236bb2dc9f478404a3de659eb2c6973d41d19a1e6"
+
+[[packages]]
+id = "core-contract-consumer@editable:1a514e61d1badc62a379a5f236bb2dc9f478404a3de659eb2c6973d41d19a1e6"
+name = "core-contract-consumer"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.1.0"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]

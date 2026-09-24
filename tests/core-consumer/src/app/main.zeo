@@ -1,0 +1,46 @@
+use core.ascii;
+use core.bytes;
+
+fn main() -> i32 {
+    const input: [u8; 3] = [90, 101, 111];
+    const prefix: [u8; 1] = [90];
+    match text.validate(&input) {
+        Result.Ok(input_view) => {
+            match text.validate(&prefix) {
+                Result.Ok(prefix_view) => {
+                    if !bytes.starts_with(text.bytes(input_view), text.bytes(prefix_view)) { return 3; }
+                }
+                Result.Err(error) => { return 2; }
+            }
+            if ascii.to_lower(input[0]) != 122 { return 4; }
+
+            var storage: [u8; 4] = [0; 4];
+            var allocator = mem.fixed(&mut storage);
+            match text.copy(&mut allocator, input_view) {
+                Result.Ok(owner) => {
+                    const copy_view = text.view(&owner);
+                    const equal = bytes.equal(text.bytes(copy_view), text.bytes(input_view));
+                    text.release(move owner);
+                    mem.end(move allocator);
+                    if !equal { return 5; }
+                }
+                Result.Err(error) => { mem.end(move allocator); return 6; }
+            }
+
+            var small_storage: [u8; 2] = [0; 2];
+            var small_allocator = mem.fixed(&mut small_storage);
+            match text.copy(&mut small_allocator, input_view) {
+                Result.Ok(owner) => { text.release(move owner); mem.end(move small_allocator); return 7; }
+                Result.Err(error) => {
+                    match error {
+                        TextError.OutOfMemory => {}
+                        _ => { mem.end(move small_allocator); return 8; }
+                    }
+                }
+            }
+            mem.end(move small_allocator);
+        }
+        Result.Err(error) => { return 1; }
+    }
+    return 0;
+}
