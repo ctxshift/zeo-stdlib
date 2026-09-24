@@ -24,10 +24,16 @@ Only HTTPS is accepted. TLS peer and host verification are enabled, and proxy
 inheritance, redirects, and decompression are disabled by default. On a
 `Request`, `client.redirects(&mut request, maximum)` opts into at most 20 HTTPS
 redirects, while `client.decompress(&mut request, true)` enables gzip/deflate
-decoding. Both must be set before the transfer starts. The optional
+decoding. Cookie handling is opt-in: `client.open_cookie_jar()` creates an owned
+jar, `client.cookies(&mut request, move jar)` attaches it, and
+`client.close_keep_cookies(move response)` returns it for the next request.
+Closing the response normally also closes an attached jar. A request may use
+`client.proxy_explicit(&mut request, proxy_url)` or
+`client.proxy_system(&mut request)` to inherit host proxy settings; the default
+is a direct connection. These policies must be set before the transfer starts.
+The optional
 `get_with_ca` supplies a PEM trust file while keeping verification enabled and
-can request HTTP/1.1. Reusable Client policies, cookies, proxies, and mutual
-TLS follow in the next HTTP issues.
+can request HTTP/1.1. Mutual TLS follows in the next HTTP issue.
 
 `build-native.py` fetches these upstream source tags and checks their exact
 commits before compiling. Run it in a C toolchain shell on each host. On
@@ -60,7 +66,8 @@ The standalone client fixture also verifies rejection by default trust,
 successful HTTP/1.1 and HTTP/2 negotiation with an explicit local CA,
 streamed request and response bytes (including partial writes and pause/resume
 past the native buffer), standard methods and headers, timeouts, and early
-close, redirect limits, and opt-in gzip decoding with invalid-data errors. It
+close, redirect limits, opt-in gzip decoding with invalid-data errors, cookie
+isolation, and explicit/system CONNECT proxy selection. It
 uses `h2==4.3.0` only for the local test server:
 
 ```text

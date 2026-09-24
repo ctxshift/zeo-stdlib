@@ -2,6 +2,7 @@
 
 import pathlib
 import gzip
+import select
 import socket
 import ssl
 import subprocess
@@ -18,6 +19,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 BODY = b"0123456789abcdef" * 2048
 HTTP1_BODY = BODY * 4
 GZIP_BODY = gzip.compress(BODY, mtime=0)
+PROXY_CONNECTIONS = 0
 
 
 def valid_upload(data: bytes, start: int) -> bool:
@@ -126,6 +128,14 @@ def serve_one(raw: socket.socket, context: ssl.SSLContext) -> None:
                             elif path == b"/bad-gzip":
                                 body = b"not-gzip"
                                 extra.append((b"content-encoding", b"gzip"))
+                            elif path == b"/cookie/set":
+                                extra.append((b"set-cookie", b"session=zeo; Path=/; Secure; HttpOnly"))
+                            elif path == b"/cookie/check":
+                                if b"session=zeo" not in stream["headers"].get(b"cookie", b""):
+                                    status = b"400"
+                            elif path.startswith(b"/proxy/check/"):
+                                if PROXY_CONNECTIONS < int(path.rsplit(b"/", 1)[1]):
+                                    status = b"400"
                             connection.send_headers(event.stream_id, [
                                 (b":status", status),
                                 (b"content-length", str(len(body)).encode()),
@@ -166,12 +176,49 @@ def serve_one(raw: socket.socket, context: ssl.SSLContext) -> None:
                 elif path == b"/bad-gzip":
                     body = b"not-gzip"
                     extra = b"Content-Encoding: gzip\r\n"
+                elif path == b"/cookie/set":
+                    extra = b"Set-Cookie: session=zeo; Path=/; Secure; HttpOnly\r\n"
+                elif path == b"/cookie/check":
+                    if b"session=zeo" not in headers.get(b"cookie", b""):
+                        status = b"400 Bad Request"
+                elif path.startswith(b"/proxy/check/"):
+                    if PROXY_CONNECTIONS < int(path.rsplit(b"/", 1)[1]):
+                        status = b"400 Bad Request"
                 peer.sendall(b"HTTP/1.1 " + status + b"\r\nContent-Length: "
                              + str(len(body)).encode() + b"\r\n" + extra
                              + b"Connection: close\r\n\r\n"
                              + (b"" if method == b"HEAD" else body))
     except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError,
             ssl.SSLError, TimeoutError):
+        pass
+
+
+def serve_proxy(peer: socket.socket, tls_port: int) -> None:
+    global PROXY_CONNECTIONS
+    try:
+        with peer:
+            request = b""
+            while b"\r\n\r\n" not in request:
+                request += peer.recv(4096)
+            first_line = request.split(b"\r\n", 1)[0]
+            expected = b"CONNECT localhost:" + str(tls_port).encode() + b" HTTP/1.1"
+            if first_line != expected:
+                peer.sendall(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                return
+            with socket.create_connection(("127.0.0.1", tls_port)) as upstream:
+                PROXY_CONNECTIONS += 1
+                peer.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                while True:
+                    ready, _, _ = select.select([peer, upstream], [], [], 5)
+                    if not ready:
+                        return
+                    for source in ready:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (upstream if source is peer else peer).sendall(data)
+    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError,
+            OSError, TimeoutError):
         pass
 
 
@@ -182,12 +229,17 @@ def main() -> int:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(HERE / "localhost.crt", HERE / "localhost.key")
     context.set_alpn_protocols(["h2", "http/1.1"])
-    with socket.socket() as listener:
+    with socket.socket() as listener, socket.socket() as proxy_listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         listener.listen(10)
         listener.settimeout(0.1)
+        proxy_listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        proxy_listener.bind(("127.0.0.1", 0))
+        proxy_port = proxy_listener.getsockname()[1]
+        proxy_listener.listen(10)
+        proxy_listener.settimeout(0.1)
         stop = threading.Event()
 
         def accept() -> None:
@@ -200,10 +252,26 @@ def main() -> int:
 
         worker = threading.Thread(target=accept)
         worker.start()
+
+        def accept_proxy() -> None:
+            while not stop.is_set():
+                try:
+                    peer, _ = proxy_listener.accept()
+                except socket.timeout:
+                    continue
+                threading.Thread(target=serve_proxy, args=(peer, port), daemon=True).start()
+
+        proxy_worker = threading.Thread(target=accept_proxy)
+        proxy_worker.start()
         try:
             import os
             environment = dict(os.environ)
             environment["ZSTD_HTTP_FIXTURE_PORT"] = str(port)
+            environment["ZSTD_HTTP_PROXY_PORT"] = str(proxy_port)
+            environment["HTTPS_PROXY"] = f"http://127.0.0.1:{proxy_port}"
+            environment["https_proxy"] = environment["HTTPS_PROXY"]
+            environment["NO_PROXY"] = ""
+            environment["no_proxy"] = ""
             result = subprocess.run(sys.argv[1:], cwd=HERE.parent.parent,
                                     env=environment, check=False)
             if result.returncode != 0:
@@ -212,6 +280,7 @@ def main() -> int:
         finally:
             stop.set()
             worker.join(timeout=1)
+            proxy_worker.join(timeout=1)
 
 
 if __name__ == "__main__":

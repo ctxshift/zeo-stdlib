@@ -1,5 +1,6 @@
 use http.client as client;
 extern C fn zstd_test_fixture_port() -> i32;
+extern C fn zstd_test_proxy_port() -> i32;
 
 fn read_response(incoming: client.Response, version: i32) -> i32 {
     var response = move incoming;
@@ -325,6 +326,204 @@ fn policy_path(base: Text, suffix: Text, ca: Text, kind: i32) -> i32 {
     }
 }
 
+fn cookie_request(url: Text, ca: Text, jar: client.CookieJar,
+    expected: i32) -> Result<client.CookieJar, i32> {
+    match client.begin_with_ca(client.open(), url, 2000, ca, false,
+        client.Method.Get) {
+        Result.Err(_) => {
+            _ = client.close_cookie_jar(move jar);
+            return Result.Err(100);
+        }
+        Result.Ok(request) => {
+            var outbound = move request;
+            match client.cookies(&mut outbound, move jar) {
+                Result.Err(_) => {
+                    _ = client.close_request(move outbound);
+                    return Result.Err(101);
+                }
+                Result.Ok => {}
+            }
+            match client.finish(move outbound) {
+                Result.Err(_) => { return Result.Err(102); }
+                Result.Ok(response) => {
+                    if response.status != expected {
+                        _ = client.close(move response);
+                        return Result.Err(103);
+                    }
+                    match client.close_keep_cookies(move response) {
+                        Result.Err(_) => { return Result.Err(104); }
+                        Result.Ok(kept) => { return Result.Ok(move kept); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn cookie_path(base: Text, suffix: Text, ca: Text, jar: client.CookieJar,
+    expected: i32) -> Result<client.CookieJar, i32> {
+    const base_bytes = text.bytes(base);
+    const suffix_bytes = text.bytes(suffix);
+    const length = mem.len(base_bytes) + mem.len(suffix_bytes);
+    if length > 128 {
+        _ = client.close_cookie_jar(move jar);
+        return Result.Err(105);
+    }
+    var storage: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
+    defer mem.release(move buffer);
+    {
+        const bytes = mem.slice_mut(&mut buffer);
+        var i: usize = 0;
+        while i < mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
+        var j: usize = 0;
+        while j < mem.len(suffix_bytes) {
+            bytes[i + j] = suffix_bytes[j]; j = j + 1;
+        }
+    }
+    match text.validate(mem.slice(&buffer)) {
+        Result.Err(_) => {
+            _ = client.close_cookie_jar(move jar);
+            return Result.Err(106);
+        }
+        Result.Ok(url) => { return cookie_request(url, ca, move jar, expected); }
+    }
+}
+
+fn cookie_policy(url: Text, ca: Text) -> i32 {
+    match client.open_cookie_jar() {
+        Result.Err(_) => { return 107; }
+        Result.Ok(jar) => {
+            match cookie_path(url, "cookie/set", ca, move jar, 200) {
+                Result.Err(code) => { return code; }
+                Result.Ok(kept) => {
+                    match cookie_path(url, "cookie/check", ca, move kept, 200) {
+                        Result.Err(code) => { return code; }
+                        Result.Ok(final_jar) => {
+                            match client.close_cookie_jar(move final_jar) {
+                                Result.Err(_) => { return 108; }
+                                Result.Ok => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    match client.open_cookie_jar() {
+        Result.Err(_) => { return 109; }
+        Result.Ok(other) => {
+            match cookie_path(url, "cookie/check", ca, move other, 400) {
+                Result.Err(code) => { return code; }
+                Result.Ok(kept) => {
+                    match client.close_cookie_jar(move kept) {
+                        Result.Err(_) => { return 110; }
+                        Result.Ok => {}
+                    }
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+fn proxy_step(base: Text, suffix: Text, ca: Text, proxy: Text,
+    mode: i32, expected: i32) -> i32 {
+    const base_bytes = text.bytes(base);
+    const suffix_bytes = text.bytes(suffix);
+    const length = mem.len(base_bytes) + mem.len(suffix_bytes);
+    if length > 128 { return 111; }
+    var storage: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, length, 0);
+    defer mem.release(move buffer);
+    {
+        const bytes = mem.slice_mut(&mut buffer);
+        var i: usize = 0;
+        while i < mem.len(base_bytes) { bytes[i] = base_bytes[i]; i = i + 1; }
+        var j: usize = 0;
+        while j < mem.len(suffix_bytes) { bytes[i + j] = suffix_bytes[j]; j = j + 1; }
+    }
+    match text.validate(mem.slice(&buffer)) {
+        Result.Err(_) => { return 112; }
+        Result.Ok(url) => {
+            match client.begin_with_ca(client.open(), url, 2000, ca, false,
+                client.Method.Get) {
+                Result.Err(_) => { return 113; }
+                Result.Ok(request) => {
+                    var outbound = move request;
+                    if mode == 1 {
+                        match client.proxy_explicit(&mut outbound, proxy) {
+                            Result.Err(_) => { _ = client.close_request(move outbound); return 114; }
+                            Result.Ok => {}
+                        }
+                    }
+                    if mode == 2 {
+                        match client.proxy_system(&mut outbound) {
+                            Result.Err(_) => { _ = client.close_request(move outbound); return 115; }
+                            Result.Ok => {}
+                        }
+                    }
+                    match client.finish(move outbound) {
+                        Result.Err(_) => { return 116; }
+                        Result.Ok(response) => {
+                            if response.status != expected {
+                                _ = client.close(move response);
+                                return 117;
+                            }
+                            if expected == 200 { return read_response(move response, 3); }
+                            _ = client.close(move response);
+                            return 0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn proxy_policy(base: Text, ca: Text) -> i32 {
+    var port: i32 = 0;
+    unsafe { port = zstd_test_proxy_port(); }
+    if port < 1 || port > 65535 { return 118; }
+    var digits: [u8; 5] = [0; 5];
+    var count: usize = 0;
+    var remaining = num.assert_exact(usize, port);
+    while remaining > 0 {
+        digits[4 - count] = num.assert_exact(u8, remaining % 10) + 48;
+        remaining = remaining / 10;
+        count = count + 1;
+    }
+    const prefix = text.bytes("http://127.0.0.1:");
+    var storage: [u8; 128] = [0; 128];
+    var allocator = mem.fixed(&mut storage);
+    defer mem.end(move allocator);
+    var buffer = mem.allocate_or_panic(&mut allocator, mem.len(prefix) + count, 0);
+    defer mem.release(move buffer);
+    {
+        const bytes = mem.slice_mut(&mut buffer);
+        var i: usize = 0;
+        while i < mem.len(prefix) { bytes[i] = prefix[i]; i = i + 1; }
+        var j: usize = 0;
+        while j < count { bytes[i + j] = digits[5 - count + j]; j = j + 1; }
+    }
+    match text.validate(mem.slice(&buffer)) {
+        Result.Err(_) => { return 119; }
+        Result.Ok(proxy) => {
+            const default_code = proxy_step(base, "proxy/check/1", ca, proxy, 0, 400);
+            if default_code != 0 { return default_code; }
+            const explicit_code = proxy_step(base, "proxy/check/1", ca, proxy, 1, 200);
+            if explicit_code != 0 { return explicit_code; }
+            const system_code = proxy_step(base, "proxy/check/2", ca, proxy, 2, 200);
+            if system_code != 0 { return system_code; }
+            return 0;
+        }
+    }
+}
+
 fn main() -> i32 {
     var port: i32 = 0;
     unsafe { port = zstd_test_fixture_port(); }
@@ -461,6 +660,10 @@ fn run(url: Text, slow_url: Text) -> i32 {
     if gzip_code != 0 { return gzip_code; }
     const bad_gzip_code = policy_path(url, "bad-gzip", ca, 3);
     if bad_gzip_code != 0 { return bad_gzip_code; }
+    const cookie_code = cookie_policy(url, ca);
+    if cookie_code != 0 { return cookie_code; }
+    const proxy_code = proxy_policy(url, ca);
+    if proxy_code != 0 { return proxy_code; }
     match client.get_with_ca(client.open(), url, 2000, ca, false) {
         Result.Err(_) => { return 5; }
         Result.Ok(response) => {

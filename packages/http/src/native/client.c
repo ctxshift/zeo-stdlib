@@ -41,6 +41,7 @@ struct Client {
     long version;
     char *url;
     char *ca_file;
+    char *proxy;
 };
 
 typedef struct { void *handle; int32_t code; int32_t status; int32_t version; } HttpOpen;
@@ -184,6 +185,7 @@ int32_t zstd_http_close(void *handle) {
     int code = uv_loop_close(&client->loop);
     free(client->url);
     free(client->ca_file);
+    free(client->proxy);
     free(client);
     curl_global_cleanup();
     return code;
@@ -323,6 +325,65 @@ int32_t zstd_http_decompress(void *handle, int32_t enabled) {
     if (client == NULL || client->started || (enabled != 0 && enabled != 1)) return -1;
     return (int)curl_easy_setopt(client->easy, CURLOPT_ACCEPT_ENCODING,
                                  enabled ? "" : NULL);
+}
+
+HttpOpen zstd_http_cookie_open(void) {
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK)
+        return (HttpOpen){NULL, -3, 0, 0};
+    CURLSH *share = curl_share_init();
+    if (share == NULL) {
+        curl_global_cleanup();
+        return (HttpOpen){NULL, -2, 0, 0};
+    }
+    CURLSHcode code = curl_share_setopt(share, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+    if (code != CURLSHE_OK) {
+        curl_share_cleanup(share);
+        curl_global_cleanup();
+        return (HttpOpen){NULL, -20000 - (int)code, 0, 0};
+    }
+    return (HttpOpen){share, 0, 0, 0};
+}
+
+int32_t zstd_http_cookie_close(void *handle) {
+    if (handle == NULL) return -1;
+    CURLSHcode code = curl_share_cleanup((CURLSH *)handle);
+    if (code == CURLSHE_OK) curl_global_cleanup();
+    return code == CURLSHE_OK ? 0 : -20000 - (int)code;
+}
+
+int32_t zstd_http_cookie_attach(void *handle, void *jar) {
+    Client *client = handle;
+    if (client == NULL || client->started || jar == NULL) return -1;
+    CURLcode code = curl_easy_setopt(client->easy, CURLOPT_SHARE, (CURLSH *)jar);
+    if (code != CURLE_OK) return (int)code;
+    code = curl_easy_setopt(client->easy, CURLOPT_COOKIEFILE, "");
+    return (int)code;
+}
+
+int32_t zstd_http_proxy_explicit(void *handle, const uint8_t *bytes, uintptr_t length) {
+    Client *client = handle;
+    if (client == NULL || client->started || bytes == NULL || length == 0 ||
+        length > 4095 || memchr(bytes, 0, length) != NULL) return -1;
+    char *copy = malloc(length + 1);
+    if (copy == NULL) return -2;
+    memcpy(copy, bytes, length); copy[length] = 0;
+    CURLcode code = curl_easy_setopt(client->easy, CURLOPT_NOPROXY, "");
+    if (code == CURLE_OK) code = curl_easy_setopt(client->easy, CURLOPT_PROXY, copy);
+    if (code != CURLE_OK) { free(copy); return (int)code; }
+    free(client->proxy);
+    client->proxy = copy;
+    return 0;
+}
+
+int32_t zstd_http_proxy_system(void *handle) {
+    Client *client = handle;
+    if (client == NULL || client->started) return -1;
+    CURLcode code = curl_easy_setopt(client->easy, CURLOPT_PROXY, NULL);
+    if (code == CURLE_OK) code = curl_easy_setopt(client->easy, CURLOPT_NOPROXY, NULL);
+    if (code != CURLE_OK) return (int)code;
+    free(client->proxy);
+    client->proxy = NULL;
+    return 0;
 }
 
 HttpRead zstd_http_upload(void *handle, const uint8_t *bytes, uintptr_t length) {
