@@ -1,0 +1,148 @@
+use std.file as files;
+extern C fn zstd_test_remove_fixture() -> i32;
+extern C fn zstd_test_close_error() -> i32;
+
+fn close_ignoring_error(file: files.File) -> void {
+    match files.close(move file) { Result.Ok => {} Result.Err(error) => {} }
+}
+
+fn write_open(input: files.File) -> i32 {
+    var file = move input;
+    var result: i32 = 0;
+    match files.write_all(&mut file, text.bytes("abcde")) {
+        Result.Ok => {}
+        Result.Err(error) => { result = 2; }
+    }
+    match files.flush(&mut file) {
+        Result.Ok => {}
+        Result.Err(error) => { result = 3; }
+    }
+    match files.close(move file) {
+        Result.Ok => {}
+        Result.Err(error) => { result = 4; }
+    }
+    return result;
+}
+
+fn write_fixture() -> i32 {
+    match files.open("zeo-file-fixture.tmp", files.Mode.Write) {
+        Result.Ok(file) => { return write_open(move file); }
+        Result.Err(error) => { return 1; }
+    }
+}
+
+fn read_fixture() -> Result<i32, AllocError> {
+    match files.open("zeo-file-missing-0947.tmp", files.Mode.Read) {
+        Result.Ok(file) => { close_ignoring_error(move file); return Result.Ok(5); }
+        Result.Err(error) => { match error.kind { files.ErrorKind.Native => {} _ => { return Result.Ok(6); } } }
+    }
+    match files.open("zeo-file-fixture.tmp", files.Mode.Read) {
+        Result.Ok(file) => { return read_open(move file); }
+        Result.Err(error) => { return Result.Ok(7); }
+    }
+}
+
+fn read_open(input: files.File) -> Result<i32, AllocError> {
+    var file = move input;
+    defer close_ignoring_error(move file);
+    var heap = mem.heap();
+    defer mem.end(move heap);
+    var first = try mem.allocate_heap(&heap, 3, 0);
+    defer mem.release(move first);
+    match files.read_some(&mut file, &mut first) {
+        Result.Ok(part) => { if part.count != 3 || part.eof { return Result.Ok(8); } }
+        Result.Err(error) => { return Result.Ok(9); }
+    }
+    match files.read_some(&mut file, &mut first) {
+        Result.Ok(part) => { if part.count != 2 || !part.eof { return Result.Ok(10); } }
+        Result.Err(error) => { return Result.Ok(11); }
+    }
+    match files.read_some(&mut file, &mut first) {
+        Result.Ok(part) => { if part.count != 0 || !part.eof { return Result.Ok(12); } }
+        Result.Err(error) => { return Result.Ok(13); }
+    }
+    match files.seek(&mut file, 0, files.SeekFrom.Start) {
+        Result.Ok(position) => { if position != 0 { return Result.Ok(14); } }
+        Result.Err(error) => { return Result.Ok(15); }
+    }
+    var exact = try mem.allocate_heap(&heap, 5, 0);
+    defer mem.release(move exact);
+    match files.read_exact(&mut file, &mut exact) {
+        Result.Ok => {}
+        Result.Err(error) => { return Result.Ok(16); }
+    }
+    { const data = mem.slice(&exact);
+      if data[0] != 97 || data[4] != 101 { return Result.Ok(17); }
+    }
+    match files.seek(&mut file, 0, files.SeekFrom.Start) {
+        Result.Ok(position) => {}
+        Result.Err(error) => { return Result.Ok(18); }
+    }
+    var too_long = try mem.allocate_heap(&heap, 6, 0);
+    defer mem.release(move too_long);
+    match files.read_exact(&mut file, &mut too_long) {
+        Result.Ok => { return Result.Ok(19); }
+        Result.Err(error) => {
+            match error.kind {
+                files.ErrorKind.UnexpectedEof => { if error.transferred != 5 { return Result.Ok(20); } }
+                _ => { return Result.Ok(21); }
+            }
+        }
+    }
+    return Result.Ok(0);
+}
+
+fn check() -> Result<i32, AllocError> {
+    const invalid: [u8; 3] = [97, 0, 98];
+    match text.validate(&invalid) {
+        Result.Ok(path) => {
+            match files.open(path, files.Mode.Read) {
+                Result.Ok(file) => { close_ignoring_error(move file); return Result.Ok(27); }
+                Result.Err(error) => {
+                    match error.kind {
+                        files.ErrorKind.InvalidPath => {}
+                        _ => { return Result.Ok(28); }
+                    }
+                }
+            }
+        }
+        Result.Err(error) => { return Result.Ok(29); }
+    }
+    var close_test: i32 = -1;
+    unsafe { close_test = zstd_test_close_error(); }
+    if close_test != 0 { return Result.Ok(30); }
+    const written = write_fixture();
+    if written != 0 { return Result.Ok(written); }
+    const read = try read_fixture();
+    if read != 0 { return Result.Ok(read); }
+    var heap = mem.heap();
+    defer mem.end(move heap);
+    match files.read_whole("zeo-file-fixture.tmp", &heap, 3) {
+        Result.Ok(contents) => { files.release_contents(move contents); return Result.Ok(22); }
+        Result.Err(error) => { match error.kind { files.ErrorKind.TooLarge => {} _ => { return Result.Ok(23); } } }
+    }
+    match files.read_whole("zeo-file-fixture.tmp", &heap, 5) {
+        Result.Ok(contents) => {
+            { const data = files.contents_view(&contents);
+              if mem.len(data) != 5 || data[0] != 97 || data[4] != 101 {
+                  files.release_contents(move contents); return Result.Ok(24);
+              }
+            }
+            files.release_contents(move contents);
+        }
+        Result.Err(error) => { return Result.Ok(25); }
+    }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    const result = check();
+    var removed: i32 = -1;
+    unsafe { removed = zstd_test_remove_fixture(); }
+    match result {
+        Result.Ok(code) => { if code != 0 { return code; } }
+        Result.Err(error) => { return 99; }
+    }
+    if removed != 0 { return 26; }
+    return 0;
+}

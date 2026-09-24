@@ -1,5 +1,5 @@
 manifest-version = 1
-native-sources = ["src/native/console_test.c"]
+native-sources = ["src/native/console_test.c", "src/native/file_test.c"]
 
 [package]
 name = "stdlib-consumer"
@@ -36,3 +36,7 @@ root-module = "tests.process"
 [targets.test_random]
 kind = "executable"
 root-module = "tests.random"
+
+[targets.test_file]
+kind = "executable"
+root-module = "tests.file"

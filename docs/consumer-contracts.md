@@ -14,7 +14,8 @@ uses the copy, explicitly releases the owner, ends the allocator, and handles
 `OutOfMemory` from a smaller storage region. The hosted consumer imports the
 same operations through `std`, and its ownership test creates and releases a
 C-compatible string. The hosted console tests exercise UTF-8 stdout and stderr
-and an observable native write failure. File I/O remains planned.
+and an observable native write failure. The hosted file consumer exercises
+streaming I/O and bounded whole-file reads.
 
 After configuring a C11 toolchain, these commands check and run the examples:
 
@@ -104,3 +105,28 @@ Zeo allocation. On Windows the provider is CNG; on Linux it is `getrandom`.
 `RandomError` identifies a provider failure and retains its native code.
 The caller can retry or report the failure; the operation never promises
 useful bytes on error.
+
+## Streaming files
+
+`std.file.open(path, mode)` accepts validated UTF-8 `Text`, rejects embedded
+NUL and paths longer than 4095 bytes, and returns an owned `File`. The modes
+are read, create and truncate for writing, append, and read/write for an
+existing file. Windows converts paths to UTF-16 at the native boundary.
+
+`read_some` fills a caller-owned `Buffer` and reports its byte count and EOF;
+`read_exact` fills the whole buffer or returns `UnexpectedEof` with the number
+of bytes transferred. `write_some` accepts a borrowed byte slice and may
+write at most 4096 bytes per call. `write_all` repeats until the slice is
+written or returns the partial count with an error. `seek` returns the new
+position, and `flush` reports buffered write failures. `close` consumes the
+file even when the native close reports an error, so callers cannot retry a
+possibly reused handle.
+
+`read_whole(path, heap, maximum)` takes an explicit heap allocator and reads
+no more than `maximum` bytes. It returns `TooLarge` if the file exceeds the
+limit, `Allocation` if storage cannot be reserved, or another typed file
+error. `contents_view` borrows the logical bytes; `release_contents` consumes
+their owner before the allocator ends. The helper reserves up to
+`maximum + 1` bytes to detect an oversized file and always closes its file.
+Package consumers test missing files, invalid paths, partial and exact reads,
+size limits, close failure reporting, and explicit cleanup on both hosts.

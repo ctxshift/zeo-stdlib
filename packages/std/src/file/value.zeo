@@ -1,0 +1,205 @@
+repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32 }
+repr(C) struct NativeIo { pub count: usize, pub code: i32, pub eof: i32 }
+repr(C) struct NativePosition { pub position: i64, pub code: i32 }
+extern C fn zstd_file_open(path: RawPointer, length: usize, mode: i32) -> NativeOpen;
+extern C fn zstd_file_read(handle: RawPointer, target: RawPointer,
+    offset: usize, length: usize) -> NativeIo;
+extern C fn zstd_file_write(handle: RawPointer, source: RawPointer, length: usize) -> NativeIo;
+extern C fn zstd_file_seek(handle: RawPointer, offset: i64, origin: i32) -> NativePosition;
+extern C fn zstd_file_flush(handle: RawPointer) -> i32;
+extern C fn zstd_file_close(handle: RawPointer) -> i32;
+
+pub enum Mode { Read, Write, Append, ReadWrite }
+pub enum SeekFrom { Start, Current, End }
+pub enum ErrorKind { InvalidPath, Native, UnexpectedEof, NoProgress, TooLarge, Allocation }
+pub struct FileError { pub kind: ErrorKind, pub native_code: i32, pub transferred: usize }
+pub struct ReadResult { pub count: usize, pub eof: bool }
+pub resource struct File { native: RawPointer }
+pub struct Contents { data: Buffer, length: usize }
+
+fn error(kind: ErrorKind, code: i32, transferred: usize) -> FileError {
+    return new FileError { kind: kind, native_code: code, transferred: transferred };
+}
+
+fn mode_code(mode: Mode) -> i32 {
+    match mode {
+        Mode.Read => { return 0; }
+        Mode.Write => { return 1; }
+        Mode.Append => { return 2; }
+        Mode.ReadWrite => { return 3; }
+    }
+}
+
+pub fn open(path: Text, mode: Mode) -> Result<File, FileError> {
+    const source = text.bytes(path);
+    if mem.len(source) == 0 || mem.len(source) > 4095 {
+        return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
+    }
+    var backing: [u8; 4096] = [0; 4096];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var input = mem.allocate_or_panic(&mut allocator, 4096, 0);
+    defer mem.release(move input);
+    { const output = mem.slice_mut(&mut input);
+      var index: usize = 0;
+      while index < mem.len(source) {
+          if source[index] == 0 { return Result.Err(error(ErrorKind.InvalidPath, 0, 0)); }
+          output[index] = source[index];
+          index = index + 1;
+      }
+    }
+    var result = new NativeOpen { handle: mem.raw(&mut input), code: -1 };
+    unsafe { result = zstd_file_open(mem.raw(&mut input), mem.len(source), mode_code(mode)); }
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, 0)); }
+    return Result.Ok(new File { native: result.handle });
+}
+
+fn read_at(file: &mut File, target: &mut Buffer,
+    offset: usize, length: usize) -> Result<ReadResult, FileError> {
+    const view = mem.slice(&*target);
+    if offset > mem.len(view) || length > mem.len(view) - offset {
+        return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
+    }
+    var result = new NativeIo { count: 0, code: -1, eof: 0 };
+    unsafe { result = zstd_file_read((*file).native, mem.raw(&mut *target), offset, length); }
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, result.count)); }
+    return Result.Ok(new ReadResult { count: result.count, eof: result.eof != 0 });
+}
+
+pub fn read_some(file: &mut File, target: &mut Buffer) -> Result<ReadResult, FileError> {
+    var length: usize = 0;
+    { const view = mem.slice(&*target); length = mem.len(view); }
+    return read_at(&mut *file, &mut *target, 0, length);
+}
+
+pub fn read_exact(file: &mut File, target: &mut Buffer) -> Result<void, FileError> {
+    var needed: usize = 0;
+    { const view = mem.slice(&*target); needed = mem.len(view); }
+    var offset: usize = 0;
+    while offset < needed {
+        match read_at(&mut *file, &mut *target, offset, needed - offset) {
+            Result.Ok(result) => {
+                offset = offset + result.count;
+                if offset < needed && (result.eof || result.count == 0) {
+                    return Result.Err(error(ErrorKind.UnexpectedEof, 0, offset));
+                }
+            }
+            Result.Err(failure) => {
+                return Result.Err(error(failure.kind, failure.native_code,
+                    offset + failure.transferred));
+            }
+        }
+    }
+    return Result.Ok();
+}
+
+pub fn write_some(file: &mut File, source: Slice) -> Result<usize, FileError> {
+    var count = mem.len(source);
+    if count > 4096 { count = 4096; }
+    var backing: [u8; 4096] = [0; 4096];
+    var allocator = mem.fixed(&mut backing);
+    defer mem.end(move allocator);
+    var input = mem.allocate_or_panic(&mut allocator, 4096, 0);
+    defer mem.release(move input);
+    { const output = mem.slice_mut(&mut input);
+      var index: usize = 0;
+      while index < count { output[index] = source[index]; index = index + 1; }
+    }
+    var result = new NativeIo { count: 0, code: -1, eof: 0 };
+    unsafe { result = zstd_file_write((*file).native, mem.raw(&mut input), count); }
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, result.count)); }
+    return Result.Ok(result.count);
+}
+
+pub fn write_all(file: &mut File, source: Slice) -> Result<void, FileError> {
+    var offset: usize = 0;
+    const length = mem.len(source);
+    while offset < length {
+        const remaining = mem.subslice(source, offset, length - offset);
+        match write_some(&mut *file, remaining) {
+            Result.Ok(count) => {
+                if count == 0 { return Result.Err(error(ErrorKind.NoProgress, 0, offset)); }
+                offset = offset + count;
+            }
+            Result.Err(failure) => {
+                return Result.Err(error(failure.kind, failure.native_code,
+                    offset + failure.transferred));
+            }
+        }
+    }
+    return Result.Ok();
+}
+
+pub fn seek(file: &mut File, offset: i64, origin: SeekFrom) -> Result<i64, FileError> {
+    var from: i32 = 0;
+    match origin {
+        SeekFrom.Start => { from = 0; }
+        SeekFrom.Current => { from = 1; }
+        SeekFrom.End => { from = 2; }
+    }
+    var result = new NativePosition { position: 0, code: -1 };
+    unsafe { result = zstd_file_seek((*file).native, offset, from); }
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, 0)); }
+    return Result.Ok(result.position);
+}
+
+pub fn flush(file: &mut File) -> Result<void, FileError> {
+    var code: i32 = 0;
+    unsafe { code = zstd_file_flush((*file).native); }
+    if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
+    return Result.Ok();
+}
+
+pub fn close(file: File) -> Result<void, FileError> {
+    const native = file.native;
+    unsafe { ownership.assume_released(move file); }
+    var code: i32 = 0;
+    unsafe { code = zstd_file_close(native); }
+    if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
+    return Result.Ok();
+}
+
+pub fn contents_view<'a>(value: &'a Contents) -> Slice<'a> {
+    const all = mem.slice(&(*value).data);
+    return mem.subslice(all, 0, (*value).length);
+}
+pub fn release_contents(value: Contents) -> void { mem.release(move value.data); }
+
+pub fn read_whole(path: Text, allocator: &HeapAllocator,
+    maximum: usize) -> Result<Contents, FileError> {
+    const max_usize: usize = 18446744073709551615;
+    if maximum == max_usize { return Result.Err(error(ErrorKind.TooLarge, 0, 0)); }
+    var file = try open(path, Mode.Read);
+    match mem.allocate_heap(allocator, maximum + 1, 0) {
+        Result.Ok(data) => { return read_whole_open(move file, move data, maximum); }
+        Result.Err(failure) => {
+            match close(move file) { Result.Ok => {} Result.Err(close_error) => {} }
+            return Result.Err(error(ErrorKind.Allocation, 0, 0));
+        }
+    }
+}
+
+fn read_whole_open(input: File, allocated: Buffer,
+    maximum: usize) -> Result<Contents, FileError> {
+    var file = move input;
+    var data = move allocated;
+    var length: usize = 0;
+    var failed = false;
+    var failure = error(ErrorKind.Native, 0, 0);
+    while length < maximum + 1 {
+        match read_at(&mut file, &mut data, length, maximum + 1 - length) {
+            Result.Ok(part) => {
+                length = length + part.count;
+                if part.eof || part.count == 0 { break; }
+            }
+            Result.Err(problem) => { failure = problem; failed = true; break; }
+        }
+    }
+    if length > maximum { failure = error(ErrorKind.TooLarge, 0, length); failed = true; }
+    match close(move file) {
+        Result.Ok => {}
+        Result.Err(problem) => { if !failed { failure = problem; failed = true; } }
+    }
+    if failed { mem.release(move data); return Result.Err(failure); }
+    return Result.Ok(new Contents { data: move data, length: length });
+}
