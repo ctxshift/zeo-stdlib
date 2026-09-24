@@ -5,6 +5,8 @@ is reserved for portable code that needs no OS, heap, or scheduler. `packages/st
 depends on core and provides hosted console output. `packages/http` is an opt-in
 HTTPS client backed by pinned native assets. The [Core API](docs/core-api.md)
 covers portable text, bytes, numbers, paths, and URLs.
+The [library code and test review](docs/library-code-quality.md) records the
+current cleanup and compiler features needed for clearer source and tests.
 
 For a new application, run `zeo init DIRECTORY`, enter the directory, then run
 `zeo fetch package.toml`. While this repository is private, install GitHub CLI
@@ -29,6 +31,12 @@ installed x64 MSVC tools once in an ordinary PowerShell session:
 ```powershell
 Invoke-Expression (& zeo env powershell)
 ```
+
+If `package.toml` reports `unknown field minimum-compiler-version`, the active
+compiler binary predates manifest support. An older binary may still report
+`zeo 0.2.0`; rebuild the current compiler checkout and reinstall the VS Code
+extension so its bundled language server is current too. The compiler's
+`target/debug` and `target/release` binaries are separate builds.
 
 From this directory, run the package and consumer checks:
 
