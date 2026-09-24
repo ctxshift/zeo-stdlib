@@ -6,6 +6,19 @@ use core.path as core_path;
 use core.url as core_url;
 
 fn main() -> i32 {
+    if core_text.compare("Zeo", "Zeo") != 0 { return 27; }
+    match core_path.basename("dir/file") {
+        Result.Ok(base) => { if text.len(base) != 4 { return 28; } }
+        Result.Err(error) => { return 29; }
+    }
+    match core_url.parse("https://example.org/a") {
+        Result.Ok(parsed) => { if text.len(parsed.host) != 11 { return 30; } }
+        Result.Err(error) => { return 31; }
+    }
+    match decimal.parse_u128("427") {
+        Result.Ok(number) => { if number != 427 { return 32; } }
+        Result.Err(error) => { return 33; }
+    }
     const input: [u8; 3] = [90, 101, 111];
     const prefix: [u8; 1] = [90];
     match text.validate(&input) {

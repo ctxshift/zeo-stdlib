@@ -8,6 +8,7 @@ compiling consumer when the corresponding capability lands.
 
 The independent Core consumer imports `core.ascii`, `core.bytes`, `core.text`,
 `core.decimal`, `core.path`, and `core.url` directly.
+It passes validated string literals to text, path, URL, and numeric APIs.
 It validates borrowed UTF-8 input, copies it into caller-owned fixed storage,
 uses the copy, explicitly releases the owner, ends the allocator, and handles
 `OutOfMemory` from a smaller storage region. The hosted consumer imports the
@@ -49,7 +50,6 @@ for the linked Chalk issues, not library tests to make green by hiding errors.
 
 | Chalk issue | Command | Current result | Required change |
 | --- | --- | --- | --- |
-| `zeo-124` | `zeo check tests/compiler-gaps/string-literal.zeo` | `E0001` at the opening quote | Validated string literals usable as Text |
 | `zeo-125` | `zeo check tests/compiler-gaps/generic-value-type.zeo` | `E0001` at `<T>` | Generic value-type declarations; a general growth contract is also needed beyond the existing one-reservation fixed allocator |
 | `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds, but the example can only use `task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
 | `zeo-127` | `zeo check tests/compiler-gaps/native-asset/package.toml` | `E0001`: unknown manifest field `native-sources` | Select native source/assets per host and propagate native links through package commands |
