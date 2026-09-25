@@ -1,7 +1,8 @@
 # WASI 0.3 library backend plan
 
-Status: Core and hosted std console/process/clock/random backends implemented;
-filesystem, async, networking, and HTTP backends planned. The
+Status: Core and hosted std console/process/clock/random and structured timer
+backends implemented; filesystem, streamed async I/O, networking, and HTTP
+backends planned. The
 approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
 defines the build, WIT, host, and validation contract.
 
@@ -30,6 +31,21 @@ Windows or WSL to build the [WASI std consumer](../tests/wasi-std-consumer/packa
 check UTF-8 console output, process inputs, clocks, random bytes, a shipping
 build, and an environment test that fails at its Zeo source line without
 `--allow-env` and passes with the grant.
+
+The initial WASI reactor uses Preview 3 monotonic-clock subtasks and a
+persistent waitable set. `std.reactor.wait` suspends the guest until a timer or
+deadline completes; `std.timer.sleep_for` and `sleep_until` retain the same Zeo
+task scope and cancellation API as the native backend. The independent
+consumer tests a pending timer, three concurrent scoped timers, and
+cancellation that finishes before a borrowed buffer is released on both
+hosts. This is an integration fixture, not the finished application API: the
+consumer still calls `task.poll` and `reactor.wait` explicitly. Before closing
+the async backend issues, Zeo must bridge async WIT exports to the Component
+Model callback ABI, returning `WAIT(waitable-set)` when work is pending and
+resuming Zeo tasks when the host invokes the callback. Applications should
+await work inside structured scopes without writing a pump. A small guest
+adapter will still map waitable events to Zeo task frames. Timers do not
+provide network or file readiness yet.
 
 Keep Zeo ownership visible at the public API. WIT owned resources consume
 owners, borrowed handles stay within their scope, and streamed operations

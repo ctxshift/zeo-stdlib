@@ -32,7 +32,12 @@ def main() -> None:
     app = run(zeo, "run", "package.toml", "--target", "app", "--locked")
     assert "Zeo WASI std ✓" in app.stdout, app.stdout
 
-    for name in ("hosted std basics", "process inputs", "monotonic and wall clocks"):
+    for name in (
+        "hosted std basics", "process inputs", "monotonic and wall clocks",
+        "WASI one-shot timer completes", "WASI cancellation completes",
+        "WASI structured timer scope",
+        "WASI timer deadline and invalid wait",
+    ):
         output = run(
             zeo, "test", "package.toml", "--target", "app", "--locked",
             "--filter", name, "--profile", "iteration",

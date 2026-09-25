@@ -1,4 +1,7 @@
 use std;
+use std.reactor as reactor;
+use std.timer as timer;
+use std.time as time;
 
 fn main() -> i32 {
     match std.console.println("Zeo WASI std ✓") {
@@ -93,5 +96,147 @@ test "environment grant" {
             }
         }
         Result.Err(error) => { try std.testing.expect(false); }
+    }
+}
+
+fn check_timer() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            var slot = std.task.storage(timer.sleep_for);
+            const running = std.task.start(&mut slot,
+                timer.sleep_for(&loop, time.duration_nanos(15000000), token));
+            const before = reactor.now_ms(&loop);
+            while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+            const after = reactor.now_ms(&loop);
+            match std.task.run(move running) {
+                Result.Ok => { return after - before >= 10; }
+                Result.Err(failure) => { return false; }
+            }
+        }
+    }
+}
+
+test "WASI one-shot timer completes without polling the host" {
+    try std.testing.expect(check_timer());
+}
+
+async fn borrowed_sleep(buffer: &mut Buffer, loop: &reactor.Loop,
+    token: CancelToken) -> Result<void, timer.TimerError> {
+    const result = await timer.sleep_for(loop, time.duration_nanos(1000000000), token);
+    { const view = std.mem.slice_mut(&mut *buffer); view[0] = 42; }
+    return result;
+}
+
+fn check_timer_cancel() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            var backing: [u8; 1] = [0];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 1, 0);
+            defer std.mem.release(move buffer);
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            var slot = std.task.storage(borrowed_sleep);
+            const running = std.task.start(&mut slot, borrowed_sleep(&mut buffer, &loop, token));
+            var ready = std.task.poll(&running);
+            std.cancel.request(&source);
+            while !ready { ready = std.task.poll(&running); if !ready { _ = reactor.wait(&loop, 100); } }
+            match std.task.run(move running) {
+                Result.Ok => { return false; }
+                Result.Err(failure) => {
+                    match failure.kind {
+                        timer.ErrorKind.Cancelled => {
+                            const view = std.mem.slice(&buffer);
+                            return view[0] == 42;
+                        }
+                        _ => { return false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "WASI cancellation completes before borrowed storage is freed" {
+    try std.testing.expect(check_timer_cancel());
+}
+
+async fn timer_worker(loop: &reactor.Loop, token: CancelToken,
+    value: &mut i32, marker: i32) -> Result<i32, timer.TimerError> {
+    try await timer.sleep_for(loop, time.duration_nanos(5000000), token);
+    *value = marker;
+    return Result.Ok(marker);
+}
+
+async fn timer_scope(loop: &reactor.Loop, first: &mut i32,
+    second: &mut i32, third: &mut i32) -> bool {
+    const source = std.cancel.source();
+    const token = std.cancel.token(&source);
+    const outcomes = await std.task.scoped(
+        timer_worker(loop, token, &mut *first, 1),
+        timer_worker(loop, token, &mut *second, 2),
+        timer_worker(loop, token, &mut *third, 3),
+        &source);
+    var passed = true;
+    match outcomes.0 { Result.Ok(value) => { passed = passed && value == 1; } Result.Err(failure) => { passed = false; } }
+    match outcomes.1 { Result.Ok(value) => { passed = passed && value == 2; } Result.Err(failure) => { passed = false; } }
+    match outcomes.2 { Result.Ok(value) => { passed = passed && value == 3; } Result.Err(failure) => { passed = false; } }
+    return passed;
+}
+
+fn check_timer_scope() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            var first = 0;
+            var second = 0;
+            var third = 0;
+            var slot = std.task.storage(timer_scope);
+            const running = std.task.start(&mut slot,
+                timer_scope(&loop, &mut first, &mut second, &mut third));
+            while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+            const passed = std.task.run(move running);
+            return passed && first == 1 && second == 2 && third == 3;
+        }
+    }
+}
+
+test "WASI structured timer scope joins all children" {
+    try std.testing.expect(check_timer_scope());
+}
+
+test "WASI timer deadline and invalid wait report completion" {
+    match reactor.open() {
+        Result.Err(failure) => { try std.testing.expect(false); }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            match time.deadline(time.now(), time.duration_nanos(5000000)) {
+                Result.Err(failure) => { try std.testing.expect(false); }
+                Result.Ok(target) => {
+                    var slot = std.task.storage(timer.sleep_until);
+                    const running = std.task.start(&mut slot,
+                        timer.sleep_until(&loop, target, token));
+                    while !std.task.poll(&running) { _ = reactor.wait(&loop, 100); }
+                    match std.task.run(move running) {
+                        Result.Ok => {}
+                        Result.Err(failure) => { try std.testing.expect(false); }
+                    }
+                }
+            }
+            match reactor.wait(&loop, 18446744073709551615) {
+                Result.Ok => { try std.testing.expect(false); }
+                Result.Err(failure) => { try std.testing.expect(failure.native_code != 0); }
+            }
+        }
     }
 }

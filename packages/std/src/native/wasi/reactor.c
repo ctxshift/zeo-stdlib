@@ -1,0 +1,154 @@
+#include <errno.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <wasi/__generated_wasip3.h>
+
+enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000 };
+typedef struct ZLoop ZLoop;
+typedef struct ZTimer ZTimer;
+typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
+
+struct ZTimer {
+    ZTimer *next;
+    ZLoop *loop;
+    wasip3_subtask_t task;
+    int32_t status;
+};
+
+struct ZLoop {
+    wasip3_waitable_set_t set;
+    ZTimer *timers;
+};
+
+static uint64_t milliseconds(void) {
+    return monotonic_clock_now() / 1000000;
+}
+
+ZOpen zstd_loop_open(void) {
+    ZLoop *loop = calloc(1, sizeof(*loop));
+    if (!loop) return (ZOpen){NULL, ENOMEM, 0};
+    loop->set = wasip3_waitable_set_new();
+    return (ZOpen){loop, 0, 0};
+}
+
+uint64_t zstd_loop_now(ZLoop *loop) {
+    (void)loop;
+    return milliseconds();
+}
+
+uint64_t zstd_loop_poll_time(ZLoop *loop) {
+    (void)loop;
+    return milliseconds();
+}
+
+static void complete(ZLoop *loop, wasip3_event_t event) {
+    if (event.event != WASIP3_EVENT_SUBTASK) return;
+    for (ZTimer *timer = loop->timers; timer; timer = timer->next) {
+        if (timer->task == event.waitable && timer->status == ZSTD_PENDING) {
+            timer->status = event.code == WASIP3_SUBTASK_RETURNED_CANCELLED
+                ? ZSTD_CANCELLED : 0;
+            return;
+        }
+    }
+}
+
+int32_t zstd_loop_wait(ZLoop *loop, uint64_t maximum_ms) {
+    wasip3_event_t event = {0};
+    if (!maximum_ms) {
+        wasip3_waitable_set_poll(loop->set, &event);
+        complete(loop, event);
+        return 0;
+    }
+    if (maximum_ms > UINT64_MAX / 1000000) return EINVAL;
+    wasip3_subtask_status_t wait = monotonic_clock_wait_for(maximum_ms * 1000000);
+    wasip3_subtask_state_t state = WASIP3_SUBTASK_STATE(wait);
+    wasip3_subtask_t sentinel = 0;
+    if (state == WASIP3_SUBTASK_STARTED) {
+        sentinel = WASIP3_SUBTASK_HANDLE(wait);
+        wasip3_waitable_join(sentinel, loop->set);
+        wasip3_waitable_set_wait(loop->set, &event);
+        complete(loop, event);
+        if (event.waitable != sentinel) {
+            wasip3_waitable_join(sentinel, 0);
+            wait = wasip3_subtask_cancel(sentinel);
+            state = WASIP3_SUBTASK_STATE(wait);
+            if (state == WASIP3_SUBTASK_STARTED_CANCELLED)
+                wasip3_waitable_join(sentinel, loop->set);
+            while (state == WASIP3_SUBTASK_STARTED_CANCELLED) {
+                wasip3_waitable_set_wait(loop->set, &event);
+                complete(loop, event);
+                if (event.waitable == sentinel) break;
+            }
+        }
+        wasip3_subtask_drop(sentinel);
+    } else if (state != WASIP3_SUBTASK_RETURNED) {
+        return EIO;
+    }
+    return 0;
+}
+
+int32_t zstd_loop_close(ZLoop *loop) {
+    if (loop->timers) return EBUSY;
+    wasip3_waitable_set_drop(loop->set);
+    free(loop);
+    return 0;
+}
+
+ZOpen zstd_timer_start(ZLoop *loop, uint64_t duration_ms) {
+    if (duration_ms > UINT64_MAX / 1000000) return (ZOpen){NULL, EINVAL, 0};
+    ZTimer *timer = calloc(1, sizeof(*timer));
+    if (!timer) return (ZOpen){NULL, ENOMEM, 0};
+    timer->loop = loop;
+    timer->status = ZSTD_PENDING;
+    wasip3_subtask_status_t wait = monotonic_clock_wait_for(duration_ms * 1000000);
+    switch (WASIP3_SUBTASK_STATE(wait)) {
+        case WASIP3_SUBTASK_RETURNED:
+            timer->status = 0;
+            break;
+        case WASIP3_SUBTASK_STARTED:
+            timer->task = WASIP3_SUBTASK_HANDLE(wait);
+            wasip3_waitable_join(timer->task, loop->set);
+            break;
+        default:
+            free(timer);
+            return (ZOpen){NULL, EIO, 0};
+    }
+    timer->next = loop->timers;
+    loop->timers = timer;
+    return (ZOpen){timer, 0, 0};
+}
+
+int32_t zstd_timer_status(ZTimer *timer) {
+    return timer->status;
+}
+
+int32_t zstd_timer_cancel(ZTimer *timer) {
+    if (timer->status != ZSTD_PENDING) return 0;
+    wasip3_waitable_join(timer->task, 0);
+    wasip3_subtask_status_t status = wasip3_subtask_cancel(timer->task);
+    switch (WASIP3_SUBTASK_STATE(status)) {
+        case WASIP3_SUBTASK_RETURNED:
+            timer->status = 0;
+            return 0;
+        case WASIP3_SUBTASK_RETURNED_CANCELLED:
+            timer->status = ZSTD_CANCELLED;
+            return 0;
+        case WASIP3_SUBTASK_STARTED_CANCELLED:
+            wasip3_waitable_join(timer->task, timer->loop->set);
+            return 0;
+        default:
+            return EIO;
+    }
+}
+
+int32_t zstd_timer_release(ZTimer *timer) {
+    if (timer->status == ZSTD_PENDING) return EBUSY;
+    ZLoop *loop = timer->loop;
+    ZTimer **slot = &loop->timers;
+    while (*slot && *slot != timer) slot = &(*slot)->next;
+    if (!*slot) return EINVAL;
+    *slot = timer->next;
+    if (timer->task) wasip3_subtask_drop(timer->task);
+    free(timer);
+    return 0;
+}

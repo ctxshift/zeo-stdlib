@@ -84,8 +84,11 @@ For WASI Preview 3, Core selects its portable decimal C helpers through
 runs a command component and named guest tests on Windows and WSL. From that
 directory, use `zeo lock`, `zeo test --target app --locked`, and
 `zeo run --target app --locked` after `zeo setup wasm`. Hosted `std` now has
-WASI console, process, clock, and random backends. Run
+WASI console, process, clock, random, and structured one-shot timer backends. The
+timer reactor waits on WASI subtasks and drains cancellation before releasing
+borrowed storage. Run
 `python scripts/verify-wasi-std.py --zeo PATH_TO_ZEO` on each host to check the
 [independent std consumer](tests/wasi-std-consumer/package.toml), including
-grant denial and a shipping build. Filesystem, async, sockets, and HTTP remain
+grant denial, concurrent timers, cancellation, and a shipping build. Filesystem,
+sockets, and HTTP remain
 in progress; see the [backend plan](docs/wasi-backends.md).
