@@ -192,3 +192,93 @@ test "caller depth and size limits are enforced" {
         Result.Err(failure) => { try core.testing.expect(false); }
     }
 }
+
+fn check_serialized_example() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    const value = try parsed_example(&allocator);
+    defer json.release(move value);
+    var output = try core.mem.allocate_heap(&allocator, 256, 0);
+    defer core.mem.release(move output);
+    var length: usize = 0;
+    match json.serialize(&value, core.mem.slice_mut(&mut output)) {
+        Result.Ok(written) => { length = written; }
+        Result.Err(failure) => { return Result.Ok(false); }
+    }
+    const source = core.mem.subslice(core.mem.slice(&output), 0, length);
+    if !byte_ops.equal(source, core.text.bytes("{\"name\":\"Aé😀\",\"n\":-9007199254740993e+2,\"items\":[true,null]}")) {
+        return Result.Ok(false);
+    }
+    match core.text.validate(source) {
+        Result.Ok(text) => {
+            const storage = try json.heap(&allocator, 0, 0);
+            match json.parse(text, move storage, limits()) {
+                Result.Ok(copy) => {
+                    var passed = false;
+                    match json.root(&copy) {
+                        Option.Some(root) => {
+                            match json.first(&copy, root) {
+                                Option.Some(name) => { passed = text_equals(json.spelling(&copy, name), "Aé😀"); }
+                                Option.None => {}
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    json.release(move copy);
+                    return Result.Ok(passed);
+                }
+                Result.Err(failure) => { return Result.Ok(false); }
+            }
+        }
+        Result.Err(failure) => { return Result.Ok(false); }
+    }
+}
+
+test "JSON writer preserves nested values and exact numbers" {
+    match check_serialized_example() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}
+
+fn check_writer_capacity() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    const storage = try json.heap(&allocator, 0, 0);
+    match json.parse("\"line\\n\\u0001\\\"\\\\\"", move storage, limits()) {
+        Result.Ok(value) => {
+            defer json.release(move value);
+            var tiny: [u8; 3] = [0; 3];
+            var fixed = core.mem.fixed(&mut tiny);
+            defer core.mem.end(move fixed);
+            var small = core.mem.allocate_or_panic(&mut fixed, 3, 0);
+            defer core.mem.release(move small);
+            match json.serialize(&value, core.mem.slice_mut(&mut small)) {
+                Result.Ok(written) => { return Result.Ok(false); }
+                Result.Err(failure) => {
+                    match failure.kind {
+                        json.WriteErrorKind.InsufficientCapacity => { if failure.written != 3 { return Result.Ok(false); } }
+                        _ => { return Result.Ok(false); }
+                    }
+                }
+            }
+            var full = try core.mem.allocate_heap(&allocator, 64, 0);
+            defer core.mem.release(move full);
+            match json.serialize(&value, core.mem.slice_mut(&mut full)) {
+                Result.Ok(written) => {
+                    const source = core.mem.subslice(core.mem.slice(&full), 0, written);
+                    return Result.Ok(byte_ops.equal(source, core.text.bytes("\"line\\n\\u0001\\\"\\\\\"")));
+                }
+                Result.Err(failure) => { return Result.Ok(false); }
+            }
+        }
+        Result.Err(failure) => { return Result.Ok(false); }
+    }
+}
+
+test "JSON writer escapes controls and reports a full buffer" {
+    match check_writer_capacity() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}

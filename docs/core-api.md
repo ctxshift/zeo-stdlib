@@ -138,3 +138,15 @@ RFC 3986 unreserved bytes, using uppercase hex. `percent_decode` writes raw
 bytes, since the decoded result is not necessarily UTF-8. Both encoding
 functions validate input and capacity before writing, so an error leaves the
 output untouched. These functions do not allocate or access the OS.
+
+## JSON values and bounded output
+
+`core.json.parse` builds an owned Value tree in caller-selected storage. It
+rejects duplicate keys, malformed Unicode, and configured depth and size
+limits, while retaining number spelling exactly. `release` consumes the tree.
+`serialize(&value, output)` writes compact JSON into a caller-provided
+`SliceMut` without allocating. It escapes controls, quotes, and backslashes;
+UTF-8 text and number spelling remain intact. Success returns bytes written.
+On an insufficient buffer, `WriteError.written` identifies the valid prefix
+already written, so callers should discard that prefix or provide a larger
+buffer and retry. A missing root or excess nesting is reported separately.

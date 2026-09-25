@@ -13,6 +13,8 @@ const MAX_RECURSION_DEPTH: usize = 128;
 pub enum Kind { Null, Boolean, Number, String, Array, Object }
 pub enum ErrorKind { Invalid, DuplicateKey, DepthLimit, SizeLimit, OutOfMemory }
 pub struct ParseError { pub kind: ErrorKind, pub offset: usize }
+pub enum WriteErrorKind { InsufficientCapacity, InvalidTree, DepthLimit }
+pub struct WriteError { pub kind: WriteErrorKind, pub written: usize }
 pub struct Limits {
     pub max_input_bytes: usize,
     pub max_depth: usize,
@@ -413,4 +415,139 @@ fn parse_object(input: Slice, cursor: &mut Cursor, value: &mut Value, key_span: 
         skip_space(input, &mut *cursor);
     }
     return Result.Err(error(ErrorKind.Invalid, (*cursor).offset));
+}
+
+fn write_error(kind: WriteErrorKind, offset: usize) -> WriteError {
+    return new WriteError { kind: kind, written: offset };
+}
+
+fn write_byte(output: &mut SliceMut, cursor: &mut Cursor, byte: u8) -> Result<void, WriteError> {
+    if (*cursor).offset >= core.mem.len(*output) {
+        return Result.Err(write_error(WriteErrorKind.InsufficientCapacity, (*cursor).offset));
+    }
+    (*output)[(*cursor).offset] = byte;
+    (*cursor).offset = (*cursor).offset + 1;
+    return Result.Ok();
+}
+
+fn write_slice(output: &mut SliceMut, cursor: &mut Cursor, source: Slice) -> Result<void, WriteError> {
+    var index: usize = 0;
+    while index < core.mem.len(source) {
+        try write_byte(&mut *output, &mut *cursor, source[index]);
+        index = index + 1;
+    }
+    return Result.Ok();
+}
+
+fn hex_digit(value: u8) -> u8 {
+    if value < 10 { return ZERO + value; }
+    return b'a' + value - 10;
+}
+
+fn write_string(output: &mut SliceMut, cursor: &mut Cursor, source: Slice) -> Result<void, WriteError> {
+    try write_byte(&mut *output, &mut *cursor, QUOTE);
+    var index: usize = 0;
+    while index < core.mem.len(source) {
+        const byte = source[index];
+        if byte == QUOTE || byte == BACKSLASH {
+            try write_byte(&mut *output, &mut *cursor, BACKSLASH);
+            try write_byte(&mut *output, &mut *cursor, byte);
+        } else if byte == b'\n' {
+            try write_slice(&mut *output, &mut *cursor, core.text.bytes("\\n"));
+        } else if byte == b'\r' {
+            try write_slice(&mut *output, &mut *cursor, core.text.bytes("\\r"));
+        } else if byte == b'\t' {
+            try write_slice(&mut *output, &mut *cursor, core.text.bytes("\\t"));
+        } else if byte == 8 {
+            try write_slice(&mut *output, &mut *cursor, core.text.bytes("\\b"));
+        } else if byte == 12 {
+            try write_slice(&mut *output, &mut *cursor, core.text.bytes("\\f"));
+        } else if byte < 32 {
+            try write_slice(&mut *output, &mut *cursor, core.text.bytes("\\u00"));
+            try write_byte(&mut *output, &mut *cursor, hex_digit(byte / 16));
+            try write_byte(&mut *output, &mut *cursor, hex_digit(byte % 16));
+        } else {
+            try write_byte(&mut *output, &mut *cursor, byte);
+        }
+        index = index + 1;
+    }
+    return write_byte(&mut *output, &mut *cursor, QUOTE);
+}
+
+fn write_node(output: &mut SliceMut, cursor: &mut Cursor, value: &Value,
+    index: usize, depth: usize) -> Result<void, WriteError> {
+    if depth > MAX_RECURSION_DEPTH {
+        return Result.Err(write_error(WriteErrorKind.DepthLimit, (*cursor).offset));
+    }
+    if index >= vectors.len::<Node>(&(*value).nodes) {
+        return Result.Err(write_error(WriteErrorKind.InvalidTree, (*cursor).offset));
+    }
+    const node = vectors.get::<Node>(&(*value).nodes, index);
+    match (*node).kind {
+        Kind.Null => { return write_slice(&mut *output, &mut *cursor, core.text.bytes("null")); }
+        Kind.Boolean => {
+            if (*node).boolean { return write_slice(&mut *output, &mut *cursor, core.text.bytes("true")); }
+            return write_slice(&mut *output, &mut *cursor, core.text.bytes("false"));
+        }
+        Kind.Number => {
+            match (*node).text {
+                Option.Some(span) => { return write_slice(&mut *output, &mut *cursor, span_slice(value, span)); }
+                Option.None => { return Result.Err(write_error(WriteErrorKind.InvalidTree, (*cursor).offset)); }
+            }
+        }
+        Kind.String => {
+            match (*node).text {
+                Option.Some(span) => { return write_string(&mut *output, &mut *cursor, span_slice(value, span)); }
+                Option.None => { return Result.Err(write_error(WriteErrorKind.InvalidTree, (*cursor).offset)); }
+            }
+        }
+        Kind.Array => { return write_children(&mut *output, &mut *cursor, value, (*node).first, depth, false); }
+        Kind.Object => { return write_children(&mut *output, &mut *cursor, value, (*node).first, depth, true); }
+    }
+}
+
+fn write_children(output: &mut SliceMut, cursor: &mut Cursor, value: &Value,
+    first_child: Option<usize>, depth: usize, object: bool) -> Result<void, WriteError> {
+    if object { try write_byte(&mut *output, &mut *cursor, b'{'); }
+    else { try write_byte(&mut *output, &mut *cursor, b'['); }
+    var child = first_child;
+    var first = true;
+    while true {
+        match child {
+            Option.None => { break; }
+            Option.Some(index) => {
+                if index >= vectors.len::<Node>(&(*value).nodes) {
+                    return Result.Err(write_error(WriteErrorKind.InvalidTree, (*cursor).offset));
+                }
+                if !first { try write_byte(&mut *output, &mut *cursor, b','); }
+                first = false;
+                const node = vectors.get::<Node>(&(*value).nodes, index);
+                if object {
+                    match (*node).key {
+                        Option.Some(span) => {
+                            try write_string(&mut *output, &mut *cursor, span_slice(value, span));
+                            try write_byte(&mut *output, &mut *cursor, b':');
+                        }
+                        Option.None => { return Result.Err(write_error(WriteErrorKind.InvalidTree, (*cursor).offset)); }
+                    }
+                }
+                child = (*node).next;
+                try write_node(&mut *output, &mut *cursor, value, index, depth + 1);
+            }
+        }
+    }
+    if object { return write_byte(&mut *output, &mut *cursor, b'}'); }
+    return write_byte(&mut *output, &mut *cursor, b']');
+}
+
+// On capacity failure, the returned count identifies the valid output prefix.
+pub fn serialize(value: &Value, output: SliceMut) -> Result<usize, WriteError> {
+    var cursor = new Cursor { offset: 0 };
+    match (*value).root {
+        Option.Some(index) => {
+            try write_node(&mut output, &mut cursor, value, index, 1);
+            return Result.Ok(cursor.offset);
+        }
+        Option.None => { return Result.Err(write_error(WriteErrorKind.InvalidTree, 0)); }
+    }
 }

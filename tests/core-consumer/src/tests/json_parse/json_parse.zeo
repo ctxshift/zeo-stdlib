@@ -80,3 +80,41 @@ test "external fixed JSON parser owns values and releases on failure" {
         Result.Err(failure) => { try core.testing.expect(false); }
     }
 }
+
+fn check_fixed_writer() -> Result<bool, AllocError> {
+    var slots = [core.region.storage(json.Node); 2];
+    var text_backing: [u8; 8] = [0; 8];
+    var text_allocator = core.mem.fixed(&mut text_backing);
+    defer core.mem.end(move text_allocator);
+    const text = try buffers.fixed(&mut text_allocator, 0);
+    const storage = new json.Value {
+        nodes: new vectors.Vec<json.Node> { data: core.storage.fixed(&mut slots) },
+        text: move text,
+        root: Option.None,
+    };
+    match json.parse("{\"n\":1}", move storage, limits()) {
+        Result.Err(failure) => { return Result.Ok(false); }
+        Result.Ok(value) => {
+            defer json.release(move value);
+            var backing: [u8; 7] = [0; 7];
+            var allocator = core.mem.fixed(&mut backing);
+            defer core.mem.end(move allocator);
+            var output = core.mem.allocate_or_panic(&mut allocator, 7, 0);
+            defer core.mem.release(move output);
+            match json.serialize(&value, core.mem.slice_mut(&mut output)) {
+                Result.Ok(length) => {
+                    if length != 7 { return Result.Ok(false); }
+                    return Result.Ok(byte_ops.equal(core.mem.slice(&output), core.text.bytes("{\"n\":1}")));
+                }
+                Result.Err(failure) => { return Result.Ok(false); }
+            }
+        }
+    }
+}
+
+test "external fixed JSON writer uses only caller output" {
+    match check_fixed_writer() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}
