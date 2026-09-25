@@ -48,6 +48,15 @@ struct ZSocket {
 };
 typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
 typedef struct { uintptr_t count; int32_t code; int32_t eof; } ZIo;
+typedef struct { int64_t seconds; int32_t nanoseconds; int32_t code; } ZUtcNow;
+
+uint64_t zstd_time_monotonic_ns(void) { return uv_hrtime(); }
+ZUtcNow zstd_time_utc_now(void) {
+    uv_timeval64_t value;
+    int code = uv_gettimeofday(&value);
+    if (code < 0) return (ZUtcNow){0, 0, code};
+    return (ZUtcNow){value.tv_sec, (int32_t)(value.tv_usec * 1000), 0};
+}
 
 static void on_wake(uv_timer_t *timer) { (void)timer; }
 static void on_wake_close(uv_handle_t *handle) {

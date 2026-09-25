@@ -56,3 +56,8 @@ integration-test = true
 kind = "executable"
 root-module = "tests.tcp"
 integration-test = true
+
+[targets.test_time]
+kind = "executable"
+root-module = "tests.time"
+integration-test = true

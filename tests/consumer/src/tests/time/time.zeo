@@ -1,0 +1,44 @@
+use std;
+use std.time as time;
+
+fn check_clocks() -> bool {
+    const first = time.now();
+    match time.utc_now() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(utc) => {
+            var backing: [u8; 30] = [0; 30];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var output = std.mem.allocate_or_panic(&mut allocator, 30, 0);
+            defer std.mem.release(move output);
+            match time.format_utc(utc, std.mem.slice_mut(&mut output)) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(length) => {
+                    const view = std.mem.subslice(std.mem.slice(&output), 0, length);
+                    match std.text.validate(view) {
+                        Result.Err(failure) => { return false; }
+                        Result.Ok(formatted) => {
+                            match time.parse_utc(formatted) {
+                                Result.Err(failure) => { return false; }
+                                Result.Ok(roundtrip) => {
+                                    if roundtrip.year != utc.year || roundtrip.month != utc.month ||
+                                        roundtrip.day != utc.day || roundtrip.second != utc.second {
+                                        return false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    match time.since(time.now(), first) {
+        Result.Ok(elapsed) => { return elapsed.nanoseconds > 0; }
+        Result.Err(failure) => { return false; }
+    }
+}
+
+test "monotonic and UTC clocks use distinct public values" {
+    try std.testing.expect(check_clocks());
+}

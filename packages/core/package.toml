@@ -17,6 +17,11 @@ kind = "executable"
 root-module = "tests.text"
 integration-test = true
 
+[targets.test_time]
+kind = "executable"
+root-module = "tests.time"
+integration-test = true
+
 [targets.test_buffer]
 kind = "executable"
 root-module = "tests.buffer"

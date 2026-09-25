@@ -169,3 +169,18 @@ owners and wait for native close callbacks. Close sockets before closing the
 loop. The independent consumer exercises local connect/accept, transfer,
 partial write, timeout, cancellation, and typed invalid-address errors on both
 hosts.
+
+## Time values and clocks
+
+`core.time.Duration` stores nanoseconds with checked constructors, addition,
+subtraction, and multiplication. `core.time.Utc` is a validated UTC calendar
+value. Its RFC 3339 parser accepts `Z` timestamps with optional one to nine
+fractional second digits; formatting writes either whole seconds or nine
+fractional digits into caller storage. Invalid dates, trailing text, overflow,
+and insufficient output capacity return typed errors. Unix-second conversion
+supports the four-digit calendar range.
+
+`std.time.now()` yields a monotonic `Instant` for elapsed measurements and
+deadlines. `std.time.utc_now()` reads the wall clock separately. Both are
+available through the independent hosted consumer on Windows x64 and WSL
+Linux x64. Timer deadlines use `Instant`, never the adjustable UTC clock.
