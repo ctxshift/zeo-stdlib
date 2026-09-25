@@ -1,5 +1,5 @@
 manifest-version = 1
-native-sources = ["src/native/console.c", "src/native/process.c", "src/native/random.c", "src/native/file.c", "src/native/filesystem.c", "src/native/reactor.c"]
+native-sources = ["src/native/console.c", "src/native/process.c", "src/native/random.c", "src/native/file.c", "src/native/filesystem.c", "src/native/testing.c", "src/native/reactor.c"]
 
 [native-assets.windows-x64]
 link-inputs = ["src/native/assets/windows-x64/libuv.lib"]

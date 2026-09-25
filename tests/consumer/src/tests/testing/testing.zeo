@@ -5,3 +5,90 @@ test "external consumer uses hosted assertions" {
     try std.testing.expect_equal_i32(11, 5 + 6);
     try std.testing.expect_error_code(Result.Err(13), 13);
 }
+
+fn create_fixture(file: bool) -> Result<std.testing.Fixture, std.testing.FixtureError> {
+    if file { return std.testing.temp_file(); }
+    return std.testing.temp_directory();
+}
+
+fn check_fixture(file: bool) -> i32 {
+    match create_fixture(file) {
+        Result.Ok(owner) => { return check_open_fixture(move owner, file); }
+        Result.Err(failure) => { return 1; }
+    }
+}
+
+fn check_open_fixture(owner: std.testing.Fixture, file: bool) -> i32 {
+    var fixture = move owner;
+    var code: i32 = 0;
+    var small_backing: [u8; 1] = [0; 1];
+    var small_allocator = std.mem.fixed(&mut small_backing);
+    defer std.mem.end(move small_allocator);
+    var small = std.mem.allocate_or_panic(&mut small_allocator, 1, 0);
+    defer std.mem.release(move small);
+    match std.testing.fixture_path(&fixture, &mut small) {
+        Result.Ok(path) => { code = 3; }
+        Result.Err(failure) => {
+            match failure.kind {
+                std.testing.FixtureErrorKind.InsufficientCapacity => {
+                    if failure.required < 2 { code = 4; }
+                }
+                _ => { code = 5; }
+            }
+        }
+    }
+    var backing: [u8; 4096] = [0; 4096];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var storage = std.mem.allocate_or_panic(&mut allocator, 4096, 0);
+    defer std.mem.release(move storage);
+    var length: usize = 0;
+    match std.testing.fixture_path(&fixture, &mut storage) {
+        Result.Ok(path) => {
+            const name = path;
+            const name_bytes = std.text.bytes(name);
+            length = std.mem.len(name_bytes);
+            match std.file.metadata(name) {
+                Result.Ok(info) => {
+                    if file {
+                        match info.kind { std.file.EntryKind.File => {} _ => { code = 6; } }
+                    } else {
+                        match info.kind { std.file.EntryKind.Directory => {} _ => { code = 7; } }
+                    }
+                }
+                Result.Err(failure) => { code = 8; }
+            }
+        }
+        Result.Err(failure) => { code = 12; }
+    }
+    match std.testing.release_fixture(move fixture) {
+        Result.Ok => {}
+        Result.Err(failure) => { if code == 0 { code = 9; } }
+    }
+    if length > 0 {
+        const view = std.mem.slice(&storage);
+        match std.text.validate(std.mem.subslice(view, 0, length)) {
+            Result.Ok(path) => {
+                match std.file.metadata(path) {
+                    Result.Ok(info) => { if code == 0 { code = 10; } }
+                    Result.Err(failure) => {
+                        match failure.kind {
+                            std.file.ErrorKind.Native => {}
+                            _ => { if code == 0 { code = 11; } }
+                        }
+                    }
+                }
+            }
+            Result.Err(failure) => { if code == 0 { code = 13; } }
+        }
+    }
+    return code;
+}
+
+test "temporary files clean up their path" {
+    try std.testing.expect(check_fixture(true) == 0);
+}
+
+test "temporary directories clean up their path" {
+    try std.testing.expect(check_fixture(false) == 0);
+}

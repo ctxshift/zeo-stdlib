@@ -68,4 +68,11 @@ root module distinct from implementation targets. When migrating an old test
 into a sidecar, remove its self-import (`use decimal as numbers`, for example)
 and call declarations directly. Keep cross-package tests external.
 
-Hosted temporary fixtures are planned separately from these Core assertions.
+Hosted `std.testing.temp_file()` and `temp_directory()` return owned fixture
+resources in the system temporary directory. `fixture_path(&fixture, &mut
+buffer)` copies the UTF-8 path into caller storage, reporting the required
+capacity if it is too small. `release_fixture(move fixture)` consumes the
+resource and removes the empty directory or file, including when removal
+fails. Tests can inspect the path after release using their copied bytes to
+confirm cleanup. A directory must be emptied before release; a native removal
+error is returned if it is not.

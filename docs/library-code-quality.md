@@ -49,7 +49,7 @@ test "URL rejects an overflowing port" {
 
 The compiler reports a failing `try` site after deferred cleanup. Test
 declarations stay out of normal builds. Core owns assertions, hosted std
-reexports them and will provide owned temporary fixtures, and the compiler
+reexports them and provides owned temporary fixtures, and the compiler
 remains the runner. The current typed helpers and limits are documented in
 [testing.md](testing.md), along with the package layout and private-access
 conformance fixture.
