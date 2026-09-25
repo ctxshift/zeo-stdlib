@@ -3,9 +3,11 @@
 import argparse
 import pathlib
 import subprocess
+import tempfile
 
 
 PROJECT = pathlib.Path(__file__).resolve().parents[1] / "tests" / "wasi-std-consumer"
+ROOT = PROJECT.parents[1]
 
 
 def run(zeo: str, *args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
@@ -52,7 +54,36 @@ def main() -> None:
     )
     assert "1 passed; 0 failed" in granted.stdout, granted.stdout
     run(zeo, "build", "package.toml", "--target", "app", "--locked", "--profile", "shipping")
-    print("WASI std consumer, guest tests, grant diagnostics, and shipping build passed")
+
+    with tempfile.TemporaryDirectory(prefix="zeo-wasi-http-backend-") as temporary:
+        directory = pathlib.Path(temporary)
+        (directory / "src" / "app").mkdir(parents=True)
+        (directory / "src" / "app" / "main.zeo").write_text(
+            "fn main() -> i32 { return 0; }\n", encoding="utf-8"
+        )
+        http = (ROOT / "packages" / "http").as_posix()
+        (directory / "package.toml").write_text(
+            "manifest-version = 1\n[package]\nname = 'wasi-http-probe'\n"
+            "version = '0.1.0'\nsource-root = 'src'\n"
+            f"[dependencies]\nhttp = {{ path = '{http}' }}\n"
+            "[targets.app]\nkind = 'component'\nroot-module = 'app'\n"
+            "world = 'wasi:cli/command@0.3.0'\n",
+            encoding="utf-8",
+        )
+        lock = subprocess.run(
+            [zeo, "lock", "package.toml"], cwd=directory,
+            text=True, encoding="utf-8", capture_output=True, check=False,
+        )
+        assert lock.returncode == 0, lock.stderr
+        unsupported = subprocess.run(
+            [zeo, "build", "package.toml", "--target", "app", "--locked"],
+            cwd=directory, text=True, encoding="utf-8", capture_output=True,
+            check=False,
+        )
+        assert unsupported.returncode != 0, unsupported.stdout
+        assert "zeo-http" in unsupported.stderr, unsupported.stderr
+        assert "no wasi-sources backend" in unsupported.stderr, unsupported.stderr
+    print("WASI std consumer, guest tests, grants, shipping build, and HTTP backend gate passed")
 
 
 if __name__ == "__main__":
