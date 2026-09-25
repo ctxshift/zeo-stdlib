@@ -1,0 +1,119 @@
+use core;
+use core.buffer as bytes;
+use core.vector as vectors;
+
+struct Span { start: usize, length: usize }
+enum Atom<T> { Null, Boolean(bool), Number(T), String(T), Array, Object }
+struct Node { atom: Atom<Span>, parent: Option<usize> }
+struct JsonValue { nodes: vectors.Vec<Node>, text: bytes.ByteBuffer }
+
+fn release(value: JsonValue) -> void {
+    var owned = move value;
+    while vectors.len::<Node>(&owned.nodes) > 0 {
+        match vectors.pop::<Node>(&mut owned.nodes) {
+            Option.Some(node) => {}
+            Option.None => {}
+        }
+    }
+    vectors.release::<Node>(move owned.nodes);
+    bytes.release(move owned.text);
+}
+
+fn check_fixed_value() -> Result<bool, AllocError> {
+    var slots = [core.region.storage(Node); 1];
+    var text_storage: [u8; 5] = [0; 5];
+    var allocator = core.mem.fixed(&mut text_storage);
+    defer core.mem.end(move allocator);
+    const text = try bytes.fixed(&mut allocator, 0);
+    const nodes = new vectors.Vec<Node> { data: core.storage.fixed(&mut slots) };
+    var value = new JsonValue {
+        nodes: move nodes,
+        text: move text,
+    };
+    defer release(move value);
+
+    const fixed_spelling = "12.50";
+    try bytes.append(&mut value.text, core.text.bytes(fixed_spelling));
+    const number = new Node {
+        atom: Atom.Number(new Span { start: 0, length: 5 }),
+        parent: Option.None,
+    };
+    match vectors.push::<Node>(&mut value.nodes, move number) {
+        Result.Ok => {}
+        Result.Err(item) => { return Result.Ok(false); }
+    }
+    match vectors.push::<Node>(&mut value.nodes, new Node { atom: Atom.Null, parent: Option.None }) {
+        Result.Ok => { return Result.Ok(false); }
+        Result.Err(item) => {}
+    }
+    match bytes.push(&mut value.text, b'0') {
+        Result.Ok => { return Result.Ok(false); }
+        Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
+    }
+    if vectors.len::<Node>(&value.nodes) != 1 || bytes.len(&value.text) != 5 { return Result.Ok(false); }
+    match (*vectors.get::<Node>(&value.nodes, 0)).atom {
+        Atom.Number(span) => {
+            const stored = bytes.view(&value.text);
+            const spelling = core.mem.subslice(stored, span.start, span.length);
+            return Result.Ok(core.bytes.equal(spelling, core.text.bytes(fixed_spelling)));
+        }
+        _ => { return Result.Ok(false); }
+    }
+}
+
+fn check_heap_value() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    const node_storage: VectorStorage<Node> = try core.storage.heap(&allocator, 0);
+    match bytes.heap(&allocator, 0) {
+        Result.Ok(owned_bytes) => {
+            var value = new JsonValue {
+                nodes: new vectors.Vec<Node> { data: move node_storage },
+                text: move owned_bytes,
+            };
+            defer release(move value);
+            return check_heap_contents(&allocator, &mut value);
+        }
+        Result.Err(error) => { core.storage.end(move node_storage); return Result.Err(error); }
+    }
+}
+
+fn check_heap_contents(allocator: &HeapAllocator, value: &mut JsonValue) -> Result<bool, AllocError> {
+    {
+        var source = try bytes.heap(allocator, 0);
+        defer bytes.release(move source);
+        try bytes.append(&mut source, core.text.bytes("9007199254740993"));
+        try bytes.append(&mut (*value).text, bytes.view(&source));
+    }
+
+    match vectors.push::<Node>(&mut (*value).nodes, new Node { atom: Atom.Array, parent: Option.None }) {
+        Result.Ok => {}
+        Result.Err(item) => { return Result.Ok(false); }
+    }
+    match vectors.push::<Node>(&mut (*value).nodes, new Node {
+        atom: Atom.Number(new Span { start: 0, length: 16 }), parent: Option.Some(0),
+    }) {
+        Result.Ok => {}
+        Result.Err(item) => { return Result.Ok(false); }
+    }
+    if vectors.len::<Node>(&(*value).nodes) != 2 { return Result.Ok(false); }
+    match (*vectors.get::<Node>(&(*value).nodes, 1)).atom {
+        Atom.Number(span) => {
+            const stored = bytes.view(&(*value).text);
+            const spelling = core.mem.subslice(stored, span.start, span.length);
+            return Result.Ok(core.bytes.equal(spelling, core.text.bytes("9007199254740993")));
+        }
+        _ => { return Result.Ok(false); }
+    }
+}
+
+test "independent JSON value storage uses fixed and heap allocators" {
+    match check_fixed_value() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
+    }
+    match check_heap_value() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(error) => { try core.testing.expect(false); }
+    }
+}

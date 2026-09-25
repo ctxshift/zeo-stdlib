@@ -17,11 +17,19 @@ C-compatible string. The hosted console tests exercise UTF-8 stdout and stderr
 and an observable native write failure. The hosted file consumer exercises
 streaming I/O and bounded whole-file reads.
 
+The independent Core consumer also builds a representative JSON Value with a
+generic atom enum, typed node vector, and owned byte storage. Fixed storage
+reports failed node and byte growth without losing existing values. Heap
+storage grows both, retains an exact number spelling after its source buffer
+is released, and explicitly releases every owner. JSON parsing and validation
+are a separate library capability.
+
 After configuring a C11 toolchain, these commands check and run the examples:
 
 ```text
 zeo lock tests/core-consumer/package.toml
 zeo check tests/core-consumer/package.toml --locked
+zeo test tests/core-consumer/package.toml --profile shipping --locked
 zeo run tests/core-consumer/package.toml --target app --profile iteration --locked
 zeo check tests/consumer/package.toml --locked
 zeo test tests/consumer/package.toml --profile iteration --locked
@@ -52,7 +60,6 @@ for the linked Chalk issues, not library tests to make green by hiding errors.
 
 | Chalk issue | Command | Current result | Required change |
 | --- | --- | --- | --- |
-| `zeo-125` | `zeo check tests/compiler-gaps/generic-value-type.zeo` | `E0001` at `<T>` | Generic value-type declarations; a general growth contract is also needed beyond the existing one-reservation fixed allocator |
 | `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds, but the example can only use `std.task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
 | `zeo-127` | `zeo check tests/compiler-gaps/native-asset/package.toml` | `E0001`: unknown manifest field `native-sources` | Select native source/assets per host and propagate native links through package commands |
 | `zeo-128` | `zeo lock tests/compiler-gaps/remote-source/package.toml` | `E9000`: published source is missing from the local cache and must be populated explicitly | Fetch immutable published source and verify locked content |

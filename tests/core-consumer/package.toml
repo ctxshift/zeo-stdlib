@@ -22,6 +22,11 @@ kind = "executable"
 root-module = "tests.vector"
 integration-test = true
 
+[targets.test_json_value]
+kind = "executable"
+root-module = "tests.json_value"
+integration-test = true
+
 [targets.test_testing]
 kind = "executable"
 root-module = "tests.testing"
