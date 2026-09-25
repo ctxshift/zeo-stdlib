@@ -1,6 +1,7 @@
 # WASI 0.3 library backend plan
 
-Status: Core backend implemented; hosted std and HTTP backends planned. The
+Status: Core and hosted std console/process/clock/random backends implemented;
+filesystem, async, networking, and HTTP backends planned. The
 approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
 defines the build, WIT, host, and validation contract.
 
@@ -19,6 +20,16 @@ exercises float boundaries, bounded allocation, JSON ownership, URL and path
 operations, and named guest tests. Run `zeo lock`, `zeo test --target app`, and
 `zeo run --target app` from that project using a compiler with `wasi-sources`
 support. Host C assets are excluded from component links.
+
+The std package selects WASI shims for console writes, CLI arguments and
+environment, monotonic and wall clocks, and secure random fill. Its public Zeo
+types retain ownership and typed results. A missing initial working directory
+returns `std.process.ErrorKind.Unavailable`; an ungranted environment variable
+returns `Option.None`. Run `python scripts/verify-wasi-std.py --zeo PATH` on
+Windows or WSL to build the [WASI std consumer](../tests/wasi-std-consumer/package.toml),
+check UTF-8 console output, process inputs, clocks, random bytes, a shipping
+build, and an environment test that fails at its Zeo source line without
+`--allow-env` and passes with the grant.
 
 Keep Zeo ownership visible at the public API. WIT owned resources consume
 owners, borrowed handles stay within their scope, and streamed operations

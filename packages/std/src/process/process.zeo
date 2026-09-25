@@ -6,7 +6,7 @@ extern C fn zstd_process_env(name: RawPointer, name_length: usize,
     target: RawPointer, capacity: usize) -> NativeRead;
 extern C fn zstd_process_cwd(target: RawPointer, capacity: usize) -> NativeRead;
 
-pub enum ErrorKind { InsufficientCapacity, InvalidText, Native }
+pub enum ErrorKind { InsufficientCapacity, InvalidText, Unavailable, Native }
 const READ_OK: i32 = 0;
 const READ_ABSENT: i32 = 1;
 const READ_SHORT_BUFFER: i32 = 2;
@@ -86,7 +86,7 @@ pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, Process
             match value {
                 Option.Some(path) => { return Result.Ok(path); }
                 Option.None => {
-                    return Result.Err(new ProcessError { kind: ErrorKind.Native,
+                    return Result.Err(new ProcessError { kind: ErrorKind.Unavailable,
                         native_code: 0, required: 0 });
                 }
             }

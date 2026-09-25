@@ -1,0 +1,97 @@
+use std;
+
+fn main() -> i32 {
+    match std.console.println("Zeo WASI std ✓") {
+        Result.Ok => {}
+        Result.Err(error) => { return 1; }
+    }
+    match std.process.argument_count() {
+        Result.Ok(count) => { if count == 0 { return 2; } }
+        Result.Err(error) => { return 3; }
+    }
+    var backing: [u8; 600] = [0; 600];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var random = std.mem.allocate_or_panic(&mut allocator, 600, 0);
+    defer std.mem.release(move random);
+    match std.random.fill(&mut random) {
+        Result.Ok => {}
+        Result.Err(error) => { return 4; }
+    }
+    const bytes = std.mem.slice(&random);
+    var nonzero = false;
+    var index: usize = 0;
+    while index < std.mem.len(bytes) {
+        if bytes[index] != 0 { nonzero = true; }
+        index = index + 1;
+    }
+    if !nonzero { return 6; }
+    match std.time.utc_now() {
+        Result.Ok(value) => {}
+        Result.Err(error) => { return 5; }
+    }
+    return 0;
+}
+
+test "hosted std basics" {
+    match std.process.argument_count() {
+        Result.Ok(count) => { try std.testing.expect(count > 0); }
+        Result.Err(error) => { try std.testing.expect(false); }
+    }
+}
+
+test "process inputs" {
+    var backing: [u8; 256] = [0; 256];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var output = std.mem.allocate_or_panic(&mut allocator, 256, 0);
+    defer std.mem.release(move output);
+    match std.process.argument(0, &mut output) {
+        Result.Ok(value) => {
+            match value {
+                Option.Some(text) => { try std.testing.expect(std.text.len(text) > 0); }
+                Option.None => { try std.testing.expect(false); }
+            }
+        }
+        Result.Err(error) => { try std.testing.expect(false); }
+    }
+    match std.process.current_directory(&mut output) {
+        Result.Ok(path) => { try std.testing.expect(std.text.len(path) > 0); }
+        Result.Err(error) => {
+            match error.kind {
+                std.process.ErrorKind.Unavailable => {}
+                _ => { try std.testing.expect(false); }
+            }
+        }
+    }
+}
+
+test "monotonic and wall clocks" {
+    const earlier = std.time.now();
+    const later = std.time.now();
+    match std.time.since(later, earlier) {
+        Result.Ok(elapsed) => {}
+        Result.Err(error) => { try std.testing.expect(false); }
+    }
+    match std.time.utc_now() {
+        Result.Ok(value) => {}
+        Result.Err(error) => { try std.testing.expect(false); }
+    }
+}
+
+test "environment grant" {
+    var backing: [u8; 16] = [0; 16];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var output = std.mem.allocate_or_panic(&mut allocator, 16, 0);
+    defer std.mem.release(move output);
+    match std.process.environment("ZEO_WASI_FLAG", &mut output) {
+        Result.Ok(value) => {
+            match value {
+                Option.Some(text) => { try std.testing.expect(std.text.len(text) == 2); }
+                Option.None => { try std.testing.expect(false); }
+            }
+        }
+        Result.Err(error) => { try std.testing.expect(false); }
+    }
+}
