@@ -1,0 +1,64 @@
+use std;
+use reactor;
+use time as clocks;
+use core.time as core_time;
+
+repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32, pub port: u16 }
+extern C fn zstd_timer_start(loop: RawPointer, milliseconds: u64) -> NativeOpen;
+extern C fn zstd_timer_status(handle: RawPointer) -> i32;
+extern C fn zstd_timer_cancel(handle: RawPointer) -> i32;
+extern C fn zstd_timer_release(handle: RawPointer) -> i32;
+
+const PENDING: i32 = 1;
+const CANCELLED: i32 = -10000;
+pub enum ErrorKind { Native, Cancelled, InvalidDuration }
+pub struct TimerError { pub kind: ErrorKind, pub native_code: i32 }
+
+fn start(loop: &reactor.Loop, milliseconds: u64) -> NativeOpen {
+    unsafe { return zstd_timer_start(reactor.native(loop), milliseconds); }
+}
+fn status(handle: RawPointer) -> i32 { unsafe { return zstd_timer_status(handle); } }
+fn cancel(handle: RawPointer) -> i32 { unsafe { return zstd_timer_cancel(handle); } }
+fn release(handle: RawPointer) -> i32 { unsafe { return zstd_timer_release(handle); } }
+fn native_error(code: i32) -> TimerError {
+    return new TimerError { kind: ErrorKind.Native, native_code: code };
+}
+
+async fn sleep_for_ms(loop: &reactor.Loop, milliseconds: u64,
+    token: CancelToken) -> Result<void, TimerError> {
+    const opened = start(loop, milliseconds);
+    if opened.code != 0 { return Result.Err(native_error(opened.code)); }
+    var cancel_error: i32 = 0;
+    while status(opened.handle) == PENDING {
+        if std.cancel.requested(token) && cancel_error == 0 {
+            cancel_error = cancel(opened.handle);
+        }
+        await std.task.suspend();
+    }
+    const completed = status(opened.handle);
+    const release_code = release(opened.handle);
+    if release_code != 0 { return Result.Err(native_error(release_code)); }
+    if cancel_error != 0 { return Result.Err(native_error(cancel_error)); }
+    if completed == CANCELLED {
+        return Result.Err(new TimerError { kind: ErrorKind.Cancelled, native_code: 0 });
+    }
+    return Result.Ok();
+}
+
+pub async fn sleep_for(loop: &reactor.Loop, duration: core_time.Duration,
+    token: CancelToken) -> Result<void, TimerError> {
+    match core_time.ceil_millis(duration) {
+        Result.Ok(milliseconds) => { return await sleep_for_ms(loop, milliseconds, token); }
+        Result.Err(failure) => {
+            return Result.Err(new TimerError { kind: ErrorKind.InvalidDuration, native_code: 0 });
+        }
+    }
+}
+
+pub async fn sleep_until(loop: &reactor.Loop, deadline: clocks.Instant,
+    token: CancelToken) -> Result<void, TimerError> {
+    const now = clocks.now();
+    var remaining: u64 = 0;
+    if deadline.ticks_ns > now.ticks_ns { remaining = deadline.ticks_ns - now.ticks_ns; }
+    return await sleep_for(loop, core_time.nanos(remaining), token);
+}

@@ -184,3 +184,16 @@ supports the four-digit calendar range.
 deadlines. `std.time.utc_now()` reads the wall clock separately. Both are
 available through the independent hosted consumer on Windows x64 and WSL
 Linux x64. Timer deadlines use `Instant`, never the adjustable UTC clock.
+
+## One-shot timers and bounded scopes
+
+`std.timer.sleep_for(loop, duration, token)` accepts a checked Core `Duration`;
+`sleep_until(loop, deadline, token)` accepts a monotonic `std.time.Instant`.
+Both return async tasks. The application polls its running tasks and calls
+`std.reactor.wait` while pending; libuv wakes the loop when a timer fires.
+Submillisecond durations round up to the next millisecond. Cancellation stops
+the native timer and waits for its close callback before the task completes.
+The caller then owns the task result and can release borrowed storage. The
+independent consumer runs three timers in one bounded `std.task.scoped` group
+and separately verifies that a cancelled timer completes before its borrowed
+buffer is released on Windows x64 and WSL Linux x64.

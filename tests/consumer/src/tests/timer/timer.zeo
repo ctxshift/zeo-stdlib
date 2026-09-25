@@ -1,0 +1,146 @@
+use std;
+use std.reactor as reactor;
+use std.timer as timer;
+use std.time as time;
+
+fn check_sleep() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            var slot = std.task.storage(timer.sleep_for);
+            const running = std.task.start(&mut slot,
+                timer.sleep_for(&loop, time.duration_nanos(15000000), token));
+            const before = reactor.now_ms(&loop);
+            while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+            const after = reactor.now_ms(&loop);
+            match std.task.run(move running) {
+                Result.Ok => { return after - before >= 10; }
+                Result.Err(failure) => { return false; }
+            }
+        }
+    }
+}
+
+test "one-shot timer wakes the application loop" {
+    try std.testing.expect(check_sleep());
+}
+
+async fn borrowed_sleep(buffer: &mut Buffer, loop: &reactor.Loop,
+    token: CancelToken) -> Result<void, timer.TimerError> {
+    const result = await timer.sleep_for(loop, time.duration_nanos(1000000000), token);
+    { const view = std.mem.slice_mut(&mut *buffer); view[0] = 42; }
+    return result;
+}
+
+fn check_cancelled_borrow() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            var backing: [u8; 1] = [0];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 1, 0);
+            defer std.mem.release(move buffer);
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            var slot = std.task.storage(borrowed_sleep);
+            const running = std.task.start(&mut slot, borrowed_sleep(&mut buffer, &loop, token));
+            var ready = std.task.poll(&running);
+            std.cancel.request(&source);
+            while !ready { ready = std.task.poll(&running); if !ready { _ = reactor.wait(&loop, 100); } }
+            match std.task.run(move running) {
+                Result.Ok => { return false; }
+                Result.Err(failure) => {
+                    match failure.kind {
+                        timer.ErrorKind.Cancelled => {
+                            const view = std.mem.slice(&buffer);
+                            return view[0] == 42;
+                        }
+                        _ => { return false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "cancelled timer drains before a borrowed buffer is released" {
+    try std.testing.expect(check_cancelled_borrow());
+}
+
+async fn worker(loop: &reactor.Loop, token: CancelToken,
+    value: &mut i32, marker: i32) -> Result<i32, timer.TimerError> {
+    try await timer.sleep_for(loop, time.duration_nanos(5000000), token);
+    *value = marker;
+    return Result.Ok(marker);
+}
+
+async fn scope_three(loop: &reactor.Loop, first: &mut i32,
+    second: &mut i32, third: &mut i32) -> bool {
+    const source = std.cancel.source();
+    const token = std.cancel.token(&source);
+    const outcomes = await std.task.scoped(
+        worker(loop, token, &mut *first, 1),
+        worker(loop, token, &mut *second, 2),
+        worker(loop, token, &mut *third, 3),
+        &source);
+    var passed = true;
+    match outcomes.0 { Result.Ok(value) => { passed = passed && value == 1; } Result.Err(failure) => { passed = false; } }
+    match outcomes.1 { Result.Ok(value) => { passed = passed && value == 2; } Result.Err(failure) => { passed = false; } }
+    match outcomes.2 { Result.Ok(value) => { passed = passed && value == 3; } Result.Err(failure) => { passed = false; } }
+    return passed;
+}
+
+fn check_scope() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            var first = 0;
+            var second = 0;
+            var third = 0;
+            var slot = std.task.storage(scope_three);
+            const running = std.task.start(&mut slot,
+                scope_three(&loop, &mut first, &mut second, &mut third));
+            while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+            const passed = std.task.run(move running);
+            return passed && first == 1 && second == 2 && third == 3;
+        }
+    }
+}
+
+test "three scoped tasks share the wakeable loop" {
+    try std.testing.expect(check_scope());
+}
+
+fn check_deadline() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            match time.deadline(time.now(), time.duration_nanos(10000000)) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(target) => {
+                    var slot = std.task.storage(timer.sleep_until);
+                    const running = std.task.start(&mut slot,
+                        timer.sleep_until(&loop, target, token));
+                    while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+                    match std.task.run(move running) {
+                        Result.Ok => { return true; }
+                        Result.Err(failure) => { return false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "one-shot sleep until uses a monotonic deadline" {
+    try std.testing.expect(check_deadline());
+}

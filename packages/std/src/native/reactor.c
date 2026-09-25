@@ -22,12 +22,20 @@
 enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000, ZSTD_INVALID = -10001 };
 typedef struct ZLoop ZLoop;
 typedef struct ZSocket ZSocket;
+typedef struct ZTimer ZTimer;
 struct ZLoop {
     uv_loop_t uv;
     uv_timer_t wake;
     size_t sockets;
+    size_t timers;
     int wake_closed;
     int closing;
+};
+struct ZTimer {
+    uv_timer_t timer;
+    ZLoop *loop;
+    int status;
+    int closed;
 };
 struct ZSocket {
     uv_tcp_t tcp;
@@ -67,6 +75,10 @@ static void on_socket_close(uv_handle_t *handle) {
     ZSocket *socket = handle->data;
     socket->closed = 1;
 }
+static void on_timer_close(uv_handle_t *handle) {
+    ZTimer *timer = handle->data;
+    timer->closed = 1;
+}
 
 ZOpen zstd_loop_open(void) {
     ZLoop *loop = calloc(1, sizeof(*loop));
@@ -97,6 +109,8 @@ static void close_loop_handle(uv_handle_t *handle, void *unused) {
     ZLoop *loop = handle->loop->data;
     if (handle == (uv_handle_t *)&loop->wake)
         uv_close(handle, on_wake_close);
+    else if (handle->type == UV_TIMER)
+        uv_close(handle, on_timer_close);
     else
         uv_close(handle, on_socket_close);
 }
@@ -107,8 +121,55 @@ int32_t zstd_loop_close(ZLoop *loop) {
     uv_walk(&loop->uv, close_loop_handle, NULL);
     while (uv_loop_alive(&loop->uv)) uv_run(&loop->uv, UV_RUN_ONCE);
     int code = uv_loop_close(&loop->uv);
-    if (code == 0 && loop->sockets == 0) free(loop);
+    if (code == 0 && loop->sockets == 0 && loop->timers == 0) free(loop);
     return code;
+}
+
+static void on_sleep(uv_timer_t *handle) {
+    ZTimer *timer = handle->data;
+    timer->status = 0;
+    uv_close((uv_handle_t *)handle, on_timer_close);
+}
+
+ZOpen zstd_timer_start(ZLoop *loop, uint64_t milliseconds) {
+    if (loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    ZTimer *timer = calloc(1, sizeof(*timer));
+    if (!timer) return (ZOpen){NULL, ENOMEM, 0};
+    int code = uv_timer_init(&loop->uv, &timer->timer);
+    if (code < 0) { free(timer); return (ZOpen){NULL, code, 0}; }
+    timer->timer.data = timer;
+    timer->loop = loop;
+    timer->status = ZSTD_PENDING;
+    loop->timers++;
+    code = uv_timer_start(&timer->timer, on_sleep, milliseconds, 0);
+    if (code < 0) {
+        uv_close((uv_handle_t *)&timer->timer, on_timer_close);
+        while (!timer->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+        loop->timers--;
+        free(timer);
+        return (ZOpen){NULL, code, 0};
+    }
+    return (ZOpen){timer, 0, 0};
+}
+
+int32_t zstd_timer_status(ZTimer *timer) {
+    return timer->closed ? timer->status : ZSTD_PENDING;
+}
+int32_t zstd_timer_cancel(ZTimer *timer) {
+    if (timer->status != ZSTD_PENDING) return 0;
+    int code = uv_timer_stop(&timer->timer);
+    if (code < 0) return code;
+    timer->status = ZSTD_CANCELLED;
+    uv_close((uv_handle_t *)&timer->timer, on_timer_close);
+    return 0;
+}
+int32_t zstd_timer_release(ZTimer *timer) {
+    if (!timer->closed) return UV_EBUSY;
+    ZLoop *loop = timer->loop;
+    loop->timers--;
+    free(timer);
+    if (loop->closing && loop->timers == 0 && loop->sockets == 0) free(loop);
+    return 0;
 }
 
 static int address(const uint8_t *host, uintptr_t length, uint16_t port,
@@ -290,6 +351,6 @@ int32_t zstd_tcp_close(ZSocket *socket) {
     }
     loop->sockets--;
     free(socket);
-    if (loop->closing && loop->sockets == 0) free(loop);
+    if (loop->closing && loop->sockets == 0 && loop->timers == 0) free(loop);
     return 0;
 }
