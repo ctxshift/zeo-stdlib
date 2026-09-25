@@ -76,9 +76,9 @@ fn exchange(loop: &reactor.Loop, client: &mut tcp.Stream,
         }
         Result.Err(failure) => { return false; }
     }
-    var reply_write_slot = std.task.storage(tcp.write_some);
+    var reply_write_slot = std.task.storage(tcp.write_slice);
     const replying = std.task.start(&mut reply_write_slot,
-        tcp.write_some(&mut *server, loop, &mut output, 1000, token));
+        tcp.write_slice(&mut *server, loop, std.mem.slice(&output), 1000, token));
     while !std.task.poll(&replying) { _ = reactor.wait(loop, 100); }
     match std.task.run(move replying) {
         Result.Ok(count) => { if count != 4 { return false; } }
@@ -157,7 +157,7 @@ fn check_timeout() -> bool {
                     const token = std.cancel.token(&source);
                     var slot = std.task.storage(tcp.accept);
                     const accepting = std.task.start(&mut slot,
-                        tcp.accept(&mut server, &loop, 20, token));
+                        tcp.accept(&server, &loop, 20, token));
                     while !std.task.poll(&accepting) { _ = reactor.wait(&loop, 25); }
                     match std.task.run(move accepting) {
                         Result.Ok(peer) => { _ = tcp.close_stream(move peer); return false; }
@@ -191,7 +191,7 @@ fn check_echo() -> bool {
                     const connecting = std.task.start(&mut client_slot,
                         tcp.connect(&loop, "127.0.0.1", tcp.local_port(&server), 1000, token));
                     const accepting = std.task.start(&mut server_slot,
-                        tcp.accept(&mut server, &loop, 1000, token));
+                        tcp.accept(&server, &loop, 1000, token));
                     var client_ready = false;
                     var server_ready = false;
                     while !client_ready || !server_ready {

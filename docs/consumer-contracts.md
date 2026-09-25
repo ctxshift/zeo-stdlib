@@ -156,12 +156,15 @@ closes the loop. The pinned libuv 1.52.1 source can be rebuilt with
 
 `std.tcp.listen(loop, numeric_host, port, backlog)` binds an IPv4 or IPv6
 numeric address; port zero selects an ephemeral port, available through
-`local_port`. `accept`, `connect`, `read_some`, and `write_some` are async tasks.
+`local_port`. `accept`, `connect`, `read_some`, `write_some`, and `write_slice` are async tasks.
+Multiple cooperative accept tasks may share one listener on the same loop.
 Callers poll their running tasks, then call `std.reactor.wait` while pending;
 the native loop blocks rather than spinning. The tasks take an explicit
 `CancelToken` and an optional nonzero timeout in milliseconds. A zero timeout
 means no deadline. Cancellation and timeout return typed errors. `write_some`
-transfers at most 4096 bytes and reports the count; `read_some` reports a count
+transfers at most 4096 bytes and reports the count. `write_slice` has the same
+partial-write and cancellation rules for an immutable borrowed `Slice`, so a
+static response need not be copied into an owned buffer. `read_some` reports a count
 and EOF. A write that is cancelled retains its borrowed buffer until the
 native write callback completes. A read stop completes before its borrowed
 buffer is released. `close_stream` and `close_listener` consume their socket

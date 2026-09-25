@@ -80,7 +80,9 @@ pub fn listen(loop: &reactor.Loop, host: Text, port: u16, backlog: i32) -> Resul
 
 pub fn local_port(listener: &Listener) -> u16 { return (*listener).port; }
 
-pub async fn accept(listener: &mut Listener, loop: &reactor.Loop,
+// The native listener queues accepts on the single reactor thread. Multiple
+// cooperative tasks may wait on the same listener without borrowing it mutably.
+pub async fn accept(listener: &Listener, loop: &reactor.Loop,
     timeout_ms: u64, token: CancelToken) -> Result<Stream, TcpError> {
     const start = reactor.now_ms(loop);
     while true {
@@ -165,13 +167,14 @@ pub async fn read_some(stream: &mut Stream, loop: &reactor.Loop,
     return Result.Err(error(INVALID_ADDRESS));
 }
 
-pub async fn write_some(stream: &mut Stream, loop: &reactor.Loop,
-    source: &mut Buffer, timeout_ms: u64, token: CancelToken) -> Result<usize, TcpError> {
-    var length = buffer_length(&*source);
+async fn write_native(stream: &mut Stream, loop: &reactor.Loop,
+    pointer: RawPointer, size: usize, timeout_ms: u64,
+    token: CancelToken) -> Result<usize, TcpError> {
+    var length = size;
     if length == 0 { return Result.Ok(0); }
     if length > WRITE_CHUNK { length = WRITE_CHUNK; }
     var code: i32 = -1;
-    unsafe { code = zstd_tcp_write_begin((*stream).native, std.mem.raw(&mut *source), length); }
+    unsafe { code = zstd_tcp_write_begin((*stream).native, pointer, length); }
     if code != 0 { return Result.Err(error(code)); }
     const start = reactor.now_ms(loop);
     var stopping = false;
@@ -195,6 +198,22 @@ pub async fn write_some(stream: &mut Stream, loop: &reactor.Loop,
         await std.task.suspend();
     }
     return Result.Err(error(INVALID_ADDRESS));
+}
+
+pub async fn write_some(stream: &mut Stream, loop: &reactor.Loop,
+    source: &mut Buffer, timeout_ms: u64, token: CancelToken) -> Result<usize, TcpError> {
+    const length = buffer_length(&*source);
+    return await write_native(&mut *stream, loop, std.mem.raw(&mut *source), length,
+        timeout_ms, token);
+}
+
+// The slice borrow remains in this frame until the native write completes.
+pub async fn write_slice(stream: &mut Stream, loop: &reactor.Loop,
+    source: Slice, timeout_ms: u64, token: CancelToken) -> Result<usize, TcpError> {
+    const length = std.mem.len(source);
+    var pointer: RawPointer;
+    unsafe { pointer = std.mem.raw_slice(source); }
+    return await write_native(&mut *stream, loop, pointer, length, timeout_ms, token);
 }
 
 pub fn close_listener(listener: Listener) -> Result<void, TcpError> {
