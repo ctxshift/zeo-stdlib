@@ -29,6 +29,7 @@ typedef struct ZLoop ZLoop;
 typedef struct ZSocket ZSocket;
 typedef struct ZTimer ZTimer;
 typedef struct ZDns ZDns;
+typedef struct ZUdp ZUdp;
 struct ZLoop {
     uv_loop_t uv;
     uv_timer_t wake;
@@ -61,6 +62,22 @@ struct ZSocket {
     int closed;
     int listening;
 };
+struct ZUdp {
+    uv_udp_t udp;
+    uv_udp_send_t send;
+    ZLoop *loop;
+    uint8_t *receive_buffer;
+    size_t receive_capacity;
+    size_t received;
+    size_t sent;
+    char sender[64];
+    size_t sender_length;
+    uint16_t sender_port;
+    int receive_status;
+    int send_status;
+    int truncated;
+    int closed;
+};
 struct ZDns {
     uv_getaddrinfo_t request;
     ZLoop *loop;
@@ -72,6 +89,8 @@ struct ZDns {
 };
 typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
 typedef struct { uintptr_t count; int32_t code; int32_t eof; } ZIo;
+typedef struct { uintptr_t count; uintptr_t sender_length; int32_t code;
+                 uint16_t sender_port; int32_t truncated; } ZUdpReceive;
 typedef struct { uintptr_t count; int32_t family; int32_t code; } ZDnsEntry;
 typedef struct { int64_t seconds; int32_t nanoseconds; int32_t code; } ZUtcNow;
 
@@ -90,6 +109,10 @@ static void on_wake_close(uv_handle_t *handle) {
 }
 static void on_socket_close(uv_handle_t *handle) {
     ZSocket *socket = handle->data;
+    socket->closed = 1;
+}
+static void on_udp_close(uv_handle_t *handle) {
+    ZUdp *socket = handle->data;
     socket->closed = 1;
 }
 static void on_timer_close(uv_handle_t *handle) {
@@ -129,6 +152,8 @@ static void close_loop_handle(uv_handle_t *handle, void *unused) {
         uv_close(handle, on_wake_close);
     else if (handle->type == UV_TIMER)
         uv_close(handle, on_timer_close);
+    else if (handle->type == UV_UDP)
+        uv_close(handle, on_udp_close);
     else
         uv_close(handle, on_socket_close);
 }
@@ -370,6 +395,148 @@ int32_t zstd_tcp_close(ZSocket *socket) {
     loop->sockets--;
     free(socket);
     if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0) free(loop);
+    return 0;
+}
+
+static ZOpen udp_new(ZLoop *loop) {
+    if (loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    ZUdp *socket = calloc(1, sizeof(*socket));
+    if (!socket) return (ZOpen){NULL, UV_ENOMEM, 0};
+    int code = uv_udp_init(&loop->uv, &socket->udp);
+    if (code < 0) { free(socket); return (ZOpen){NULL, code, 0}; }
+    socket->udp.data = socket;
+    socket->send.data = socket;
+    socket->loop = loop;
+    loop->sockets++;
+    return (ZOpen){socket, 0, 0};
+}
+
+ZOpen zstd_udp_bind(ZLoop *loop, const uint8_t *host, uintptr_t length, uint16_t port) {
+    struct sockaddr_storage addr;
+    int code = address(host, length, port, &addr);
+    if (code < 0) return (ZOpen){NULL, code, 0};
+    ZOpen opened = udp_new(loop);
+    if (opened.code != 0) return opened;
+    ZUdp *socket = opened.handle;
+    code = uv_udp_bind(&socket->udp, (const struct sockaddr *)&addr, 0);
+    if (code == 0) {
+        int name_length = sizeof(addr);
+        code = uv_udp_getsockname(&socket->udp, (struct sockaddr *)&addr, &name_length);
+        if (code == 0) opened.port = addr.ss_family == AF_INET
+            ? ntohs(((struct sockaddr_in *)&addr)->sin_port)
+            : ntohs(((struct sockaddr_in6 *)&addr)->sin6_port);
+    }
+    if (code == 0) return opened;
+    uv_close((uv_handle_t *)&socket->udp, on_udp_close);
+    while (!socket->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+    loop->sockets--;
+    free(socket);
+    return (ZOpen){NULL, code, 0};
+}
+
+static void on_udp_send(uv_udp_send_t *request, int status) {
+    ZUdp *socket = request->data;
+    socket->send_status = status;
+}
+
+int32_t zstd_udp_send_begin(ZUdp *socket, const uint8_t *host, uintptr_t host_length,
+                            uint16_t port, uint8_t *source, uintptr_t length) {
+    if (socket->loop->closing || socket->send_status == ZSTD_PENDING ||
+        length > UINT_MAX) return ZSTD_INVALID;
+    struct sockaddr_storage addr;
+    int code = address(host, host_length, port, &addr);
+    if (code < 0) return code;
+    socket->sent = (size_t)length;
+    socket->send_status = ZSTD_PENDING;
+    uv_buf_t buffer = uv_buf_init((char *)source, (unsigned int)length);
+    code = uv_udp_send(&socket->send, &socket->udp, &buffer, 1,
+                       (const struct sockaddr *)&addr, on_udp_send);
+    if (code < 0) socket->send_status = code;
+    return code;
+}
+ZIo zstd_udp_send_status(ZUdp *socket) {
+    return (ZIo){socket->send_status == 0 ? socket->sent : 0, socket->send_status, 0};
+}
+int32_t zstd_udp_send_cancel(ZUdp *socket) {
+    if (socket->send_status != ZSTD_PENDING) return 0;
+    /* The caller retains its buffer until the callback completes. */
+    (void)uv_cancel((uv_req_t *)&socket->send);
+    return 0;
+}
+
+static void udp_alloc(uv_handle_t *handle, size_t suggested, uv_buf_t *result) {
+    ZUdp *socket = handle->data;
+    (void)suggested;
+    *result = uv_buf_init((char *)socket->receive_buffer,
+                          (unsigned int)socket->receive_capacity);
+}
+static void on_udp_receive(uv_udp_t *handle, ssize_t count, const uv_buf_t *buffer,
+                           const struct sockaddr *from, unsigned flags) {
+    ZUdp *socket = handle->data;
+    (void)buffer;
+    if (count == 0 && !from) return;
+    socket->receive_status = count < 0 ? (int)count : 0;
+    socket->received = count < 0 ? 0 : (size_t)count;
+    socket->truncated = (flags & UV_UDP_PARTIAL) != 0;
+    socket->sender_length = 0;
+    socket->sender_port = 0;
+    if (from && count >= 0) {
+        int code;
+        if (from->sa_family == AF_INET) {
+            const struct sockaddr_in *ipv4 = (const struct sockaddr_in *)from;
+            code = uv_ip4_name(ipv4, socket->sender, sizeof(socket->sender));
+            socket->sender_port = ntohs(ipv4->sin_port);
+        } else {
+            const struct sockaddr_in6 *ipv6 = (const struct sockaddr_in6 *)from;
+            code = uv_ip6_name(ipv6, socket->sender, sizeof(socket->sender));
+            socket->sender_port = ntohs(ipv6->sin6_port);
+        }
+        if (code < 0) socket->receive_status = code;
+        else socket->sender_length = strlen(socket->sender);
+    }
+    uv_udp_recv_stop(handle);
+    socket->receive_buffer = NULL;
+}
+int32_t zstd_udp_receive_begin(ZUdp *socket, uint8_t *target, uintptr_t capacity) {
+    if (socket->loop->closing || socket->receive_status == ZSTD_PENDING ||
+        !target || capacity == 0 || capacity > UINT_MAX) return ZSTD_INVALID;
+    socket->receive_buffer = target;
+    socket->receive_capacity = (size_t)capacity;
+    socket->receive_status = ZSTD_PENDING;
+    socket->received = 0;
+    int code = uv_udp_recv_start(&socket->udp, udp_alloc, on_udp_receive);
+    if (code < 0) { socket->receive_buffer = NULL; socket->receive_status = code; }
+    return code;
+}
+ZUdpReceive zstd_udp_receive_status(ZUdp *socket, uint8_t *sender, uintptr_t capacity) {
+    if (socket->receive_status == 0 && socket->sender_length > capacity)
+        return (ZUdpReceive){socket->received, socket->sender_length,
+                             ZSTD_INVALID, socket->sender_port, socket->truncated};
+    if (socket->receive_status == 0 && socket->sender_length)
+        memcpy(sender, socket->sender, socket->sender_length);
+    return (ZUdpReceive){socket->received, socket->sender_length,
+                         socket->receive_status, socket->sender_port, socket->truncated};
+}
+int32_t zstd_udp_receive_cancel(ZUdp *socket) {
+    if (socket->receive_status != ZSTD_PENDING) return 0;
+    int code = uv_udp_recv_stop(&socket->udp);
+    if (code < 0) return code;
+    socket->receive_buffer = NULL;
+    socket->receive_status = ZSTD_CANCELLED;
+    return 0;
+}
+int32_t zstd_udp_close(ZUdp *socket) {
+    ZLoop *loop = socket->loop;
+    if (socket->receive_status == ZSTD_PENDING || socket->send_status == ZSTD_PENDING)
+        return UV_EBUSY;
+    if (!loop->closing) {
+        uv_close((uv_handle_t *)&socket->udp, on_udp_close);
+        while (!socket->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+    }
+    loop->sockets--;
+    free(socket);
+    if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0)
+        free(loop);
     return 0;
 }
 

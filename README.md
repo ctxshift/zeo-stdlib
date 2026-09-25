@@ -64,7 +64,13 @@ source. Portable projects omit both the dependency and import, with no
 compiler-repository script or imports compiler implementation code. The public
 `std.console` module provides `print`, `println`, `eprint`, and `eprintln` for
 UTF-8 Text. Output uses fixed local storage and reports native write errors.
-File interfaces remain planned.
+`std.udp` exposes owned sockets through `bind`, `send_to`, `receive_from`, and
+consuming `close`. A bound socket reports its actual port through `local_port`.
+Send and receive use the application-owned `std.reactor.Loop`; callers provide
+payload and sender-address storage, a cancellation token, and a timeout. The
+receive result includes the sender address length and port. A short payload
+buffer reports a typed truncation error, and sender-address storage is checked
+before receiving a datagram.
 
 The [MVP specification](docs/mvp-spec.md) defines the developer stories,
 implementation decisions, and release tests. The [scope and release proof](docs/mvp-scope.md)
