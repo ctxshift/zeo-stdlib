@@ -1,8 +1,8 @@
 # WASI 0.3 library backend plan
 
-Status: planned. The approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
-defines the build, WIT, host, and validation contract. This document records
-the library boundary; no WASI backend is implemented yet.
+Status: Core backend implemented; hosted std and HTTP backends planned. The
+approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
+defines the build, WIT, host, and validation contract.
 
 Core algorithms should remain source-compatible where their semantics do not
 depend on the host. Its native decimal conversion helpers must compile and
@@ -10,6 +10,15 @@ pass the same numeric and allocation tests on wasm32. Hosted `std` and `http`
 need target-selected implementations: WASI imports for console, process,
 clocks, random, preopened files, async I/O, sockets, and HTTP. A component
 must never link the current Windows/Linux libuv or libcurl assets.
+
+Core declares its portable decimal C sources in `native-sources` for hosts and
+`wasi-sources` for components. Zeo compiles the latter with the pinned WASI SDK
+and permits Core's package-local C declarations to bind those shims. The
+independent [WASI Core consumer](../tests/wasi-core-consumer/package.toml)
+exercises float boundaries, bounded allocation, JSON ownership, URL and path
+operations, and named guest tests. Run `zeo lock`, `zeo test --target app`, and
+`zeo run --target app` from that project using a compiler with `wasi-sources`
+support. Host C assets are excluded from component links.
 
 Keep Zeo ownership visible at the public API. WIT owned resources consume
 owners, borrowed handles stay within their scope, and streamed operations

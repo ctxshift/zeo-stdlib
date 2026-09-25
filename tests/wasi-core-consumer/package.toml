@@ -1,0 +1,14 @@
+manifest-version = 1
+
+[package]
+name = "wasi-core-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+core = { path = "../../packages/core" }
+
+[targets.app]
+kind = "component"
+root-module = "app"
+world = "wasi:cli/command@0.3.0"

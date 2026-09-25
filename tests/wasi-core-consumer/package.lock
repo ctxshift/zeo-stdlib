@@ -1,0 +1,21 @@
+lock-version = 1
+root = "wasi-core-consumer@editable:4b019aa0cc32608cabd7c7818d31d3fce374fa5ed9252cdcc63159a96d6cf4d4"
+
+[[packages]]
+id = "wasi-core-consumer@editable:4b019aa0cc32608cabd7c7818d31d3fce374fa5ed9252cdcc63159a96d6cf4d4"
+name = "wasi-core-consumer"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.2.0"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]

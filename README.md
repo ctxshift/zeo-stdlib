@@ -78,3 +78,10 @@ implementation decisions, and release tests. The [scope and release proof](docs/
 summarize the planned Core, hosted, and HTTP packages and staged preview path.
 The [consumer contracts](docs/consumer-contracts.md) show the current public
 package examples and reproducible compiler gaps.
+
+For WASI Preview 3, Core selects its portable decimal C helpers through
+`wasi-sources`. The [independent WASI Core consumer](tests/wasi-core-consumer/package.toml)
+runs a command component and named guest tests on Windows and WSL. From that
+directory, use `zeo lock`, `zeo test --target app --locked`, and
+`zeo run --target app --locked` after `zeo setup wasm`. Hosted `std` and `http`
+WASI backends are still being built; see the [backend plan](docs/wasi-backends.md).
