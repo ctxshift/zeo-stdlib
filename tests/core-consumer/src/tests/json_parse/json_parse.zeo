@@ -1,0 +1,82 @@
+use core;
+use core.json as json;
+use core.buffer as buffers;
+use core.vector as vectors;
+use core.bytes as byte_ops;
+
+fn limits() -> json.Limits {
+    return new json.Limits { max_input_bytes: 64, max_depth: 4, max_nodes: 8, max_text_bytes: 16 };
+}
+
+fn check_fixed_parse() -> Result<bool, AllocError> {
+    var slots = [core.region.storage(json.Node); 2];
+    var backing: [u8; 8] = [0; 8];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    const text = try buffers.fixed(&mut allocator, 0);
+    const storage = new json.Value {
+        nodes: new vectors.Vec<json.Node> { data: core.storage.fixed(&mut slots) },
+        text: move text,
+        root: Option.None,
+    };
+    match json.parse("{\"n\":1}", move storage, limits()) {
+        Result.Err(failure) => { return Result.Ok(false); }
+        Result.Ok(value) => {
+            var passed = false;
+            match json.root(&value) {
+                Option.Some(parent) => {
+                    match json.first(&value, parent) {
+                        Option.Some(child) => {
+                            match json.spelling(&value, child) {
+                                Result.Ok(found) => {
+                                    match found {
+                                        Option.Some(number) => { passed = byte_ops.equal(core.text.bytes(number), core.text.bytes("1")); }
+                                        Option.None => {}
+                                    }
+                                }
+                                Result.Err(failure) => {}
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                Option.None => {}
+            }
+            json.release(move value);
+            return Result.Ok(passed);
+        }
+    }
+}
+
+fn check_fixed_failure() -> Result<bool, AllocError> {
+    var slots = [core.region.storage(json.Node); 1];
+    var backing: [u8; 2] = [0; 2];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    const text = try buffers.fixed(&mut allocator, 0);
+    const storage = new json.Value {
+        nodes: new vectors.Vec<json.Node> { data: core.storage.fixed(&mut slots) },
+        text: move text,
+        root: Option.None,
+    };
+    match json.parse("{\"long\":1}", move storage, limits()) {
+        Result.Ok(value) => { json.release(move value); return Result.Ok(false); }
+        Result.Err(failure) => {
+            match failure.kind {
+                json.ErrorKind.OutOfMemory => { return Result.Ok(true); }
+                _ => { return Result.Ok(false); }
+            }
+        }
+    }
+}
+
+test "external fixed JSON parser owns values and releases on failure" {
+    match check_fixed_parse() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+    match check_fixed_failure() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}

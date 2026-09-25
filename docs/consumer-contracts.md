@@ -17,12 +17,19 @@ C-compatible string. The hosted console tests exercise UTF-8 stdout and stderr
 and an observable native write failure. The hosted file consumer exercises
 streaming I/O and bounded whole-file reads.
 
-The independent Core consumer also builds a representative JSON Value with a
-generic atom enum, typed node vector, and owned byte storage. Fixed storage
-reports failed node and byte growth without losing existing values. Heap
-storage grows both, retains an exact number spelling after its source buffer
-is released, and explicitly releases every owner. JSON parsing and validation
-are a separate library capability.
+The independent Core consumer also parses JSON through `core.json`. A caller
+supplies an empty `json.Value` backed by fixed storage or creates one with
+`json.heap(allocator, node_capacity, text_capacity)`. `json.parse` consumes
+that storage and returns an owned tree. It copies object keys, decoded strings,
+and exact number spellings, so the input buffer may be released after parsing.
+The caller releases the returned tree with `json.release` before ending its
+allocator. Parsing releases the supplied storage on error. `json.Limits`
+requires explicit input byte, nesting depth, node count, and copied text byte
+limits; nesting is also capped at 128 to bound parser stack use. Duplicate
+decoded object keys, malformed JSON, and invalid Unicode escapes return a
+`ParseError` with an input byte offset. `json.root`, `first`, and `next` traverse
+nodes; `key` and `spelling` return borrowed text views tied to the tree.
+Serialization is a separate library capability.
 
 After configuring a C11 toolchain, these commands check and run the examples:
 

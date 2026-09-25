@@ -1,0 +1,416 @@
+use core;
+use vector as vectors;
+use buffer as bytes;
+use bytes as byte_ops;
+
+const NO_BYTE: u8 = 0;
+const QUOTE: u8 = b'"';
+const BACKSLASH: u8 = b'\\';
+const ZERO: u8 = b'0';
+const NINE: u8 = b'9';
+const MAX_RECURSION_DEPTH: usize = 128;
+
+pub enum Kind { Null, Boolean, Number, String, Array, Object }
+pub enum ErrorKind { Invalid, DuplicateKey, DepthLimit, SizeLimit, OutOfMemory }
+pub struct ParseError { pub kind: ErrorKind, pub offset: usize }
+pub struct Limits {
+    pub max_input_bytes: usize,
+    pub max_depth: usize,
+    pub max_nodes: usize,
+    pub max_text_bytes: usize,
+}
+pub struct Span { pub start: usize, pub length: usize }
+pub struct Node {
+    kind: Kind,
+    boolean: bool,
+    key: Option<Span>,
+    text: Option<Span>,
+    first: Option<usize>,
+    last: Option<usize>,
+    next: Option<usize>,
+}
+pub struct Value { pub nodes: vectors.Vec<Node>, pub text: bytes.ByteBuffer, pub root: Option<usize> }
+struct Cursor { offset: usize }
+
+fn error(kind: ErrorKind, offset: usize) -> ParseError {
+    return new ParseError { kind: kind, offset: offset };
+}
+
+pub fn heap(allocator: &HeapAllocator, node_capacity: usize, text_capacity: usize) -> Result<Value, AllocError> {
+    const node_storage: VectorStorage<Node> = try core.storage.heap(allocator, node_capacity);
+    match bytes.heap(allocator, text_capacity) {
+        Result.Ok(text) => {
+            return Result.Ok(new Value {
+                nodes: new vectors.Vec<Node> { data: move node_storage },
+                text: move text,
+                root: Option.None,
+            });
+        }
+        Result.Err(failure) => { core.storage.end(move node_storage); return Result.Err(failure); }
+    }
+}
+
+pub fn release(value: Value) -> void {
+    var owner = move value;
+    while vectors.len::<Node>(&owner.nodes) > 0 {
+        match vectors.pop::<Node>(&mut owner.nodes) {
+            Option.Some(node) => {}
+            Option.None => {}
+        }
+    }
+    vectors.release::<Node>(move owner.nodes);
+    bytes.release(move owner.text);
+}
+
+pub fn root(value: &Value) -> Option<usize> { return (*value).root; }
+pub fn kind(value: &Value, index: usize) -> Kind { return (*vectors.get::<Node>(&(*value).nodes, index)).kind; }
+pub fn first(value: &Value, index: usize) -> Option<usize> { return (*vectors.get::<Node>(&(*value).nodes, index)).first; }
+pub fn next(value: &Value, index: usize) -> Option<usize> { return (*vectors.get::<Node>(&(*value).nodes, index)).next; }
+pub fn boolean(value: &Value, index: usize) -> bool { return (*vectors.get::<Node>(&(*value).nodes, index)).boolean; }
+
+fn span_slice<'a>(value: &'a Value, span: Span) -> Slice<'a> {
+    const view = bytes.view(&(*value).text);
+    return core.mem.subslice(view, span.start, span.length);
+}
+
+pub fn key<'a>(value: &'a Value, index: usize) -> Result<Option<Text<'a>>, TextError> {
+    match (*vectors.get::<Node>(&(*value).nodes, index)).key {
+        Option.Some(span) => { return Result.Ok(Option.Some(try core.text.validate(span_slice(value, span)))); }
+        Option.None => { return Result.Ok(Option.None); }
+    }
+}
+
+pub fn spelling<'a>(value: &'a Value, index: usize) -> Result<Option<Text<'a>>, TextError> {
+    match (*vectors.get::<Node>(&(*value).nodes, index)).text {
+        Option.Some(span) => { return Result.Ok(Option.Some(try core.text.validate(span_slice(value, span)))); }
+        Option.None => { return Result.Ok(Option.None); }
+    }
+}
+
+fn skip_space(input: Slice, cursor: &mut Cursor) -> void {
+    while (*cursor).offset < core.mem.len(input) {
+        const byte = input[(*cursor).offset];
+        if byte != b' ' && byte != b'\t' && byte != b'\n' && byte != b'\r' { return; }
+        (*cursor).offset = (*cursor).offset + 1;
+    }
+}
+
+fn current(input: Slice, cursor: &Cursor) -> u8 {
+    if (*cursor).offset >= core.mem.len(input) { return NO_BYTE; }
+    return input[(*cursor).offset];
+}
+
+fn add_node(value: &mut Value, kind: Kind, key_span: Option<Span>, limits: &Limits, offset: usize) -> Result<usize, ParseError> {
+    const index = vectors.len::<Node>(&(*value).nodes);
+    if index >= (*limits).max_nodes { return Result.Err(error(ErrorKind.SizeLimit, offset)); }
+    const node = new Node {
+        kind: kind, boolean: false, key: key_span, text: Option.None,
+        first: Option.None, last: Option.None, next: Option.None,
+    };
+    match vectors.push::<Node>(&mut (*value).nodes, move node) {
+        Result.Ok => { return Result.Ok(index); }
+        Result.Err(unused) => { return Result.Err(error(ErrorKind.OutOfMemory, offset)); }
+    }
+}
+
+fn link(value: &mut Value, parent: usize, child: usize) -> void {
+    const previous = (*vectors.get::<Node>(&(*value).nodes, parent)).last;
+    match previous {
+        Option.Some(index) => { (*vectors.get_mut::<Node>(&mut (*value).nodes, index)).next = Option.Some(child); }
+        Option.None => { (*vectors.get_mut::<Node>(&mut (*value).nodes, parent)).first = Option.Some(child); }
+    }
+    (*vectors.get_mut::<Node>(&mut (*value).nodes, parent)).last = Option.Some(child);
+}
+
+fn append_byte(value: &mut Value, byte: u8, limits: &Limits, offset: usize) -> Result<void, ParseError> {
+    if bytes.len(&(*value).text) >= (*limits).max_text_bytes { return Result.Err(error(ErrorKind.SizeLimit, offset)); }
+    match bytes.push(&mut (*value).text, byte) {
+        Result.Ok => { return Result.Ok; }
+        Result.Err(failure) => { return Result.Err(error(ErrorKind.OutOfMemory, offset)); }
+    }
+}
+
+fn append_range(value: &mut Value, input: Slice, start: usize, end: usize, limits: &Limits) -> Result<Span, ParseError> {
+    const length = end - start;
+    const offset = bytes.len(&(*value).text);
+    if offset > (*limits).max_text_bytes || length > (*limits).max_text_bytes - offset {
+        return Result.Err(error(ErrorKind.SizeLimit, start));
+    }
+    match bytes.append(&mut (*value).text, core.mem.subslice(input, start, length)) {
+        Result.Ok => { return Result.Ok(new Span { start: offset, length: length }); }
+        Result.Err(failure) => { return Result.Err(error(ErrorKind.OutOfMemory, start)); }
+    }
+}
+
+fn consume(input: Slice, cursor: &mut Cursor, expected: Slice) -> bool {
+    const length = core.mem.len(expected);
+    if length > core.mem.len(input) - (*cursor).offset { return false; }
+    if !byte_ops.equal(core.mem.subslice(input, (*cursor).offset, length), expected) { return false; }
+    (*cursor).offset = (*cursor).offset + length;
+    return true;
+}
+
+pub fn parse(input: Text, storage: Value, limits: Limits) -> Result<Value, ParseError> {
+    var value = move storage;
+    const source = core.text.bytes(input);
+    if vectors.len::<Node>(&value.nodes) != 0 || bytes.len(&value.text) != 0 {
+        release(move value);
+        return Result.Err(error(ErrorKind.Invalid, 0));
+    }
+    match value.root {
+        Option.Some(index) => {
+            release(move value);
+            return Result.Err(error(ErrorKind.Invalid, 0));
+        }
+        Option.None => {}
+    }
+    if core.mem.len(source) > limits.max_input_bytes {
+        release(move value);
+        return Result.Err(error(ErrorKind.SizeLimit, limits.max_input_bytes));
+    }
+    var cursor = new Cursor { offset: 0 };
+    skip_space(source, &mut cursor);
+    const result = parse_value(source, &mut cursor, &mut value, Option.None, 1, &limits);
+    match result {
+        Result.Ok(index) => {
+            skip_space(source, &mut cursor);
+            if cursor.offset == core.mem.len(source) {
+                value.root = Option.Some(index);
+                return Result.Ok(move value);
+            }
+            release(move value);
+            return Result.Err(error(ErrorKind.Invalid, cursor.offset));
+        }
+        Result.Err(failure) => { release(move value); return Result.Err(failure); }
+    }
+}
+
+fn parse_value(input: Slice, cursor: &mut Cursor, value: &mut Value, key_span: Option<Span>, depth: usize, limits: &Limits) -> Result<usize, ParseError> {
+    if depth > (*limits).max_depth || depth > MAX_RECURSION_DEPTH { return Result.Err(error(ErrorKind.DepthLimit, (*cursor).offset)); }
+    skip_space(input, &mut *cursor);
+    const start = (*cursor).offset;
+    const byte = current(input, &*cursor);
+    if byte == b'{' { return parse_object(input, &mut *cursor, &mut *value, key_span, depth, limits); }
+    if byte == b'[' { return parse_array(input, &mut *cursor, &mut *value, key_span, depth, limits); }
+    if byte == QUOTE {
+        const span = try parse_string(input, &mut *cursor, &mut *value, limits);
+        const index = try add_node(&mut *value, Kind.String, key_span, limits, start);
+        (*vectors.get_mut::<Node>(&mut (*value).nodes, index)).text = Option.Some(span);
+        return Result.Ok(index);
+    }
+    if byte == b't' || byte == b'f' || byte == b'n' { return parse_literal(input, &mut *cursor, &mut *value, key_span, limits); }
+    if byte == b'-' || (byte >= ZERO && byte <= NINE) {
+        const span = try parse_number(input, &mut *cursor, &mut *value, limits);
+        const index = try add_node(&mut *value, Kind.Number, key_span, limits, start);
+        (*vectors.get_mut::<Node>(&mut (*value).nodes, index)).text = Option.Some(span);
+        return Result.Ok(index);
+    }
+    return Result.Err(error(ErrorKind.Invalid, start));
+}
+
+fn parse_literal(input: Slice, cursor: &mut Cursor, value: &mut Value, key_span: Option<Span>, limits: &Limits) -> Result<usize, ParseError> {
+    const start = (*cursor).offset;
+    const byte = current(input, &*cursor);
+    var kind = Kind.Null;
+    var boolean = false;
+    if byte == b't' {
+        if !consume(input, &mut *cursor, core.text.bytes("true")) { return Result.Err(error(ErrorKind.Invalid, start)); }
+        kind = Kind.Boolean;
+        boolean = true;
+    } else if byte == b'f' {
+        if !consume(input, &mut *cursor, core.text.bytes("false")) { return Result.Err(error(ErrorKind.Invalid, start)); }
+        kind = Kind.Boolean;
+    } else {
+        if !consume(input, &mut *cursor, core.text.bytes("null")) { return Result.Err(error(ErrorKind.Invalid, start)); }
+    }
+    const index = try add_node(&mut *value, kind, key_span, limits, start);
+    (*vectors.get_mut::<Node>(&mut (*value).nodes, index)).boolean = boolean;
+    return Result.Ok(index);
+}
+
+fn digit(byte: u8) -> bool { return byte >= ZERO && byte <= NINE; }
+
+fn digits(input: Slice, cursor: &mut Cursor) -> bool {
+    const start = (*cursor).offset;
+    while digit(current(input, &*cursor)) { (*cursor).offset = (*cursor).offset + 1; }
+    return (*cursor).offset > start;
+}
+
+fn parse_number(input: Slice, cursor: &mut Cursor, value: &mut Value, limits: &Limits) -> Result<Span, ParseError> {
+    const start = (*cursor).offset;
+    if current(input, &*cursor) == b'-' { (*cursor).offset = (*cursor).offset + 1; }
+    if current(input, &*cursor) == ZERO {
+        (*cursor).offset = (*cursor).offset + 1;
+        if digit(current(input, &*cursor)) { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+    } else if !digits(input, &mut *cursor) { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+    if current(input, &*cursor) == b'.' {
+        (*cursor).offset = (*cursor).offset + 1;
+        if !digits(input, &mut *cursor) { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+    }
+    const exponent = current(input, &*cursor);
+    if exponent == b'e' || exponent == b'E' {
+        (*cursor).offset = (*cursor).offset + 1;
+        const sign = current(input, &*cursor);
+        if sign == b'+' || sign == b'-' { (*cursor).offset = (*cursor).offset + 1; }
+        if !digits(input, &mut *cursor) { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+    }
+    return append_range(&mut *value, input, start, (*cursor).offset, limits);
+}
+
+fn hex(byte: u8) -> Option<u32> {
+    if digit(byte) { return Option.Some(core.num.assert_exact(u32, byte - ZERO)); }
+    if byte >= b'a' && byte <= b'f' { return Option.Some(core.num.assert_exact(u32, byte - b'a') + 10); }
+    if byte >= b'A' && byte <= b'F' { return Option.Some(core.num.assert_exact(u32, byte - b'A') + 10); }
+    return Option.None;
+}
+
+fn read_hex(input: Slice, cursor: &mut Cursor) -> Result<u32, ParseError> {
+    var result: u32 = 0;
+    var count: usize = 0;
+    while count < 4 {
+        const offset = (*cursor).offset;
+        match hex(current(input, &*cursor)) {
+            Option.Some(value) => { result = result * 16 + value; }
+            Option.None => { return Result.Err(error(ErrorKind.Invalid, offset)); }
+        }
+        (*cursor).offset = offset + 1;
+        count = count + 1;
+    }
+    return Result.Ok(result);
+}
+
+fn append_scalar(value: &mut Value, scalar: u32, limits: &Limits, offset: usize) -> Result<void, ParseError> {
+    if scalar < 128 { return append_byte(&mut *value, core.num.assert_exact(u8, scalar), limits, offset); }
+    if scalar < 2048 {
+        try append_byte(&mut *value, core.num.assert_exact(u8, 192 + scalar / 64), limits, offset);
+        return append_byte(&mut *value, core.num.assert_exact(u8, 128 + scalar % 64), limits, offset);
+    }
+    if scalar < 65536 {
+        try append_byte(&mut *value, core.num.assert_exact(u8, 224 + scalar / 4096), limits, offset);
+        try append_byte(&mut *value, core.num.assert_exact(u8, 128 + (scalar / 64) % 64), limits, offset);
+        return append_byte(&mut *value, core.num.assert_exact(u8, 128 + scalar % 64), limits, offset);
+    }
+    try append_byte(&mut *value, core.num.assert_exact(u8, 240 + scalar / 262144), limits, offset);
+    try append_byte(&mut *value, core.num.assert_exact(u8, 128 + (scalar / 4096) % 64), limits, offset);
+    try append_byte(&mut *value, core.num.assert_exact(u8, 128 + (scalar / 64) % 64), limits, offset);
+    return append_byte(&mut *value, core.num.assert_exact(u8, 128 + scalar % 64), limits, offset);
+}
+
+fn escaped_unicode(input: Slice, cursor: &mut Cursor, value: &mut Value, limits: &Limits) -> Result<void, ParseError> {
+    var scalar = try read_hex(input, &mut *cursor);
+    if scalar >= 55296 && scalar <= 56319 {
+        const offset = (*cursor).offset;
+        if current(input, &*cursor) != BACKSLASH { return Result.Err(error(ErrorKind.Invalid, offset)); }
+        (*cursor).offset = offset + 1;
+        if current(input, &*cursor) != b'u' { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+        (*cursor).offset = (*cursor).offset + 1;
+        const low = try read_hex(input, &mut *cursor);
+        if low < 56320 || low > 57343 { return Result.Err(error(ErrorKind.Invalid, offset)); }
+        scalar = 65536 + (scalar - 55296) * 1024 + (low - 56320);
+    } else if scalar >= 56320 && scalar <= 57343 {
+        return Result.Err(error(ErrorKind.Invalid, (*cursor).offset));
+    }
+    return append_scalar(&mut *value, scalar, limits, (*cursor).offset);
+}
+
+fn escaped(input: Slice, cursor: &mut Cursor, value: &mut Value, limits: &Limits) -> Result<void, ParseError> {
+    const offset = (*cursor).offset;
+    const byte = current(input, &*cursor);
+    if byte == NO_BYTE { return Result.Err(error(ErrorKind.Invalid, offset)); }
+    (*cursor).offset = offset + 1;
+    if byte == b'u' { return escaped_unicode(input, &mut *cursor, &mut *value, limits); }
+    if byte == QUOTE || byte == BACKSLASH || byte == b'/' { return append_byte(&mut *value, byte, limits, offset); }
+    if byte == b'b' { return append_byte(&mut *value, 8, limits, offset); }
+    if byte == b'f' { return append_byte(&mut *value, 12, limits, offset); }
+    if byte == b'n' { return append_byte(&mut *value, b'\n', limits, offset); }
+    if byte == b'r' { return append_byte(&mut *value, b'\r', limits, offset); }
+    if byte == b't' { return append_byte(&mut *value, b'\t', limits, offset); }
+    return Result.Err(error(ErrorKind.Invalid, offset));
+}
+
+fn parse_string(input: Slice, cursor: &mut Cursor, value: &mut Value, limits: &Limits) -> Result<Span, ParseError> {
+    const start = bytes.len(&(*value).text);
+    (*cursor).offset = (*cursor).offset + 1;
+    while (*cursor).offset < core.mem.len(input) {
+        const offset = (*cursor).offset;
+        const byte = input[offset];
+        (*cursor).offset = offset + 1;
+        if byte == QUOTE { return Result.Ok(new Span { start: start, length: bytes.len(&(*value).text) - start }); }
+        if byte == BACKSLASH { try escaped(input, &mut *cursor, &mut *value, limits); }
+        else if byte < 32 { return Result.Err(error(ErrorKind.Invalid, offset)); }
+        else { try append_byte(&mut *value, byte, limits, offset); }
+    }
+    return Result.Err(error(ErrorKind.Invalid, (*cursor).offset));
+}
+
+fn parse_array(input: Slice, cursor: &mut Cursor, value: &mut Value, key_span: Option<Span>, depth: usize, limits: &Limits) -> Result<usize, ParseError> {
+    const start = (*cursor).offset;
+    (*cursor).offset = start + 1;
+    const parent = try add_node(&mut *value, Kind.Array, key_span, limits, start);
+    skip_space(input, &mut *cursor);
+    if current(input, &*cursor) == b']' {
+        (*cursor).offset = (*cursor).offset + 1;
+        return Result.Ok(parent);
+    }
+    while true {
+        const child = try parse_value(input, &mut *cursor, &mut *value, Option.None, depth + 1, limits);
+        link(&mut *value, parent, child);
+        skip_space(input, &mut *cursor);
+        const separator = current(input, &*cursor);
+        if separator == b']' { (*cursor).offset = (*cursor).offset + 1; return Result.Ok(parent); }
+        if separator != b',' { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+        (*cursor).offset = (*cursor).offset + 1;
+        skip_space(input, &mut *cursor);
+    }
+    return Result.Err(error(ErrorKind.Invalid, (*cursor).offset));
+}
+
+fn duplicate_key(value: &Value, parent: usize, key_span: Span) -> bool {
+    var child = (*vectors.get::<Node>(&(*value).nodes, parent)).first;
+    while true {
+        match child {
+            Option.None => { return false; }
+            Option.Some(index) => {
+                const node = vectors.get::<Node>(&(*value).nodes, index);
+                match (*node).key {
+                    Option.Some(previous) => {
+                        if byte_ops.equal(span_slice(value, previous), span_slice(value, key_span)) { return true; }
+                    }
+                    Option.None => {}
+                }
+                child = (*node).next;
+            }
+        }
+    }
+    return false;
+}
+
+fn parse_object(input: Slice, cursor: &mut Cursor, value: &mut Value, key_span: Option<Span>, depth: usize, limits: &Limits) -> Result<usize, ParseError> {
+    const start = (*cursor).offset;
+    (*cursor).offset = start + 1;
+    const parent = try add_node(&mut *value, Kind.Object, key_span, limits, start);
+    skip_space(input, &mut *cursor);
+    if current(input, &*cursor) == b'}' {
+        (*cursor).offset = (*cursor).offset + 1;
+        return Result.Ok(parent);
+    }
+    while true {
+        skip_space(input, &mut *cursor);
+        const key_offset = (*cursor).offset;
+        if current(input, &*cursor) != QUOTE { return Result.Err(error(ErrorKind.Invalid, key_offset)); }
+        const member_key = try parse_string(input, &mut *cursor, &mut *value, limits);
+        if duplicate_key(&*value, parent, member_key) { return Result.Err(error(ErrorKind.DuplicateKey, key_offset)); }
+        skip_space(input, &mut *cursor);
+        if current(input, &*cursor) != b':' { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+        (*cursor).offset = (*cursor).offset + 1;
+        const child = try parse_value(input, &mut *cursor, &mut *value, Option.Some(member_key), depth + 1, limits);
+        link(&mut *value, parent, child);
+        skip_space(input, &mut *cursor);
+        const separator = current(input, &*cursor);
+        if separator == b'}' { (*cursor).offset = (*cursor).offset + 1; return Result.Ok(parent); }
+        if separator != b',' { return Result.Err(error(ErrorKind.Invalid, (*cursor).offset)); }
+        (*cursor).offset = (*cursor).offset + 1;
+        skip_space(input, &mut *cursor);
+    }
+    return Result.Err(error(ErrorKind.Invalid, (*cursor).offset));
+}

@@ -1,0 +1,194 @@
+use core;
+use json;
+use buffer as bytes;
+use bytes as byte_ops;
+
+fn limits() -> json.Limits {
+    return new json.Limits { max_input_bytes: 256, max_depth: 8, max_nodes: 16, max_text_bytes: 128 };
+}
+
+fn parse_boolean() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    const storage = try json.heap(&allocator, 0, 0);
+    const limits = new json.Limits { max_input_bytes: 32, max_depth: 4, max_nodes: 8, max_text_bytes: 32 };
+    match json.parse("true", move storage, limits) {
+        Result.Ok(value) => {
+            var passed = false;
+            match json.root(&value) {
+                Option.Some(index) => {
+                    match json.kind(&value, index) {
+                        json.Kind.Boolean => { passed = json.boolean(&value, index); }
+                        _ => {}
+                    }
+                }
+                Option.None => {}
+            }
+            json.release(move value);
+            return Result.Ok(passed);
+        }
+        Result.Err(failure) => { return Result.Ok(false); }
+    }
+}
+
+test "owned JSON boolean" {
+    match parse_boolean() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}
+
+fn text_equals(actual: Result<Option<Text>, TextError>, expected: Text) -> bool {
+    match actual {
+        Result.Ok(found) => {
+            match found {
+                Option.Some(value) => { return byte_ops.equal(core.text.bytes(value), core.text.bytes(expected)); }
+                Option.None => { return false; }
+            }
+        }
+        Result.Err(failure) => { return false; }
+    }
+}
+
+fn no_next(value: &json.Value, index: usize) -> bool {
+    match json.next(value, index) {
+        Option.None => { return true; }
+        Option.Some(other) => { return false; }
+    }
+}
+
+fn parsed_example(allocator: &HeapAllocator) -> Result<json.Value, AllocError> {
+    var source = try bytes.heap(allocator, 0);
+    defer bytes.release(move source);
+    try bytes.append(&mut source, core.text.bytes("{\"name\":\"A\\u00e9\\uD83D\\uDE00\",\"n\":-9007199254740993e+2,\"items\":[true,null]}"));
+    match core.text.validate(bytes.view(&source)) {
+        Result.Err(failure) => { return Result.Err(AllocError.OutOfMemory); }
+        Result.Ok(text) => {
+            const storage = try json.heap(allocator, 0, 0);
+            match json.parse(text, move storage, limits()) {
+                Result.Ok(value) => { return Result.Ok(move value); }
+                Result.Err(failure) => { return Result.Err(AllocError.OutOfMemory); }
+            }
+        }
+    }
+}
+
+fn check_owned_tree() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    const value = try parsed_example(&allocator);
+    defer json.release(move value);
+    match json.root(&value) {
+        Option.Some(root) => {
+            match json.first(&value, root) {
+                Option.Some(name) => {
+                    match json.next(&value, name) {
+                        Option.Some(number) => {
+                            match json.next(&value, number) {
+                                Option.Some(items) => {
+                                    match json.first(&value, items) {
+                                        Option.Some(item) => {
+                                            match json.next(&value, item) {
+                                                Option.Some(last) => {
+                                                    return Result.Ok(text_equals(json.key(&value, name), "name")
+                                && text_equals(json.spelling(&value, name), "Aé😀")
+                                && text_equals(json.key(&value, number), "n")
+                                && text_equals(json.spelling(&value, number), "-9007199254740993e+2")
+                                && text_equals(json.key(&value, items), "items")
+                                && json.boolean(&value, item)
+                                && no_next(&value, last));
+                                                }
+                                                Option.None => {}
+                                            }
+                                        }
+                                        Option.None => {}
+                                    }
+                                }
+                                Option.None => {}
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        Option.None => {}
+    }
+    return Result.Ok(false);
+}
+
+test "owned strings Unicode escapes and exact numbers outlive input" {
+    match check_owned_tree() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}
+
+fn rejects(allocator: &HeapAllocator, input: Text, maximum: json.Limits, expected: json.ErrorKind) -> Result<bool, AllocError> {
+    const storage = try json.heap(allocator, 0, 0);
+    match json.parse(input, move storage, maximum) {
+        Result.Ok(value) => { json.release(move value); return Result.Ok(false); }
+        Result.Err(failure) => { return Result.Ok(error_code(failure.kind) == error_code(expected)); }
+    }
+}
+
+fn error_code(kind: json.ErrorKind) -> u8 {
+    match kind {
+        json.ErrorKind.Invalid => { return 1; }
+        json.ErrorKind.DuplicateKey => { return 2; }
+        json.ErrorKind.DepthLimit => { return 3; }
+        json.ErrorKind.SizeLimit => { return 4; }
+        json.ErrorKind.OutOfMemory => { return 5; }
+    }
+}
+
+fn check_rejections() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    if !(try rejects(&allocator, "{\"a\":1,\"\\u0061\":2}", limits(), json.ErrorKind.DuplicateKey)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "[1,]", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "{\"a\":}", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "01", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "1e", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "\"\\uD800\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "\"\\uDC00\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "\"\\uD800\\u0041\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "\"\\x\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "\"a\tb\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "{\"outer\":{\"a\":1,\"a\":2}}", limits(), json.ErrorKind.DuplicateKey)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "true false", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    return Result.Ok(true);
+}
+
+test "duplicate and malformed JSON is rejected" {
+    match check_rejections() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}
+
+fn check_limits() -> Result<bool, AllocError> {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    var maximum = limits();
+    maximum.max_depth = 1;
+    if !(try rejects(&allocator, "[[]]", maximum, json.ErrorKind.DepthLimit)) { return Result.Ok(false); }
+    maximum = limits();
+    maximum.max_nodes = 2;
+    if !(try rejects(&allocator, "[1,2]", maximum, json.ErrorKind.SizeLimit)) { return Result.Ok(false); }
+    maximum = limits();
+    maximum.max_text_bytes = 2;
+    if !(try rejects(&allocator, "\"abc\"", maximum, json.ErrorKind.SizeLimit)) { return Result.Ok(false); }
+    maximum = limits();
+    maximum.max_input_bytes = 2;
+    if !(try rejects(&allocator, "true", maximum, json.ErrorKind.SizeLimit)) { return Result.Ok(false); }
+    return Result.Ok(true);
+}
+
+test "caller depth and size limits are enforced" {
+    match check_limits() {
+        Result.Ok(passed) => { try core.testing.expect(passed); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+}
