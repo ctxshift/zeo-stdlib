@@ -1,0 +1,20 @@
+manifest-version = 1
+
+[package]
+name = "stdlib-mvp-acceptance"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+std = { path = "../../packages/std" }
+core = { path = "../../packages/core" }
+http = { path = "../../packages/http" }
+
+[targets.app]
+kind = "executable"
+root-module = "app"
+
+[targets.test_smoke]
+kind = "executable"
+root-module = "tests.smoke"
+integration-test = true

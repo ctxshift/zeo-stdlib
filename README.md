@@ -18,12 +18,13 @@ fetch writes `package.lock` with exact source hashes. Commit the lockfile and us
 when needed:
 
 ```toml
-http = { registry = "zeo", package = "zeo-http", version = "0.1.0" }
+http = { registry = "zeo", package = "zeo-http", version = "0.2.0" }
 ```
 
-The [0.1.0 preview notes](docs/releases/0.1.0-preview.md) describe the current
-API and native dependencies. The [archive smoke test](scripts/smoke-preview.py)
-checks fresh installs on Windows x64 and Linux x64.
+The [0.2.0 preview notes](docs/releases/0.2.0-preview.md) describe the current
+API, native dependencies, and migration. The [archive smoke test](scripts/smoke-preview.py)
+and [MVP gate](scripts/run-mvp-gate.py) check fresh installs on Windows x64 and
+Linux x64.
 
 Use an installed `zeo` executable and a C11 toolchain. On Windows, configure
 installed x64 MSVC tools once in an ordinary PowerShell session:

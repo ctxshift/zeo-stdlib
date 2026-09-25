@@ -1,6 +1,7 @@
 """Local verified TLS fixture for the Zeo HTTP consumer (HTTP/1.1 and HTTP/2)."""
 
 import pathlib
+import json
 import gzip
 import hashlib
 import select
@@ -292,6 +293,7 @@ def main() -> int:
         try:
             environment = dict(os.environ)
             environment["ZSTD_HTTP_FIXTURE_PORT"] = str(port)
+            environment["ZSTD_HTTP_FIXTURE_CA"] = str(HERE / "localhost.crt")
             environment["ZSTD_HTTP_PROXY_PORT"] = str(proxy_port)
             environment["ZSTD_HTTP_MTLS_PORT"] = str(mtls_port)
             environment["HTTPS_PROXY"] = f"http://127.0.0.1:{proxy_port}"
@@ -315,8 +317,14 @@ def main() -> int:
                        .replace("{mtls_port}", str(mtls_port))
                        .replace("{proxy_port}", str(proxy_port))
                        for arg in sys.argv[1:]]
+            started = time.perf_counter()
             result = subprocess.run(command, cwd=HERE.parent.parent,
                                     env=environment, check=False)
+            if measure_file := os.environ.get("ZSTD_MEASURE_FILE"):
+                pathlib.Path(measure_file).write_text(json.dumps({
+                    "seconds": round(time.perf_counter() - started, 3),
+                    "exit_code": result.returncode,
+                }) + "\n")
             if result.returncode != 0:
                 print(f"HTTP consumer exited {result.returncode}", file=sys.stderr)
             return result.returncode

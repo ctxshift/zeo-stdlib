@@ -1,0 +1,10 @@
+use core;
+use core.decimal as decimal;
+use std;
+
+test "a standalone consumer reaches Core through a locked package" {
+    match decimal.parse_f64("0.125") {
+        Result.Err(_) => { try std.testing.expect(false); }
+        Result.Ok(value) => { try std.testing.expect(value == 0.125); }
+    }
+}

@@ -7,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import threading
+import tomllib
 import uuid
 
 
@@ -14,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASES = ROOT / "build/releases"
 HOST = {"Windows": "windows-x64", "Linux": "linux-x64"}[platform.system()]
 ZEO = ROOT.parent / "chalk/target/debug" / ("zeo.exe" if HOST == "windows-x64" else "zeo")
+VERSIONS = {
+    name: tomllib.loads((ROOT / "packages" / name / "package.toml").read_text())["package"]["version"]
+    for name in ("core", "std", "http")
+}
 
 
 def run(*args: str) -> None:
@@ -30,13 +35,15 @@ def main() -> None:
                         help="Zeo compiler to use for the smoke run")
     args = parser.parse_args()
     zeo = args.zeo.resolve()
-    registry = ROOT / "build/smoke-preview/registry"
+    uv = shutil.which("uv") or str(Path.home() / ".local/bin/uv")
+    registry = ROOT / "build/smoke-preview" / HOST / "registry"
     if not args.published:
         for name in ("zeo-core", "zeo-std", "zeo-http"):
-            source = RELEASES / f"{name}-0.1.0.tar.gz"
+            version = VERSIONS[name.removeprefix("zeo-")]
+            source = RELEASES / f"{name}-{version}.tar.gz"
             if not source.is_file():
                 raise SystemExit(f"Build preview archives first: {source}")
-            target = registry / "zeo" / name / "0.1.0.tar.gz"
+            target = registry / "zeo" / name / f"{version}.tar.gz"
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
 
@@ -50,6 +57,9 @@ def main() -> None:
     project = ROOT / "build/smoke-preview" / HOST / uuid.uuid4().hex[:8]
     console_project = ROOT / "build/smoke-preview" / HOST / f"{uuid.uuid4().hex[:8]}-console"
     run(str(zeo), "init", str(console_project))
+    console_manifest = console_project / "package.toml"
+    if f'version = "{VERSIONS["std"]}"' not in console_manifest.read_text():
+        raise SystemExit("zeo init did not select the current std preview")
     app = project / "src/app"
     tests = project / "src/tests/http"
     native = project / "src/native"
@@ -62,7 +72,8 @@ def main() -> None:
         '[package]\nname = "http-preview-smoke"\nversion = "0.1.0"\n'
         'source-root = "src"\n'
         '[dependencies]\n'
-        'http = { registry = "zeo", package = "zeo-http", version = "0.1.0" }\n'
+        f'std = {{ registry = "zeo", package = "zeo-std", version = "{VERSIONS["std"]}" }}\n'
+        f'http = {{ registry = "zeo", package = "zeo-http", version = "{VERSIONS["http"]}" }}\n'
         '[targets.app]\nkind = "executable"\nroot-module = "app"\n'
         '[targets.verify_http]\nkind = "executable"\n'
         'root-module = "tests.http"\nintegration-test = true\n'
@@ -70,12 +81,12 @@ def main() -> None:
     shutil.copyfile(ROOT / "tests/http-client-consumer/src/app/main.zeo",
                     app / "main.zeo")
     (tests / "main.zeo").write_text(
-        'use http.client as client;\n'
+        'use std;\nuse http.client as client;\n'
         'test "published HTTP client rejects an invalid URL" {\n'
         '    const owner = client.open();\n'
         '    match client.get(move owner, "http://", 1000) {\n'
         '        Result.Err(_) => {}\n'
-        '        Result.Ok(response) => { _ = client.close(move response); test.expect(false); }\n'
+        '        Result.Ok(response) => { _ = client.close(move response); try std.testing.expect(false); }\n'
         '    }\n'
         '}\n'
     )
@@ -104,13 +115,13 @@ def main() -> None:
     for profile in ("iteration", "shipping"):
         run(str(zeo), "run", str(console_project / "package.toml"),
             "--target", "app", "--profile", profile, "--locked")
-        run("uv", "run", "--with", "h2==4.3.0", "python",
+        run(uv, "run", "--no-project", "--with", "h2==4.3.0", "python",
             str(ROOT / "tests/http-fixture/serve.py"), str(zeo), "run",
             str(project / "package.toml"), "--target", "app",
             "--profile", profile, "--locked")
     run(str(zeo), "test", str(console_project / "package.toml"),
         "--profile", "iteration", "--locked")
-    run("uv", "run", "--with", "h2==4.3.0", "python",
+    run(uv, "run", "--no-project", "--with", "h2==4.3.0", "python",
         str(ROOT / "tests/http-fixture/serve.py"), str(zeo), "test",
         str(project / "package.toml"), "--target", "verify_http",
         "--profile", "iteration", "--locked")
