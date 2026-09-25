@@ -79,8 +79,8 @@ summarize the planned Core, hosted, and HTTP packages and staged preview path.
 The [consumer contracts](docs/consumer-contracts.md) show the current public
 package examples and reproducible compiler gaps.
 
-For WASI Preview 3, Core selects its portable decimal C helpers through
-`wasi-sources`. The [independent WASI Core consumer](tests/wasi-core-consumer/package.toml)
+For WASI Preview 3, Core compiles its portable decimal C helpers from
+`common-sources`. The [independent WASI Core consumer](tests/wasi-core-consumer/package.toml)
 runs a command component and named guest tests on Windows and WSL. From that
 directory, use `zeo lock`, `zeo test --target app --locked`, and
 `zeo run --target app --locked` after `zeo setup wasm`. Hosted `std` now has
@@ -92,3 +92,9 @@ borrowed storage. Run
 grant denial, concurrent timers, cancellation, and a shipping build. Filesystem,
 sockets, and HTTP remain
 in progress; see the [backend plan](docs/wasi-backends.md).
+The [portable std consumer](tests/portable-std-consumer/package.toml) uses one
+Zeo source for a host executable and a WASI component. Run
+`python scripts/verify-portable-std.py --zeo PATH_TO_ZEO` with the native C
+toolchain configured to check both builds, runs, and named tests. The selected
+backend supplies console, process, and clock operations without target checks
+in the application or public library module.

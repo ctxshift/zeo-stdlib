@@ -13,9 +13,34 @@ need target-selected implementations: WASI imports for console, process,
 clocks, random, preopened files, async I/O, sockets, and HTTP. A component
 must never link the current Windows/Linux libuv or libcurl assets.
 
-Core declares its portable decimal C sources in `native-sources` for hosts and
-`wasi-sources` for components. Zeo compiles the latter with the pinned WASI SDK
-and permits Core's package-local C declarations to bind those shims. The
+## Backend boundary
+
+Public Zeo modules define the API, ownership rules, and typed errors once.
+They do not select a target or import a WASI interface directly. Package C
+sources provide the narrow native ABI declared by those modules: portable C
+goes in `common-sources`, host implementations in `native-sources`, and WASI
+implementations in `wasi-sources`. The compiler selects and verifies sources
+for the target. C declarations bind to a backend selected from their own
+package; a dependency cannot grant another package raw C imports.
+
+Each backend must implement the same C symbol signatures and resource lifetime
+contract for a public operation. If a host capability is unavailable, its
+implementation reports that through the public result type. Until a backend
+exists, the corresponding operation is unsupported for components and must be
+tracked as unfinished work; it must not silently use a host archive or a
+different public signature. HTTP remains in its separate package so ordinary
+`std` consumers do not inherit its native TLS dependency.
+
+The [portable std consumer](../tests/portable-std-consumer/package.toml) has a
+single Zeo source and host/component targets. The
+[`verify-portable-std.py`](../scripts/verify-portable-std.py) gate builds, runs,
+and tests that source against both backends. It covers console, process, and
+clock behavior; expand it as additional backends become available. The
+component build must continue to exclude host libuv and libcurl assets.
+
+Core declares its portable decimal C sources once in `common-sources`. Zeo
+compiles them with the selected host or WASI toolchain and permits Core's
+package-local C declarations to bind those shims. The
 independent [WASI Core consumer](../tests/wasi-core-consumer/package.toml)
 exercises float boundaries, bounded allocation, JSON ownership, URL and path
 operations, and named guest tests. Run `zeo lock`, `zeo test --target app`, and

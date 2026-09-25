@@ -1,0 +1,31 @@
+lock-version = 1
+root = "portable-std-consumer@editable:2f97b269fb012d75e86844090ce14b47b4c0cce54813580e57abd7c6af06315e"
+
+[[packages]]
+id = "portable-std-consumer@editable:2f97b269fb012d75e86844090ce14b47b4c0cce54813580e57abd7c6af06315e"
+name = "portable-std-consumer"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+std = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.2.0"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]
+
+[[packages]]
+id = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+name = "zeo-std"
+version = "0.2.0"
+source = "path"
+path = "../../packages/std"
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
