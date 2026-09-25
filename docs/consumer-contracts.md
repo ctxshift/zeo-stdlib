@@ -144,3 +144,28 @@ their owner before the allocator ends. The helper reserves up to
 `maximum + 1` bytes to detect an oversized file and always closes its file.
 Package consumers test missing files, invalid paths, partial and exact reads,
 size limits, close failure reporting, and explicit cleanup on both hosts.
+
+## Wakeable TCP
+
+`std.reactor.open()` creates an application-owned libuv loop. `wait(loop,
+maximum_ms)` blocks for native activity or the caller's maximum wait, and
+`now_ms(loop)` reads the monotonic clock for deadlines. The caller owns and
+closes the loop. The pinned libuv 1.52.1 source can be rebuilt with
+`packages/std/src/native/build-libuv.py`; both packaged archives have hashes in
+`packages/std/src/native/assets.sha256`.
+
+`std.tcp.listen(loop, numeric_host, port, backlog)` binds an IPv4 or IPv6
+numeric address; port zero selects an ephemeral port, available through
+`local_port`. `accept`, `connect`, `read_some`, and `write_some` are async tasks.
+Callers poll their running tasks, then call `std.reactor.wait` while pending;
+the native loop blocks rather than spinning. The tasks take an explicit
+`CancelToken` and an optional nonzero timeout in milliseconds. A zero timeout
+means no deadline. Cancellation and timeout return typed errors. `write_some`
+transfers at most 4096 bytes and reports the count; `read_some` reports a count
+and EOF. A write that is cancelled retains its borrowed buffer until the
+native write callback completes. A read stop completes before its borrowed
+buffer is released. `close_stream` and `close_listener` consume their socket
+owners and wait for native close callbacks. Close sockets before closing the
+loop. The independent consumer exercises local connect/accept, transfer,
+partial write, timeout, cancellation, and typed invalid-address errors on both
+hosts.

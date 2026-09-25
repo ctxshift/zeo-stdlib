@@ -1,0 +1,40 @@
+use std;
+
+repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32, pub port: u16 }
+extern C fn zstd_loop_open() -> NativeOpen;
+extern C fn zstd_loop_wait(handle: RawPointer, maximum_ms: u64) -> i32;
+extern C fn zstd_loop_now(handle: RawPointer) -> u64;
+extern C fn zstd_loop_close(handle: RawPointer) -> i32;
+
+pub struct LoopError { pub native_code: i32 }
+pub resource struct Loop { native: RawPointer }
+
+fn open_native() -> NativeOpen { unsafe { return zstd_loop_open(); } }
+
+pub fn open() -> Result<Loop, LoopError> {
+    const result = open_native();
+    if result.code != 0 { return Result.Err(new LoopError { native_code: result.code }); }
+    return Result.Ok(new Loop { native: result.handle });
+}
+
+pub fn wait(loop: &Loop, maximum_ms: u64) -> Result<void, LoopError> {
+    var code: i32 = -1;
+    unsafe { code = zstd_loop_wait((*loop).native, maximum_ms); }
+    if code != 0 { return Result.Err(new LoopError { native_code: code }); }
+    return Result.Ok();
+}
+
+pub fn now_ms(loop: &Loop) -> u64 {
+    unsafe { return zstd_loop_now((*loop).native); }
+}
+
+pub fn close(loop: Loop) -> Result<void, LoopError> {
+    const native_handle = loop.native;
+    unsafe { std.ownership.assume_released(move loop); }
+    var code: i32 = -1;
+    unsafe { code = zstd_loop_close(native_handle); }
+    if code != 0 { return Result.Err(new LoopError { native_code: code }); }
+    return Result.Ok();
+}
+
+pub fn native(loop: &Loop) -> RawPointer { return (*loop).native; }

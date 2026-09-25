@@ -1,0 +1,286 @@
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include "uv.h"
+#include <errno.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "psapi.lib")
+#pragma comment(lib, "userenv.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "dbghelp.lib")
+#pragma comment(lib, "ole32.lib")
+#endif
+
+enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000, ZSTD_INVALID = -10001 };
+typedef struct ZLoop ZLoop;
+typedef struct ZSocket ZSocket;
+struct ZLoop {
+    uv_loop_t uv;
+    uv_timer_t wake;
+    size_t sockets;
+    int wake_closed;
+    int closing;
+};
+struct ZSocket {
+    uv_tcp_t tcp;
+    uv_connect_t connect;
+    uv_write_t write;
+    ZLoop *loop;
+    uint8_t *read_buffer;
+    size_t read_length;
+    size_t read_count;
+    size_t write_count;
+    int read_status;
+    int write_status;
+    int connect_status;
+    int accept_pending;
+    int accept_error;
+    int closed;
+    int listening;
+};
+typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
+typedef struct { uintptr_t count; int32_t code; int32_t eof; } ZIo;
+
+static void on_wake(uv_timer_t *timer) { (void)timer; }
+static void on_wake_close(uv_handle_t *handle) {
+    ZLoop *loop = handle->data;
+    loop->wake_closed = 1;
+}
+static void on_socket_close(uv_handle_t *handle) {
+    ZSocket *socket = handle->data;
+    socket->closed = 1;
+}
+
+ZOpen zstd_loop_open(void) {
+    ZLoop *loop = calloc(1, sizeof(*loop));
+    if (!loop) return (ZOpen){NULL, ENOMEM, 0};
+    int code = uv_loop_init(&loop->uv);
+    if (code < 0) { free(loop); return (ZOpen){NULL, code, 0}; }
+    code = uv_timer_init(&loop->uv, &loop->wake);
+    if (code < 0) { uv_loop_close(&loop->uv); free(loop); return (ZOpen){NULL, code, 0}; }
+    loop->wake.data = loop;
+    return (ZOpen){loop, 0, 0};
+}
+
+int32_t zstd_loop_wait(ZLoop *loop, uint64_t maximum_ms) {
+    if (loop->closing) return UV_ECANCELED;
+    if (maximum_ms == 0) { uv_run(&loop->uv, UV_RUN_NOWAIT); return 0; }
+    int code = uv_timer_start(&loop->wake, on_wake, maximum_ms, 0);
+    if (code < 0) return code;
+    uv_run(&loop->uv, UV_RUN_ONCE);
+    uv_timer_stop(&loop->wake);
+    return 0;
+}
+
+uint64_t zstd_loop_now(ZLoop *loop) { uv_update_time(&loop->uv); return uv_now(&loop->uv); }
+
+static void close_loop_handle(uv_handle_t *handle, void *unused) {
+    (void)unused;
+    if (uv_is_closing(handle)) return;
+    ZLoop *loop = handle->loop->data;
+    if (handle == (uv_handle_t *)&loop->wake)
+        uv_close(handle, on_wake_close);
+    else
+        uv_close(handle, on_socket_close);
+}
+
+int32_t zstd_loop_close(ZLoop *loop) {
+    loop->closing = 1;
+    loop->uv.data = loop;
+    uv_walk(&loop->uv, close_loop_handle, NULL);
+    while (uv_loop_alive(&loop->uv)) uv_run(&loop->uv, UV_RUN_ONCE);
+    int code = uv_loop_close(&loop->uv);
+    if (code == 0 && loop->sockets == 0) free(loop);
+    return code;
+}
+
+static int address(const uint8_t *host, uintptr_t length, uint16_t port,
+                   struct sockaddr_storage *result) {
+    if (length == 0 || length > 63 || memchr(host, 0, (size_t)length)) return ZSTD_INVALID;
+    char name[64];
+    memcpy(name, host, (size_t)length);
+    name[length] = 0;
+    int code = strchr(name, ':')
+        ? uv_ip6_addr(name, port, (struct sockaddr_in6 *)result)
+        : uv_ip4_addr(name, port, (struct sockaddr_in *)result);
+    return code == 0 ? 0 : ZSTD_INVALID;
+}
+
+static ZOpen socket_new(ZLoop *loop) {
+    if (loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    ZSocket *socket = calloc(1, sizeof(*socket));
+    if (!socket) return (ZOpen){NULL, ENOMEM, 0};
+    int code = uv_tcp_init(&loop->uv, &socket->tcp);
+    if (code < 0) { free(socket); return (ZOpen){NULL, code, 0}; }
+    socket->tcp.data = socket;
+    socket->connect.data = socket;
+    socket->write.data = socket;
+    socket->loop = loop;
+    loop->sockets++;
+    return (ZOpen){socket, 0, 0};
+}
+
+static void on_connection(uv_stream_t *stream, int status) {
+    ZSocket *listener = stream->data;
+    if (status < 0) listener->accept_error = status;
+    else listener->accept_pending++;
+}
+
+ZOpen zstd_tcp_listen(ZLoop *loop, const uint8_t *host, uintptr_t length,
+                      uint16_t port, int32_t backlog) {
+    struct sockaddr_storage addr;
+    int code = address(host, length, port, &addr);
+    if (code < 0) return (ZOpen){NULL, code, 0};
+    ZOpen opened = socket_new(loop);
+    if (opened.code != 0) return opened;
+    ZSocket *socket = opened.handle;
+    code = uv_tcp_bind(&socket->tcp, (const struct sockaddr *)&addr, 0);
+    if (code == 0) code = uv_listen((uv_stream_t *)&socket->tcp, backlog, on_connection);
+    if (code != 0) {
+        uv_close((uv_handle_t *)&socket->tcp, on_socket_close);
+        while (!socket->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+        loop->sockets--;
+        free(socket);
+        return (ZOpen){NULL, code, 0};
+    }
+    socket->listening = 1;
+    int name_length = sizeof(addr);
+    code = uv_tcp_getsockname(&socket->tcp, (struct sockaddr *)&addr, &name_length);
+    if (code == 0) {
+        if (addr.ss_family == AF_INET)
+            opened.port = ntohs(((struct sockaddr_in *)&addr)->sin_port);
+        else
+            opened.port = ntohs(((struct sockaddr_in6 *)&addr)->sin6_port);
+    }
+    return opened;
+}
+
+ZOpen zstd_tcp_accept(ZSocket *listener) {
+    if (listener->loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    if (!listener->listening) return (ZOpen){NULL, ZSTD_INVALID, 0};
+    if (listener->accept_error) return (ZOpen){NULL, listener->accept_error, 0};
+    if (listener->accept_pending == 0) return (ZOpen){NULL, ZSTD_PENDING, 0};
+    ZOpen opened = socket_new(listener->loop);
+    if (opened.code != 0) return opened;
+    ZSocket *socket = opened.handle;
+    int code = uv_accept((uv_stream_t *)&listener->tcp, (uv_stream_t *)&socket->tcp);
+    if (code == 0) { listener->accept_pending--; return opened; }
+    uv_close((uv_handle_t *)&socket->tcp, on_socket_close);
+    while (!socket->closed) uv_run(&listener->loop->uv, UV_RUN_ONCE);
+    listener->loop->sockets--;
+    free(socket);
+    return (ZOpen){NULL, code, 0};
+}
+
+static void on_connect(uv_connect_t *request, int status) {
+    ZSocket *socket = request->data;
+    socket->connect_status = status;
+}
+
+ZOpen zstd_tcp_connect(ZLoop *loop, const uint8_t *host, uintptr_t length, uint16_t port) {
+    struct sockaddr_storage addr;
+    int code = address(host, length, port, &addr);
+    if (code < 0) return (ZOpen){NULL, code, 0};
+    ZOpen opened = socket_new(loop);
+    if (opened.code != 0) return opened;
+    ZSocket *socket = opened.handle;
+    socket->connect_status = ZSTD_PENDING;
+    code = uv_tcp_connect(&socket->connect, &socket->tcp,
+                          (const struct sockaddr *)&addr, on_connect);
+    if (code != 0) {
+        uv_close((uv_handle_t *)&socket->tcp, on_socket_close);
+        while (!socket->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+        loop->sockets--;
+        free(socket);
+        return (ZOpen){NULL, code, 0};
+    }
+    return opened;
+}
+
+int32_t zstd_tcp_connect_status(ZSocket *socket) { return socket->connect_status; }
+
+static void read_alloc(uv_handle_t *handle, size_t suggested, uv_buf_t *result) {
+    ZSocket *socket = handle->data;
+    (void)suggested;
+    *result = uv_buf_init((char *)socket->read_buffer, (unsigned int)socket->read_length);
+}
+static void on_read(uv_stream_t *stream, ssize_t count, const uv_buf_t *buffer) {
+    ZSocket *socket = stream->data;
+    (void)buffer;
+    if (count == 0) return;
+    socket->read_status = count < 0 ? (int)count : 0;
+    socket->read_count = count < 0 ? 0 : (size_t)count;
+    uv_read_stop(stream);
+    socket->read_buffer = NULL;
+}
+
+int32_t zstd_tcp_read_begin(ZSocket *socket, uint8_t *target, uintptr_t length) {
+    if (socket->loop->closing || socket->read_status == ZSTD_PENDING || length == 0 || length > UINT_MAX)
+        return ZSTD_INVALID;
+    socket->read_buffer = target;
+    socket->read_length = (size_t)length;
+    socket->read_count = 0;
+    socket->read_status = ZSTD_PENDING;
+    int code = uv_read_start((uv_stream_t *)&socket->tcp, read_alloc, on_read);
+    if (code < 0) { socket->read_buffer = NULL; socket->read_status = code; }
+    return code;
+}
+ZIo zstd_tcp_read_status(ZSocket *socket) {
+    return (ZIo){socket->read_count, socket->read_status,
+                 socket->read_status == UV_EOF ? 1 : 0};
+}
+int32_t zstd_tcp_read_cancel(ZSocket *socket) {
+    if (socket->read_status != ZSTD_PENDING) return 0;
+    int code = uv_read_stop((uv_stream_t *)&socket->tcp);
+    if (code < 0) return code;
+    socket->read_buffer = NULL;
+    socket->read_status = ZSTD_CANCELLED;
+    return 0;
+}
+
+static void on_write(uv_write_t *request, int status) {
+    ZSocket *socket = request->data;
+    socket->write_status = status;
+}
+int32_t zstd_tcp_write_begin(ZSocket *socket, uint8_t *source, uintptr_t length) {
+    if (socket->loop->closing || socket->write_status == ZSTD_PENDING || length == 0 || length > UINT_MAX)
+        return ZSTD_INVALID;
+    socket->write_count = (size_t)length;
+    socket->write_status = ZSTD_PENDING;
+    uv_buf_t buffer = uv_buf_init((char *)source, (unsigned int)length);
+    int code = uv_write(&socket->write, (uv_stream_t *)&socket->tcp, &buffer, 1, on_write);
+    if (code < 0) socket->write_status = code;
+    return code;
+}
+ZIo zstd_tcp_write_status(ZSocket *socket) {
+    return (ZIo){socket->write_status == 0 ? socket->write_count : 0,
+                 socket->write_status, 0};
+}
+int32_t zstd_tcp_write_cancel(ZSocket *socket) {
+    if (socket->write_status != ZSTD_PENDING) return 0;
+    /* A write may already be in progress. Its callback still owns the buffer. */
+    (void)uv_cancel((uv_req_t *)&socket->write);
+    return 0;
+}
+
+int32_t zstd_tcp_close(ZSocket *socket) {
+    ZLoop *loop = socket->loop;
+    if (socket->read_status == ZSTD_PENDING || socket->write_status == ZSTD_PENDING)
+        return UV_EBUSY;
+    if (!loop->closing) {
+        uv_close((uv_handle_t *)&socket->tcp, on_socket_close);
+        while (!socket->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+    }
+    loop->sockets--;
+    free(socket);
+    if (loop->closing && loop->sockets == 0) free(loop);
+    return 0;
+}

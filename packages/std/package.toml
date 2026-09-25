@@ -1,5 +1,11 @@
 manifest-version = 1
-native-sources = ["src/native/console.c", "src/native/process.c", "src/native/random.c", "src/native/file.c"]
+native-sources = ["src/native/console.c", "src/native/process.c", "src/native/random.c", "src/native/file.c", "src/native/reactor.c"]
+
+[native-assets.windows-x64]
+link-inputs = ["src/native/assets/windows-x64/libuv.lib"]
+
+[native-assets.linux-x64]
+link-inputs = ["src/native/assets/linux-x64/libuv.a"]
 
 [package]
 name = "zeo-std"
