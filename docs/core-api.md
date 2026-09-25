@@ -17,12 +17,12 @@ errors, own resources, or access the OS. `Slice` is the compiler-provided
 immutable borrowed byte view. The caller keeps its backing storage alive; the
 functions retain no reference after returning. Bounds checks follow the
 compiler's runtime-check setting. The compiler also provides `Result`,
-`Option`, `mem`, `text`, and ownership primitives; this package does not copy
-those facilities.
+`Option`, and explicit `core.mem`, `core.text`, and `core.ownership`
+operations; this package does not copy those facilities.
 
 The [consumer application](../tests/consumer/src/app/main.zeo) and
 [consumer test](../tests/consumer/src/tests/core/core.zeo) exercise imports
-through `std`. They use `text.validate` and `text.bytes` to make slices from
+through `std`. They use `std.text.validate` and `std.text.bytes` to make slices from
 fixed byte arrays without allocation. Core and hosted package tests cover
 empty inputs, unequal lengths, nonmatching bytes, and ASCII range boundaries.
 
@@ -32,8 +32,8 @@ and cleanup contracts will be fixed before native shims are introduced.
 ## UTF-8 text operations
 
 `core.text` adds borrowed operations to the compiler's validated `Text` type.
-Callers import the module with an alias when they also use the compiler's
-`text.validate` and `text.bytes` primitives. All operations retain the source
+Callers write `use core;` and can call the compiler's `core.text.validate` and
+`core.text.bytes` primitives beside the Zeo functions in this module. All operations retain the source
 storage borrow, allocate nothing, and require no OS.
 
 | Function | Contract |
@@ -59,7 +59,7 @@ consumer checks import and lifetime behavior.
 leading `+` or `-`. Empty input or a sign without digits returns `Empty`, any
 other character returns `InvalidDigit`, and values outside the destination
 range return `Overflow`. Leading zeroes are accepted. Callers can narrow a
-parsed value with `num.exact` and handle its range error.
+parsed value with `core.num.exact` and handle its range error.
 
 `format_u128` and `format_i128` write decimal digits to a caller-owned
 `SliceMut` and return the number of bytes written. They do not add a terminator
@@ -87,7 +87,7 @@ Windows x64 and WSL Linux x64.
 ## Vectors and UTF-8 builders
 
 `core.vector.Vec<T>` owns typed `VectorStorage<T>`. Use `vector.heap<T>` with an
-explicit heap allocator, or construct `Vec<T>` with `storage.fixed` for caller
+explicit heap allocator, or construct `Vec<T>` with `core.storage.fixed` for caller
 owned fixed slots. The storage field is public because fixed backing arrays
 cannot currently cross a Zeo function return while preserving their borrow.
 `push` grows capacity as needed and returns the original item on allocation

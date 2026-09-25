@@ -45,8 +45,7 @@ and owned Zeo values without silently discarding resources.
 Library tests use fallible assertions so deferred cleanup runs on failure.
 Helpers with a different error type return a checked result to their named
 test, which calls `try core.testing.expect` or `try std.testing.expect` at the test
-boundary. The compiler builtin `test.expect` remains a 0.x compatibility path
-for older source; its failure exits immediately.
+boundary. Bare `test.expect` is a compile error; use the fallible package helper.
 
 From the repository root, run `zeo test packages/core/package.toml --list` to
 see names such as `decimal::decimal_test::decimal digit count stays private to

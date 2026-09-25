@@ -38,9 +38,9 @@ zeo run tests/core-consumer/package.toml --profile shipping
 | Public operation | Storage and ownership | Failure and cleanup |
 | --- | --- | --- |
 | Core ASCII and byte helpers | Borrow input; retain nothing | Total for valid views |
-| `text.validate` | Borrows validated bytes | Returns an invalid-UTF-8 error |
-| `text.copy` | Uses caller-supplied fixed storage and returns an owner | Allocation failure leaves storage available; release the owner before ending the allocator |
-| `text.c_string` | Owns a copied, zero-terminated buffer | Embedded zero and allocation failure are explicit; release the owner |
+| `std.text.validate` | Borrows validated bytes | Returns an invalid-UTF-8 error |
+| `std.text.copy` | Uses caller-supplied fixed storage and returns an owner | Allocation failure leaves storage available; release the owner before ending the allocator |
+| `std.text.c_string` | Owns a copied, zero-terminated buffer | Embedded zero and allocation failure are explicit; release the owner |
 | `core.text` operations | Borrow validated Text and return scalar data or borrowed subviews | Bad scalar offsets return typed boundary errors; subviews retain their source borrow |
 | `std.console` output | Borrows Text and copies chunks through fixed local storage; no heap capability is needed | Returns a native error code and completed byte count when a write fails |
 
@@ -53,7 +53,7 @@ for the linked Chalk issues, not library tests to make green by hiding errors.
 | Chalk issue | Command | Current result | Required change |
 | --- | --- | --- | --- |
 | `zeo-125` | `zeo check tests/compiler-gaps/generic-value-type.zeo` | `E0001` at `<T>` | Generic value-type declarations; a general growth contract is also needed beyond the existing one-reservation fixed allocator |
-| `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds, but the example can only use `task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
+| `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds, but the example can only use `std.task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
 | `zeo-127` | `zeo check tests/compiler-gaps/native-asset/package.toml` | `E0001`: unknown manifest field `native-sources` | Select native source/assets per host and propagate native links through package commands |
 | `zeo-128` | `zeo lock tests/compiler-gaps/remote-source/package.toml` | `E9000`: published source is missing from the local cache and must be populated explicitly | Fetch immutable published source and verify locked content |
 
