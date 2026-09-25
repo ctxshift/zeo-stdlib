@@ -70,6 +70,30 @@ fn exchange(loop: &reactor.Loop, client: &mut tcp.Stream,
         Result.Ok(result) => {
             if result.count != 4 || result.eof { return false; }
             const view = std.mem.slice(&output);
+            if view[0] != b'p' || view[1] != b'i' || view[2] != b'n' || view[3] != b'g' {
+                return false;
+            }
+        }
+        Result.Err(failure) => { return false; }
+    }
+    var reply_write_slot = std.task.storage(tcp.write_some);
+    const replying = std.task.start(&mut reply_write_slot,
+        tcp.write_some(&mut *server, loop, &mut output, 1000, token));
+    while !std.task.poll(&replying) { _ = reactor.wait(loop, 100); }
+    match std.task.run(move replying) {
+        Result.Ok(count) => { if count != 4 { return false; } }
+        Result.Err(failure) => { return false; }
+    }
+    { const view = std.mem.slice_mut(&mut input);
+      view[0] = 0; view[1] = 0; view[2] = 0; view[3] = 0; }
+    var reply_read_slot = std.task.storage(tcp.read_some);
+    const receiving = std.task.start(&mut reply_read_slot,
+        tcp.read_some(&mut *client, loop, &mut input, 1000, token));
+    while !std.task.poll(&receiving) { _ = reactor.wait(loop, 100); }
+    match std.task.run(move receiving) {
+        Result.Ok(result) => {
+            if result.count != 4 || result.eof { return false; }
+            const view = std.mem.slice(&input);
             return view[0] == b'p' && view[1] == b'i' && view[2] == b'n' && view[3] == b'g';
         }
         Result.Err(failure) => { return false; }
@@ -204,7 +228,7 @@ fn check_echo() -> bool {
     }
 }
 
-test "TCP client and listener exchange bytes through a wakeable loop" {
+test "TCP client and listener echo bytes through a wakeable loop" {
     try std.testing.expect(check_echo());
 }
 
