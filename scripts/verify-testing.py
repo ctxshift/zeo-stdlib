@@ -60,9 +60,14 @@ def main() -> None:
     contains(private, "decimal.digit_count", "not visible",
              "private function declared here", "decimal.zeo")
     failure = run(zeo, "test", str(conformance), "--target", "test_failure",
-                  "--locked", success=False)
+                  "--filter", "failed expectation", "--locked", success=False)
     contains(failure, "FAIL test_failure::failed expectation points to the call",
              "main.zeo:5:5", "try std.testing.expect(false);", "cleanup ran",
+             "Zeo test error code: 1", "0 passed; 1 failed")
+    comparison = run(zeo, "test", str(conformance), "--target", "test_failure",
+                     "--filter", "typed equality", "--locked", success=False)
+    contains(comparison, "FAIL test_failure::typed equality reports expected and actual",
+             "expected: -42", "actual: 17", "try std.testing.expect_equal::<i32>",
              "Zeo test error code: 1", "0 passed; 1 failed")
     print("stdlib test layouts, private access, and failure output passed")
 

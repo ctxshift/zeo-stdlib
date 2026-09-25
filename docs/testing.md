@@ -38,9 +38,16 @@ is unnecessary: omit the dependency and `use std;` in portable projects.
 `expect` returns `Result<void, i32>`. A failed `try` reports its source location
 and exits the selected test after deferred cleanup runs. `expect_equal_i32`
 compares signed 32-bit values. `expect_error_code` checks a
-`Result<void, i32>` for a specific error code. Generic equality and typed
-error comparisons await a value comparison contract that can handle borrowed
-and owned Zeo values without silently discarding resources.
+`Result<void, i32>` for a specific error code. For typed values, implement
+`core.testing.TestValue`: `same` compares shared borrows, `render` writes a
+description into caller storage, and `discard` explicitly releases an owned
+value. `core.testing.expect_equal::<T>(&expected, &actual)` compares without
+moving either input. `expect_error::<T, E>(result, &expected_error)` consumes
+the Result and invokes `discard` for either owned payload. The hosted
+`std.testing` versions print expected and actual values on mismatch before
+returning an error, so `zeo test` points at the failing `try` and captures the
+values. Built-in `i32` and `bool` implementations are provided; applications
+can implement the interface for their own types.
 
 Library tests use fallible assertions so deferred cleanup runs on failure.
 Helpers with a different error type return a checked result to their named

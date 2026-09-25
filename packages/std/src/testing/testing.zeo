@@ -1,4 +1,5 @@
 use core;
+use core.testing as core_testing;
 use std;
 
 repr(C) struct NativeFixtureOpen { pub handle: RawPointer, pub code: i32 }
@@ -7,6 +8,8 @@ extern C fn zstd_testing_create(kind: i32) -> NativeFixtureOpen;
 extern C fn zstd_testing_path(handle: RawPointer, target: RawPointer,
     capacity: usize) -> NativeFixturePath;
 extern C fn zstd_testing_release(handle: RawPointer) -> i32;
+extern C fn zstd_testing_report(label: RawPointer, label_length: usize,
+    value: RawPointer, value_length: usize) -> void;
 
 pub enum FixtureErrorKind { Native, InsufficientCapacity, InvalidText }
 pub struct FixtureError { pub kind: FixtureErrorKind, pub native_code: i32, pub required: usize }
@@ -62,6 +65,56 @@ pub fn release_fixture(fixture: Fixture) -> Result<void, FixtureError> {
 
 pub fn expect(condition: bool) -> Result<void, i32> {
     return core.testing.expect(condition);
+}
+
+fn report_line(label: Text, value: Text) -> void {
+    const left = std.text.bytes(label);
+    const right = std.text.bytes(value);
+    unsafe { zstd_testing_report(std.mem.raw_slice(left), std.mem.len(left),
+        std.mem.raw_slice(right), std.mem.len(right)); }
+}
+
+fn report<T: core.testing.TestValue>(label: Text, value: &T) -> void {
+    var backing: [u8; 128] = [0; 128];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var storage = std.mem.allocate_or_panic(&mut allocator, 128, 0);
+    defer std.mem.release(move storage);
+    const length = value.render(std.mem.slice_mut(&mut storage));
+    if length == 0 { report_line(label, "<value unavailable>"); return; }
+    const view = std.mem.subslice(std.mem.slice(&storage), 0, length);
+    match std.text.validate(view) {
+        Result.Ok(text) => { report_line(label, text); }
+        Result.Err(failure) => { report_line(label, "<invalid UTF-8>"); }
+    }
+}
+
+pub fn expect_equal<T: core.testing.TestValue>(expected: &T, actual: &T) -> Result<void, i32> {
+    if expected.same(actual) { return Result.Ok; }
+    report::<T>("expected: ", expected);
+    report::<T>("  actual: ", actual);
+    return core.testing.expect(false);
+}
+
+pub fn expect_error<T: core.testing.TestValue, E: core.testing.TestValue>(
+    actual: Result<T, E>, expected: &E) -> Result<void, i32> {
+    match move actual {
+        Result.Ok(value) => {
+            report::<E>("expected error: ", expected);
+            report::<T>("actual success: ", &value);
+            T.discard(move value);
+            return core.testing.expect(false);
+        }
+        Result.Err(value) => {
+            const equal = (&value).same(expected);
+            if !equal {
+                report::<E>("expected error: ", expected);
+                report::<E>("  actual error: ", &value);
+            }
+            E.discard(move value);
+            return core.testing.expect(equal);
+        }
+    }
 }
 
 pub fn expect_equal_i32(expected: i32, actual: i32) -> Result<void, i32> {

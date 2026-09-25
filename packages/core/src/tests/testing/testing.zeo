@@ -35,3 +35,19 @@ test "typed assertion helpers reject mismatches" {
         Result.Err(code) => { try core.testing.expect(code != 0); }
     }
 }
+
+test "generic assertions compare borrowed values and owned errors" {
+    var expected: i32 = 7;
+    var actual: i32 = 7;
+    try core.testing.expect_equal::<i32>(&expected, &actual);
+    try core.testing.expect_error::<i32, i32>(Result.Err(7), &expected);
+    match core.testing.expect_error::<i32, i32>(Result.Ok(3), &expected) {
+        Result.Ok => { try core.testing.expect(false); }
+        Result.Err(code) => { try core.testing.expect(code != 0); }
+    }
+    actual = 8;
+    match core.testing.expect_equal::<i32>(&expected, &actual) {
+        Result.Ok => { try core.testing.expect(false); }
+        Result.Err(code) => { try core.testing.expect(code != 0); }
+    }
+}

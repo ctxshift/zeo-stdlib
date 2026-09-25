@@ -4,6 +4,10 @@ test "external consumer uses hosted assertions" {
     try std.testing.expect(true);
     try std.testing.expect_equal_i32(11, 5 + 6);
     try std.testing.expect_error_code(Result.Err(13), 13);
+    var expected: i32 = 13;
+    var actual: i32 = 13;
+    try std.testing.expect_equal::<i32>(&expected, &actual);
+    try std.testing.expect_error::<i32, i32>(Result.Err(13), &expected);
 }
 
 fn create_fixture(file: bool) -> Result<std.testing.Fixture, std.testing.FixtureError> {

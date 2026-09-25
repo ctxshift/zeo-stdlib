@@ -4,3 +4,9 @@ test "failed expectation points to the call" {
     defer { match std.console.println("cleanup ran") { Result.Ok => {} Result.Err(error) => {} } }
     try std.testing.expect(false);
 }
+
+test "typed equality reports expected and actual" {
+    var expected: i32 = -42;
+    var actual: i32 = 17;
+    try std.testing.expect_equal::<i32>(&expected, &actual);
+}

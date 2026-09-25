@@ -3,6 +3,7 @@
 #endif
 #include "uv.h"
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -77,4 +78,12 @@ int32_t zstd_testing_release(void *handle) {
     int code = remove_fixture(fixture);
     free(fixture);
     return code;
+}
+
+void zstd_testing_report(const uint8_t *label, uintptr_t label_length,
+                         const uint8_t *value, uintptr_t value_length) {
+    fwrite(label, 1, (size_t)label_length, stderr);
+    fwrite(value, 1, (size_t)value_length, stderr);
+    fputc('\n', stderr);
+    fflush(stderr);
 }
