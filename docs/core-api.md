@@ -2,8 +2,9 @@
 
 `zeo-core` contains the implementations. `zeo-std` exposes the same functions
 under its `ascii` and `bytes` modules so a hosted consumer can depend on one
-package. The implementations are Zeo source and require no OS, heap, scheduler,
-or native library.
+package. Most implementations are Zeo source. Decimal float conversion includes
+pinned portable C source compiled with the package; it requires no OS, heap,
+scheduler, or prebuilt native library.
 
 | Function | Contract |
 | --- | --- |
@@ -68,6 +69,21 @@ modifying the buffer. A signed negative value includes its minus sign; zero is
 written as `0`. The package test covers full-width bounds, overflow, invalid
 input, and insufficient capacity. The independent Core consumer checks the
 public import, parsing, and formatting contracts.
+
+## Decimal floats
+
+`core.decimal.parse_f32` and `parse_f64` accept a complete decimal `Text` value
+with optional sign, fraction, and exponent. They return the nearest IEEE binary
+float with ties to even. Empty, malformed or trailing input, overflow, and
+underflow have explicit errors. `format_f32` and `format_f64` write the shortest
+finite decimal that rounds back to the same float. They return the byte count,
+do not terminate the output, and leave an undersized caller buffer unchanged.
+Nonfinite input returns `FormatError.NonFinite`; signed zero is preserved.
+
+The conversion implementation uses pinned, locale-independent C sources with
+no allocation, so the public API and ownership remain in Zeo without depending
+on a host C library's formatting or parsing policy. See the source provenance
+in [native conversion sources](../packages/core/src/native/README.md).
 
 ## Owned byte buffers
 

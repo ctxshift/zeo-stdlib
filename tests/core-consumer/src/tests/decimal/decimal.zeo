@@ -1,0 +1,42 @@
+use core;
+use core.decimal as decimal;
+
+test "external Core consumer parses and formats floats" {
+    match decimal.parse_f64("1.7976931348623157e308") {
+        Result.Err(failure) => { try core.testing.expect(false); }
+        Result.Ok(value) => {
+            var backing: [u8; 32] = [0; 32];
+            var allocator = core.mem.fixed(&mut backing);
+            defer core.mem.end(move allocator);
+            var output = core.mem.allocate_or_panic(&mut allocator, 32, 0);
+            defer core.mem.release(move output);
+            match decimal.format_f64(value, core.mem.slice_mut(&mut output)) {
+                Result.Err(failure) => { try core.testing.expect(false); }
+                Result.Ok(length) => {
+                    const bytes = core.mem.subslice(core.mem.slice(&output), 0, length);
+                    match core.text.validate(bytes) {
+                        Result.Err(failure) => { try core.testing.expect(false); }
+                        Result.Ok(formatted) => {
+                            match decimal.parse_f64(formatted) {
+                                Result.Err(failure) => { try core.testing.expect(false); }
+                                Result.Ok(again) => { try core.testing.expect(again == value); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "external Core consumer sees checked float errors" {
+    match decimal.parse_f32("3.5e38") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure {
+                decimal.ParseError.Overflow => {}
+                _ => { try core.testing.expect(false); }
+            }
+        }
+    }
+}

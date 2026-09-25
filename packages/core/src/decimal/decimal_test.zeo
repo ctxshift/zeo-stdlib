@@ -83,8 +83,144 @@ test "decimal formatting leaves insufficient output unchanged" {
     { const view = core.mem.slice_mut(&mut output); view[0] = b'X'; }
     match format_u128(1234, core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { FormatError.InsufficientCapacity => {} } }
+        Result.Err(error) => { match error { FormatError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } } }
     }
     const view = core.mem.slice(&output);
     try core.testing.expect(view[0] == b'X');
+}
+
+fn round_trip_f64(value: f64) -> bool {
+    var backing: [u8; 32] = [0; 32];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, 32, 0);
+    defer core.mem.release(move output);
+    match format_f64(value, core.mem.slice_mut(&mut output)) {
+        Result.Err(failure) => { return false; }
+        Result.Ok(length) => {
+            const bytes = core.mem.subslice(core.mem.slice(&output), 0, length);
+            match core.text.validate(bytes) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(text) => {
+                    match parse_f64(text) {
+                        Result.Err(failure) => { return false; }
+                        Result.Ok(parsed) => {
+                            if value == 0.0 { return core.num.signbit(value) == core.num.signbit(parsed); }
+                            return parsed == value;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn round_trip_f32(value: f32) -> bool {
+    var backing: [u8; 32] = [0; 32];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, 32, 0);
+    defer core.mem.release(move output);
+    match format_f32(value, core.mem.slice_mut(&mut output)) {
+        Result.Err(failure) => { return false; }
+        Result.Ok(length) => {
+            const bytes = core.mem.subslice(core.mem.slice(&output), 0, length);
+            match core.text.validate(bytes) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(text) => {
+                    match parse_f32(text) {
+                        Result.Err(failure) => { return false; }
+                        Result.Ok(parsed) => { return parsed == value; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "decimal floats round trip finite boundaries" {
+    try core.testing.expect(round_trip_f64(0.0));
+    try core.testing.expect(round_trip_f64(-0.0));
+    try core.testing.expect(round_trip_f64(0.1));
+    try core.testing.expect(round_trip_f64(1.2345678901234567));
+    try core.testing.expect(round_trip_f64(1.7976931348623157e308));
+    try core.testing.expect(round_trip_f64(5e-324));
+    try core.testing.expect(round_trip_f32(0.1));
+    try core.testing.expect(round_trip_f32(3.4028234e38));
+    try core.testing.expect(round_trip_f32(1.40129846e-45));
+}
+
+test "decimal float parsing rejects malformed and out of range input" {
+    match parse_f64("-12.5e+2") {
+        Result.Ok(value) => { try core.testing.expect(value == -1250.0); }
+        Result.Err(failure) => { try core.testing.expect(false); }
+    }
+    match parse_f64("1.2x") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+    match parse_f64("1e309") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { ParseError.Overflow => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+    match parse_f64("1e-400") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { ParseError.Underflow => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+    match parse_f64("") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { ParseError.Empty => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+    match parse_f64("NaN") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+    match parse_f64("1e+") {
+        Result.Ok(value) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+}
+
+test "decimal float formatting checks capacity without changing storage" {
+    var backing: [u8; 1] = [0; 1];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, 1, 0);
+    defer core.mem.release(move output);
+    { const view = core.mem.slice_mut(&mut output); view[0] = b'X'; }
+    match format_f64(12.5, core.mem.slice_mut(&mut output)) {
+        Result.Ok(length) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { FormatError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } }
+        }
+    }
+    const view = core.mem.slice(&output);
+    try core.testing.expect(view[0] == b'X');
+}
+
+test "decimal float formatting rejects nonfinite values" {
+    var backing: [u8; 32] = [0; 32];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, 32, 0);
+    defer core.mem.release(move output);
+    const infinity: f64 = 1.0 / 0.0;
+    match format_f64(infinity, core.mem.slice_mut(&mut output)) {
+        Result.Ok(length) => { try core.testing.expect(false); }
+        Result.Err(failure) => {
+            match failure { FormatError.NonFinite => {} _ => { try core.testing.expect(false); } }
+        }
+    }
 }

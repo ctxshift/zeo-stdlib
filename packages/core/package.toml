@@ -1,4 +1,5 @@
 manifest-version = 1
+native-sources = ["src/native/float.c", "src/native/ryu/d2s.c", "src/native/ryu/f2s.c"]
 
 [package]
 name = "zeo-core"

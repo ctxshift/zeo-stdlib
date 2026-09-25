@@ -17,6 +17,11 @@ kind = "executable"
 root-module = "tests.buffer"
 integration-test = true
 
+[targets.test_decimal]
+kind = "executable"
+root-module = "tests.decimal"
+integration-test = true
+
 [targets.test_vector]
 kind = "executable"
 root-module = "tests.vector"
