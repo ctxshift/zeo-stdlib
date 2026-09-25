@@ -1,0 +1,139 @@
+use std;
+
+fn check_paths() -> i32 {
+    const invalid: [u8; 3] = [b'a', 0, b'b'];
+    match std.text.validate(&invalid) {
+        Result.Ok(invalid_path) => {
+            match std.file.metadata(invalid_path) {
+                Result.Ok(info) => { return 1; }
+                Result.Err(failure) => {
+                    match failure.kind { std.file.ErrorKind.InvalidPath => {} _ => { return 2; } }
+                }
+            }
+        }
+        Result.Err(failure) => { return 5; }
+    }
+    match std.file.metadata("zeo-fs-missing-4739") {
+        Result.Ok(info) => { return 3; }
+        Result.Err(failure) => {
+            match failure.kind { std.file.ErrorKind.Native => {} _ => { return 4; } }
+        }
+    }
+    return 0;
+}
+
+fn check_directory() -> i32 {
+    const folder = "zeo-fs-fixture-4739";
+    const original = "zeo-fs-fixture-4739/before.txt";
+    const renamed = "zeo-fs-fixture-4739/after.txt";
+    match std.file.create_directory(folder) {
+        Result.Ok => {}
+        Result.Err(failure) => { return 10; }
+    }
+    var code: i32 = 0;
+    match std.file.metadata(folder) {
+        Result.Ok(info) => {
+            match info.kind { std.file.EntryKind.Directory => {} _ => { code = 11; } }
+        }
+        Result.Err(failure) => { code = 12; }
+    }
+    if code == 0 {
+        match std.file.open(original, std.file.Mode.Write) {
+            Result.Ok(file) => {
+                var owner = move file;
+                match std.file.write_all(&mut owner, std.text.bytes("abc")) {
+                    Result.Ok => {}
+                    Result.Err(failure) => { code = 13; }
+                }
+                match std.file.close(move owner) {
+                    Result.Ok => {}
+                    Result.Err(failure) => { code = 14; }
+                }
+            }
+            Result.Err(failure) => { code = 15; }
+        }
+    }
+    if code == 0 {
+        match std.file.metadata(original) {
+            Result.Ok(info) => {
+                match info.kind { std.file.EntryKind.File => {} _ => { code = 16; } }
+                if info.size != 3 { code = 17; }
+            }
+            Result.Err(failure) => { code = 18; }
+        }
+    }
+    if code == 0 {
+        match std.file.rename(original, renamed) {
+            Result.Ok => {}
+            Result.Err(failure) => { code = 19; }
+        }
+    }
+    if code == 0 { code = check_listing(folder); }
+    match std.file.remove_file(renamed) {
+        Result.Ok => {}
+        Result.Err(failure) => {
+            match std.file.remove_file(original) { Result.Ok => {} Result.Err(other) => {} }
+            if code == 0 { code = 30; }
+        }
+    }
+    match std.file.remove_directory(folder) { Result.Ok => {} Result.Err(failure) => { if code == 0 { code = 31; } } }
+    return code;
+}
+
+fn check_listing(folder: Text) -> i32 {
+    match std.file.open_directory(folder) {
+        Result.Ok(directory) => {
+            var owner = move directory;
+            const result = check_entries(&mut owner);
+            std.file.close_directory(move owner);
+            return result;
+        }
+        Result.Err(failure) => { return 20; }
+    }
+}
+
+fn check_entries(directory: &mut std.file.Directory) -> i32 {
+    var backing: [u8; 128] = [0; 128];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var small = std.mem.allocate_or_panic(&mut allocator, 2, 0);
+    defer std.mem.release(move small);
+    match std.file.next_entry(&mut *directory, &mut small) {
+        Result.Ok(entry) => { return 21; }
+        Result.Err(failure) => {
+            match failure.kind {
+                std.file.ErrorKind.InsufficientCapacity => { if failure.transferred != 9 { return 22; } }
+                _ => { return 23; }
+            }
+        }
+    }
+    var large_backing: [u8; 64] = [0; 64];
+    var large_allocator = std.mem.fixed(&mut large_backing);
+    defer std.mem.end(move large_allocator);
+    var large = std.mem.allocate_or_panic(&mut large_allocator, 64, 0);
+    defer std.mem.release(move large);
+    match std.file.next_entry(&mut *directory, &mut large) {
+        Result.Ok(entry) => {
+            match entry {
+                Option.Some(name) => {
+                    if !std.bytes.equal(std.text.bytes(name), std.text.bytes("after.txt")) { return 24; }
+                }
+                Option.None => { return 25; }
+            }
+        }
+        Result.Err(failure) => { return 26; }
+    }
+    match std.file.next_entry(&mut *directory, &mut large) {
+        Result.Ok(entry) => { match entry { Option.None => {} Option.Some(name) => { return 27; } } }
+        Result.Err(failure) => { return 28; }
+    }
+    return 0;
+}
+
+test "filesystem rejects invalid and missing paths" {
+    try std.testing.expect(check_paths() == 0);
+}
+
+test "filesystem manages directories and files" {
+    try std.testing.expect(check_directory() == 0);
+}

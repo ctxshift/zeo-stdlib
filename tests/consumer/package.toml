@@ -52,6 +52,11 @@ kind = "executable"
 root-module = "tests.file"
 integration-test = true
 
+[targets.test_filesystem]
+kind = "executable"
+root-module = "tests.filesystem"
+integration-test = true
+
 [targets.test_tcp]
 kind = "executable"
 root-module = "tests.tcp"

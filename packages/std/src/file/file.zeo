@@ -9,17 +9,126 @@ extern C fn zstd_file_write(handle: RawPointer, source: RawPointer, length: usiz
 extern C fn zstd_file_seek(handle: RawPointer, offset: i64, origin: i32) -> NativePosition;
 extern C fn zstd_file_flush(handle: RawPointer) -> i32;
 extern C fn zstd_file_close(handle: RawPointer) -> i32;
+repr(C) struct NativeStat { pub size: u64, pub kind: i32, pub code: i32 }
+repr(C) struct NativeDirectoryOpen { pub handle: RawPointer, pub code: i32 }
+repr(C) struct NativeDirectoryEntry { pub count: usize, pub kind: i32, pub code: i32 }
+extern C fn zstd_fs_stat(path: RawPointer, length: usize) -> NativeStat;
+extern C fn zstd_fs_create_directory(path: RawPointer, length: usize) -> i32;
+extern C fn zstd_fs_remove_directory(path: RawPointer, length: usize) -> i32;
+extern C fn zstd_fs_remove_file(path: RawPointer, length: usize) -> i32;
+extern C fn zstd_fs_rename(from: RawPointer, from_length: usize,
+    to: RawPointer, to_length: usize) -> i32;
+extern C fn zstd_fs_open_directory(path: RawPointer, length: usize) -> NativeDirectoryOpen;
+extern C fn zstd_fs_next_directory(handle: RawPointer, target: RawPointer,
+    capacity: usize) -> NativeDirectoryEntry;
+extern C fn zstd_fs_close_directory(handle: RawPointer) -> void;
 
 pub enum Mode { Read, Write, Append, ReadWrite }
 pub enum SeekFrom { Start, Current, End }
-pub enum ErrorKind { InvalidPath, Native, UnexpectedEof, NoProgress, TooLarge, Allocation }
+pub enum ErrorKind { InvalidPath, InvalidText, InsufficientCapacity, Native, UnexpectedEof, NoProgress, TooLarge, Allocation }
 pub struct FileError { pub kind: ErrorKind, pub native_code: i32, pub transferred: usize }
 pub struct ReadResult { pub count: usize, pub eof: bool }
 pub resource struct File { native: RawPointer }
+pub resource struct Directory { native: RawPointer }
+pub enum EntryKind { File, Directory, Other }
+pub struct Metadata { pub size: u64, pub kind: EntryKind }
 pub struct Contents { data: Buffer, length: usize }
 
 fn error(kind: ErrorKind, code: i32, transferred: usize) -> FileError {
     return new FileError { kind: kind, native_code: code, transferred: transferred };
+}
+
+fn path_view(path: Text) -> Result<Slice, FileError> {
+    const source = std.text.bytes(path);
+    if std.mem.len(source) == 0 || std.mem.len(source) >= 4096 {
+        return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
+    }
+    var index: usize = 0;
+    while index < std.mem.len(source) {
+        if source[index] == 0 { return Result.Err(error(ErrorKind.InvalidPath, 0, 0)); }
+        index = index + 1;
+    }
+    return Result.Ok(source);
+}
+
+fn entry_kind(code: i32) -> EntryKind {
+    if code == 1 { return EntryKind.File; }
+    if code == 2 { return EntryKind.Directory; }
+    return EntryKind.Other;
+}
+
+pub fn metadata(path: Text) -> Result<Metadata, FileError> {
+    const source = try path_view(path);
+    var result = new NativeStat { size: 0, kind: 0, code: 0 };
+    unsafe { result = zstd_fs_stat(std.mem.raw_slice(source), std.mem.len(source)); }
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, 0)); }
+    return Result.Ok(new Metadata { size: result.size, kind: entry_kind(result.kind) });
+}
+
+pub fn create_directory(path: Text) -> Result<void, FileError> {
+    const source = try path_view(path);
+    var code: i32 = 0;
+    unsafe { code = zstd_fs_create_directory(std.mem.raw_slice(source), std.mem.len(source)); }
+    if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
+    return Result.Ok();
+}
+
+pub fn remove_directory(path: Text) -> Result<void, FileError> {
+    const source = try path_view(path);
+    var code: i32 = 0;
+    unsafe { code = zstd_fs_remove_directory(std.mem.raw_slice(source), std.mem.len(source)); }
+    if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
+    return Result.Ok();
+}
+
+pub fn remove_file(path: Text) -> Result<void, FileError> {
+    const source = try path_view(path);
+    var code: i32 = 0;
+    unsafe { code = zstd_fs_remove_file(std.mem.raw_slice(source), std.mem.len(source)); }
+    if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
+    return Result.Ok();
+}
+
+pub fn rename(from: Text, to: Text) -> Result<void, FileError> {
+    const old_path = try path_view(from);
+    const new_path = try path_view(to);
+    var code: i32 = 0;
+    unsafe { code = zstd_fs_rename(std.mem.raw_slice(old_path), std.mem.len(old_path),
+        std.mem.raw_slice(new_path), std.mem.len(new_path)); }
+    if code != 0 { return Result.Err(error(ErrorKind.Native, code, 0)); }
+    return Result.Ok();
+}
+
+fn open_directory_native(source: Slice) -> NativeDirectoryOpen {
+    unsafe { return zstd_fs_open_directory(std.mem.raw_slice(source), std.mem.len(source)); }
+}
+
+pub fn open_directory(path: Text) -> Result<Directory, FileError> {
+    const source = try path_view(path);
+    const result = open_directory_native(source);
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, 0)); }
+    return Result.Ok(new Directory { native: result.handle });
+}
+
+pub fn next_entry<'a>(directory: &mut Directory, target: &'a mut Buffer) -> Result<Option<Text<'a>>, FileError> {
+    var capacity: usize = 0;
+    { const view = std.mem.slice(&*target); capacity = std.mem.len(view); }
+    var result = new NativeDirectoryEntry { count: 0, kind: 0, code: 0 };
+    unsafe { result = zstd_fs_next_directory((*directory).native, std.mem.raw(&mut *target), capacity); }
+    if result.code == 1 { return Result.Ok(Option.None); }
+    if result.code == 2 { return Result.Err(error(ErrorKind.InsufficientCapacity, 0, result.count)); }
+    if result.code != 0 { return Result.Err(error(ErrorKind.Native, result.code, 0)); }
+    const view = std.mem.slice(&*target);
+    const entry = std.mem.subslice(view, 0, result.count);
+    match std.text.validate(entry) {
+        Result.Ok(name) => { return Result.Ok(Option.Some(name)); }
+        Result.Err(failure) => { return Result.Err(error(ErrorKind.InvalidText, 0, 0)); }
+    }
+}
+
+pub fn close_directory(directory: Directory) -> void {
+    const native = directory.native;
+    unsafe { std.ownership.assume_released(move directory); zstd_fs_close_directory(native); }
 }
 
 fn mode_code(mode: Mode) -> i32 {

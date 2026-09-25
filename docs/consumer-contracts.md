@@ -145,6 +145,15 @@ their owner before the allocator ends. The helper reserves up to
 Package consumers test missing files, invalid paths, partial and exact reads,
 size limits, close failure reporting, and explicit cleanup on both hosts.
 
+`std.file.metadata(path)` reports byte size and file, directory, or other kind.
+`create_directory`, `remove_directory`, `remove_file`, and `rename` perform one
+filesystem operation and return a typed native error on failure. `open_directory`
+returns an owned directory listing; `next_entry` copies one UTF-8 name into a
+caller buffer and returns `None` at the end. An insufficient buffer reports its
+required byte count without consuming that entry. `close_directory` consumes
+the listing. These operations reject empty, embedded-NUL, and overlong paths.
+Unix directory entries that are not UTF-8 return `InvalidText`.
+
 ## Wakeable TCP
 
 `std.reactor.open()` creates an application-owned libuv loop. `wait(loop,
