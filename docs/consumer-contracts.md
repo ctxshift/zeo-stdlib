@@ -154,6 +154,10 @@ closes the loop. The pinned libuv 1.52.1 source can be rebuilt with
 `packages/std/src/native/build-libuv.py`; both packaged archives have hashes in
 `packages/std/src/native/assets.sha256`.
 
+`poll_time_ms(loop)` reads the timestamp last refreshed by libuv's event
+turn. TCP timeout checks use it so pending sockets share one clock sample per
+turn. Use `now_ms(loop)` when an immediate fresh timestamp is needed.
+
 `std.tcp.listen(loop, numeric_host, port, backlog)` binds an IPv4 or IPv6
 numeric address; port zero selects an ephemeral port, available through
 `local_port`. `accept`, `connect`, `read_some`, `write_some`, and `write_slice` are async tasks.

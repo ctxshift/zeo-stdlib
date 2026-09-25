@@ -102,6 +102,7 @@ int32_t zstd_loop_wait(ZLoop *loop, uint64_t maximum_ms) {
 }
 
 uint64_t zstd_loop_now(ZLoop *loop) { uv_update_time(&loop->uv); return uv_now(&loop->uv); }
+uint64_t zstd_loop_poll_time(ZLoop *loop) { return uv_now(&loop->uv); }
 
 static void close_loop_handle(uv_handle_t *handle, void *unused) {
     (void)unused;

@@ -40,7 +40,7 @@ fn timed_out() -> TcpError {
     return new TcpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
 }
 fn expired(loop: &reactor.Loop, start: u64, timeout_ms: u64) -> bool {
-    return timeout_ms != 0 && reactor.now_ms(loop) - start >= timeout_ms;
+    return timeout_ms != 0 && reactor.poll_time_ms(loop) - start >= timeout_ms;
 }
 fn listen_native(loop: &reactor.Loop, host: &mut Buffer, length: usize,
     port: u16, backlog: i32) -> NativeOpen {
@@ -84,7 +84,7 @@ pub fn local_port(listener: &Listener) -> u16 { return (*listener).port; }
 // cooperative tasks may wait on the same listener without borrowing it mutably.
 pub async fn accept(listener: &Listener, loop: &reactor.Loop,
     timeout_ms: u64, token: CancelToken) -> Result<Stream, TcpError> {
-    const start = reactor.now_ms(loop);
+    const start = reactor.poll_time_ms(loop);
     while true {
         if std.cancel.requested(token) { return Result.Err(cancelled()); }
         const result = accept_native((*listener).native);
@@ -113,7 +113,7 @@ pub async fn connect(loop: &reactor.Loop, host: Text, port: u16,
     }
     const opened = connect_native(loop, &mut name, std.mem.len(source), port);
     if opened.code != 0 { return Result.Err(error(opened.code)); }
-    const start = reactor.now_ms(loop);
+    const start = reactor.poll_time_ms(loop);
     while true {
         const status = connect_status(opened.handle);
         if status != PENDING {
@@ -139,7 +139,7 @@ pub async fn read_some(stream: &mut Stream, loop: &reactor.Loop,
     var code: i32 = -1;
     unsafe { code = zstd_tcp_read_begin((*stream).native, std.mem.raw(&mut *target), capacity); }
     if code != 0 { return Result.Err(error(code)); }
-    const start = reactor.now_ms(loop);
+    const start = reactor.poll_time_ms(loop);
     while true {
         const result = read_status((*stream).native);
         if result.code != PENDING {
@@ -176,7 +176,7 @@ async fn write_native(stream: &mut Stream, loop: &reactor.Loop,
     var code: i32 = -1;
     unsafe { code = zstd_tcp_write_begin((*stream).native, pointer, length); }
     if code != 0 { return Result.Err(error(code)); }
-    const start = reactor.now_ms(loop);
+    const start = reactor.poll_time_ms(loop);
     var stopping = false;
     var was_cancelled = false;
     while true {

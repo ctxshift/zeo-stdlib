@@ -4,6 +4,7 @@ repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32, pub port: u16
 extern C fn zstd_loop_open() -> NativeOpen;
 extern C fn zstd_loop_wait(handle: RawPointer, maximum_ms: u64) -> i32;
 extern C fn zstd_loop_now(handle: RawPointer) -> u64;
+extern C fn zstd_loop_poll_time(handle: RawPointer) -> u64;
 extern C fn zstd_loop_close(handle: RawPointer) -> i32;
 
 pub struct LoopError { pub native_code: i32 }
@@ -26,6 +27,11 @@ pub fn wait(loop: &Loop, maximum_ms: u64) -> Result<void, LoopError> {
 
 pub fn now_ms(loop: &Loop) -> u64 {
     unsafe { return zstd_loop_now((*loop).native); }
+}
+
+// TCP tasks use the timestamp refreshed by the previous reactor.wait turn.
+pub fn poll_time_ms(loop: &Loop) -> u64 {
+    unsafe { return zstd_loop_poll_time((*loop).native); }
 }
 
 pub fn close(loop: Loop) -> Result<void, LoopError> {
