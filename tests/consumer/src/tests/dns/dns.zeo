@@ -1,0 +1,145 @@
+use std;
+use std.dns as dns;
+use std.reactor as reactor;
+
+fn check_addresses(lookup: &mut dns.Lookup) -> bool {
+    var small_backing: [u8; 1] = [0; 1];
+    var small_allocator = std.mem.fixed(&mut small_backing);
+    defer std.mem.end(move small_allocator);
+    var small = std.mem.allocate_or_panic(&mut small_allocator, 1, 0);
+    defer std.mem.release(move small);
+    match dns.next(&mut *lookup, &mut small) {
+        Result.Ok(entry) => { return false; }
+        Result.Err(failure) => {
+            match failure.kind {
+                dns.ErrorKind.InsufficientCapacity => { if failure.required <= 1 { return false; } }
+                _ => { return false; }
+            }
+        }
+    }
+    var backing: [u8; 64] = [0; 64];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var output = std.mem.allocate_or_panic(&mut allocator, 64, 0);
+    defer std.mem.release(move output);
+    var count: usize = 0;
+    while true {
+        match dns.next(&mut *lookup, &mut output) {
+            Result.Ok(entry) => {
+                match entry {
+                    Option.Some(address) => {
+                        const name = address;
+                        const bytes = std.text.bytes(name);
+                        if std.mem.len(bytes) <= 1 { return false; }
+                        count = count + 1;
+                    }
+                    Option.None => { return count > 0; }
+                }
+            }
+            Result.Err(failure) => { return false; }
+        }
+    }
+    return false;
+}
+
+fn resolve_localhost() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            var slot = std.task.storage(dns.resolve);
+            const running = std.task.start(&mut slot, dns.resolve(&loop, "localhost", 1000, token));
+            while !std.task.poll(&running) { _ = reactor.wait(&loop, 100); }
+            match std.task.run(move running) {
+                Result.Ok(found) => {
+                    var lookup = move found;
+                    const passed = check_addresses(&mut lookup);
+                    match dns.release(move lookup) {
+                        Result.Ok => { return passed; }
+                        Result.Err(failure) => { return false; }
+                    }
+                }
+                Result.Err(failure) => { return false; }
+            }
+        }
+    }
+}
+
+fn cancelled_borrow() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            var backing: [u8; 9] = [0; 9];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var name = std.mem.allocate_or_panic(&mut allocator, 9, 0);
+            defer std.mem.release(move name);
+            { const output = std.mem.slice_mut(&mut name);
+              const input = std.text.bytes("localhost");
+              var index: usize = 0;
+              while index < 9 { output[index] = input[index]; index = index + 1; }
+            }
+            match std.text.validate(std.mem.slice(&name)) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(host) => {
+                    const source = std.cancel.source();
+                    const token = std.cancel.token(&source);
+                    var slot = std.task.storage(dns.resolve);
+                    const running = std.task.start(&mut slot, dns.resolve(&loop, host, 1000, token));
+                    var ready = std.task.poll(&running);
+                    std.cancel.request(&source);
+                    while !ready {
+                        ready = std.task.poll(&running);
+                        if !ready { _ = reactor.wait(&loop, 100); }
+                    }
+                    match std.task.run(move running) {
+                        Result.Ok(found) => { _ = dns.release(move found); return false; }
+                        Result.Err(failure) => {
+                            match failure.kind {
+                                dns.ErrorKind.Cancelled => { return true; }
+                                _ => { return false; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn invalid_name() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            const token = std.cancel.token(&source);
+            var slot = std.task.storage(dns.resolve);
+            const running = std.task.start(&mut slot, dns.resolve(&loop, "", 1000, token));
+            match std.task.run(move running) {
+                Result.Ok(found) => { _ = dns.release(move found); return false; }
+                Result.Err(failure) => {
+                    match failure.kind {
+                        dns.ErrorKind.InvalidName => { return true; }
+                        _ => { return false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "DNS resolves localhost through the wakeable loop" {
+    try std.testing.expect(resolve_localhost());
+}
+
+test "DNS cancellation drains before borrowed host storage ends" {
+    try std.testing.expect(cancelled_borrow());
+}
+
+test "DNS rejects an invalid host with a typed error" {
+    try std.testing.expect(invalid_name());
+}

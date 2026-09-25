@@ -62,6 +62,11 @@ kind = "executable"
 root-module = "tests.tcp"
 integration-test = true
 
+[targets.test_dns]
+kind = "executable"
+root-module = "tests.dns"
+integration-test = true
+
 [targets.test_timer]
 kind = "executable"
 root-module = "tests.timer"

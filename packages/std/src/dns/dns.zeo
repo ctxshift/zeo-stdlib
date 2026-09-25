@@ -1,0 +1,96 @@
+use std;
+use std.reactor as reactor;
+
+repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32, pub port: u16 }
+repr(C) struct NativeEntry { pub count: usize, pub family: i32, pub code: i32 }
+extern C fn zstd_dns_start(loop: RawPointer, name: RawPointer, length: usize) -> NativeOpen;
+extern C fn zstd_dns_status(handle: RawPointer) -> i32;
+extern C fn zstd_dns_cancel(handle: RawPointer) -> i32;
+extern C fn zstd_dns_next(handle: RawPointer, target: RawPointer, capacity: usize) -> NativeEntry;
+extern C fn zstd_dns_release(handle: RawPointer) -> i32;
+
+const PENDING: i32 = 1;
+const INVALID_NAME: i32 = -10001;
+
+pub enum ErrorKind { InvalidName, Native, Timeout, Cancelled, InsufficientCapacity, InvalidText }
+pub struct DnsError { pub kind: ErrorKind, pub native_code: i32, pub required: usize }
+pub resource struct Lookup { native: RawPointer }
+
+fn error(kind: ErrorKind, code: i32, required: usize) -> DnsError {
+    return new DnsError { kind: kind, native_code: code, required: required };
+}
+fn native_error(code: i32) -> DnsError { return error(ErrorKind.Native, code, 0); }
+fn start_native(loop: &reactor.Loop, name: Slice) -> NativeOpen {
+    unsafe { return zstd_dns_start(reactor.native(loop), std.mem.raw_slice(name), std.mem.len(name)); }
+}
+fn status(handle: RawPointer) -> i32 { unsafe { return zstd_dns_status(handle); } }
+fn cancel(handle: RawPointer) -> i32 { unsafe { return zstd_dns_cancel(handle); } }
+fn release_native(handle: RawPointer) -> i32 { unsafe { return zstd_dns_release(handle); } }
+
+pub async fn resolve(loop: &reactor.Loop, hostname: Text,
+    timeout_ms: u64, token: CancelToken) -> Result<Lookup, DnsError> {
+    const name = std.text.bytes(hostname);
+    if std.mem.len(name) == 0 || std.mem.len(name) > 253 {
+        return Result.Err(error(ErrorKind.InvalidName, INVALID_NAME, 0));
+    }
+    var index: usize = 0;
+    while index < std.mem.len(name) {
+        if name[index] == 0 { return Result.Err(error(ErrorKind.InvalidName, INVALID_NAME, 0)); }
+        index = index + 1;
+    }
+    if std.cancel.requested(token) { return Result.Err(error(ErrorKind.Cancelled, 0, 0)); }
+    const opened = start_native(loop, name);
+    if opened.code != 0 { return Result.Err(native_error(opened.code)); }
+    const started = reactor.poll_time_ms(loop);
+    var stopping = false;
+    var cancelled = false;
+    while true {
+        const current = status(opened.handle);
+        if current != PENDING {
+            if stopping {
+                const released = release_native(opened.handle);
+                if cancelled { return Result.Err(error(ErrorKind.Cancelled, 0, 0)); }
+                return Result.Err(error(ErrorKind.Timeout, 0, 0));
+            }
+            if current == 0 { return Result.Ok(new Lookup { native: opened.handle }); }
+            const released = release_native(opened.handle);
+            return Result.Err(native_error(current));
+        }
+        if !stopping && (std.cancel.requested(token) ||
+            (timeout_ms != 0 && reactor.poll_time_ms(loop) - started >= timeout_ms)) {
+            stopping = true;
+            cancelled = std.cancel.requested(token);
+            const requested = cancel(opened.handle);
+            if requested != 0 {
+                // The native request still owns its input until completion.
+            }
+        }
+        await std.task.suspend();
+    }
+    return Result.Err(error(ErrorKind.InvalidName, INVALID_NAME, 0));
+}
+
+pub fn next<'a>(lookup: &mut Lookup, target: &'a mut Buffer) -> Result<Option<Text<'a>>, DnsError> {
+    var capacity: usize = 0;
+    { const view = std.mem.slice(&*target); capacity = std.mem.len(view); }
+    var result = new NativeEntry { count: 0, family: 0, code: 0 };
+    unsafe { result = zstd_dns_next((*lookup).native, std.mem.raw(&mut *target), capacity); }
+    if result.code == 1 { return Result.Ok(Option.None); }
+    if result.code == 2 {
+        return Result.Err(error(ErrorKind.InsufficientCapacity, 0, result.count));
+    }
+    if result.code != 0 { return Result.Err(native_error(result.code)); }
+    const view = std.mem.slice(&*target);
+    match std.text.validate(std.mem.subslice(view, 0, result.count)) {
+        Result.Ok(address) => { return Result.Ok(Option.Some(address)); }
+        Result.Err(failure) => { return Result.Err(error(ErrorKind.InvalidText, 0, 0)); }
+    }
+}
+
+pub fn release(lookup: Lookup) -> Result<void, DnsError> {
+    const handle = lookup.native;
+    unsafe { std.ownership.assume_released(move lookup); }
+    const code = release_native(handle);
+    if code != 0 { return Result.Err(native_error(code)); }
+    return Result.Ok();
+}

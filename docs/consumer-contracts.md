@@ -186,6 +186,19 @@ loop. The independent consumer exercises local connect/accept, transfer,
 partial write, timeout, cancellation, and typed invalid-address errors on both
 hosts.
 
+## Asynchronous DNS
+
+`std.dns.resolve(loop, hostname, timeout_ms, token)` starts a libuv lookup on
+the application-owned loop and yields while it is pending. The hostname is
+copied into native request storage before suspension. A successful task returns
+an owned `Lookup`; `next(&mut lookup, &mut buffer)` copies each numeric IPv4 or
+IPv6 address into caller storage, returning `None` after the last result.
+Insufficient capacity reports the required byte count without advancing the
+iterator. `release(move lookup)` frees the native results. Cancellation and
+timeouts request native cancellation but retain the request and borrowed
+hostname until its completion callback runs. Invalid names and native lookup
+failures remain distinct typed errors.
+
 ## Time values and clocks
 
 `core.time.Duration` stores nanoseconds with checked constructors, addition,

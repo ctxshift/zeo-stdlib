@@ -7,6 +7,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <netdb.h>
+#endif
 
 #ifdef _WIN32
 #pragma comment(lib, "ws2_32.lib")
@@ -23,11 +28,13 @@ enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000, ZSTD_INVALID = -10001 };
 typedef struct ZLoop ZLoop;
 typedef struct ZSocket ZSocket;
 typedef struct ZTimer ZTimer;
+typedef struct ZDns ZDns;
 struct ZLoop {
     uv_loop_t uv;
     uv_timer_t wake;
     size_t sockets;
     size_t timers;
+    size_t dns_requests;
     int wake_closed;
     int closing;
 };
@@ -54,8 +61,18 @@ struct ZSocket {
     int closed;
     int listening;
 };
+struct ZDns {
+    uv_getaddrinfo_t request;
+    ZLoop *loop;
+    struct addrinfo *results;
+    struct addrinfo *next;
+    int status;
+    int complete;
+    char name[254];
+};
 typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
 typedef struct { uintptr_t count; int32_t code; int32_t eof; } ZIo;
+typedef struct { uintptr_t count; int32_t family; int32_t code; } ZDnsEntry;
 typedef struct { int64_t seconds; int32_t nanoseconds; int32_t code; } ZUtcNow;
 
 uint64_t zstd_time_monotonic_ns(void) { return uv_hrtime(); }
@@ -122,7 +139,7 @@ int32_t zstd_loop_close(ZLoop *loop) {
     uv_walk(&loop->uv, close_loop_handle, NULL);
     while (uv_loop_alive(&loop->uv)) uv_run(&loop->uv, UV_RUN_ONCE);
     int code = uv_loop_close(&loop->uv);
-    if (code == 0 && loop->sockets == 0 && loop->timers == 0) free(loop);
+    if (code == 0 && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0) free(loop);
     return code;
 }
 
@@ -169,7 +186,7 @@ int32_t zstd_timer_release(ZTimer *timer) {
     ZLoop *loop = timer->loop;
     loop->timers--;
     free(timer);
-    if (loop->closing && loop->timers == 0 && loop->sockets == 0) free(loop);
+    if (loop->closing && loop->timers == 0 && loop->sockets == 0 && loop->dns_requests == 0) free(loop);
     return 0;
 }
 
@@ -352,6 +369,73 @@ int32_t zstd_tcp_close(ZSocket *socket) {
     }
     loop->sockets--;
     free(socket);
-    if (loop->closing && loop->sockets == 0 && loop->timers == 0) free(loop);
+    if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0) free(loop);
+    return 0;
+}
+
+static void on_resolve(uv_getaddrinfo_t *request, int status, struct addrinfo *results) {
+    ZDns *dns = request->data;
+    dns->status = status;
+    dns->results = results;
+    dns->next = results;
+    dns->complete = 1;
+}
+
+ZOpen zstd_dns_start(ZLoop *loop, const uint8_t *name, uintptr_t length) {
+    if (loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    if (!name || length == 0 || length > 253 || memchr(name, 0, (size_t)length))
+        return (ZOpen){NULL, ZSTD_INVALID, 0};
+    ZDns *dns = calloc(1, sizeof(*dns));
+    if (!dns) return (ZOpen){NULL, UV_ENOMEM, 0};
+    memcpy(dns->name, name, (size_t)length);
+    dns->name[length] = 0;
+    dns->loop = loop;
+    dns->status = ZSTD_PENDING;
+    dns->request.data = dns;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    int code = uv_getaddrinfo(&loop->uv, &dns->request, on_resolve,
+                              dns->name, NULL, &hints);
+    if (code < 0) { free(dns); return (ZOpen){NULL, code, 0}; }
+    loop->dns_requests++;
+    return (ZOpen){dns, 0, 0};
+}
+
+int32_t zstd_dns_status(ZDns *dns) { return dns->complete ? dns->status : ZSTD_PENDING; }
+int32_t zstd_dns_cancel(ZDns *dns) {
+    if (dns->complete) return 0;
+    int code = uv_cancel((uv_req_t *)&dns->request);
+    return code == UV_EBUSY ? 0 : code;
+}
+
+ZDnsEntry zstd_dns_next(ZDns *dns, uint8_t *target, uintptr_t capacity) {
+    if (!dns->complete || dns->status != 0 || !target)
+        return (ZDnsEntry){0, 0, UV_EINVAL};
+    struct addrinfo *next = dns->next;
+    while (next && next->ai_family != AF_INET && next->ai_family != AF_INET6)
+        next = next->ai_next;
+    if (!next) { dns->next = NULL; return (ZDnsEntry){0, 0, 1}; }
+    char address[64];
+    int code = next->ai_family == AF_INET
+        ? uv_ip4_name((const struct sockaddr_in *)next->ai_addr, address, sizeof(address))
+        : uv_ip6_name((const struct sockaddr_in6 *)next->ai_addr, address, sizeof(address));
+    if (code < 0) return (ZDnsEntry){0, 0, code};
+    size_t count = strlen(address);
+    if (count > capacity) return (ZDnsEntry){(uintptr_t)count, 0, 2};
+    memcpy(target, address, count);
+    dns->next = next->ai_next;
+    return (ZDnsEntry){(uintptr_t)count, next->ai_family == AF_INET ? 4 : 6, 0};
+}
+
+int32_t zstd_dns_release(ZDns *dns) {
+    if (!dns->complete) return UV_EBUSY;
+    if (dns->results) uv_freeaddrinfo(dns->results);
+    ZLoop *loop = dns->loop;
+    loop->dns_requests--;
+    free(dns);
+    if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0)
+        free(loop);
     return 0;
 }
