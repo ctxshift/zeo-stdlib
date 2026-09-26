@@ -33,7 +33,7 @@ def main() -> None:
     denied = run(zeo, "run", "build/app.wasm", success=False)
     assert "wasi:http/client" in denied or "http" in denied, denied
     run(zeo, "run", "build/app.wasm", "--allow-net", "all")
-    print("WASI HTTPS GET, streamed reads, early close, and grant gate passed")
+    print("WASI HTTPS upload/download, cancellation, and grant gate passed")
 
 
 if __name__ == "__main__":

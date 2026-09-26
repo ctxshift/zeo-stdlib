@@ -89,12 +89,14 @@ iterator. The host must receive `--allow-net all`; without that grant, the
 lookup reports a native capability error. The independent command consumer
 checks both cases, buffer capacity, and result release on Windows and WSL.
 
-The HTTP package has a WASI 0.3 client backend for verified HTTPS GET. A
+The HTTP package has a WASI 0.3 client backend for verified HTTPS. A
 component selects `zeo:http/command@0.3.0` with native WIT bindings; its Zeo
-client API streams response bytes into caller storage. Early close reports an
-incomplete body to the host. Other HTTP request methods and native-only
-controls currently return the explicit unsupported code. The independent
-consumer and grant check run with `python scripts/verify-wasi-http.py --zeo PATH`.
+client API streams uploads and responses through caller storage. The backend
+keeps the request's terminal future until the response body reaches EOF;
+dropping that future early can truncate a streamed upload. Early close reports
+an incomplete body to the host. Native-only client policy controls return the
+explicit unsupported code. The independent consumer and grant check run with
+`python scripts/verify-wasi-http.py --zeo PATH`.
 
 Keep Zeo ownership visible at the public API. WIT owned resources consume
 owners, borrowed handles stay within their scope, and streamed operations

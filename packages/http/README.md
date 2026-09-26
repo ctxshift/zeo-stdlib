@@ -86,11 +86,15 @@ The WASI Preview 3 backend uses `wasi:http/client@0.3.0` through the
 `wit-bindings = "native"` in the target, then provide a WIT C command entry
 point through `wasi-sources`; [the independent consumer](../../tests/wasi-http-consumer/package.toml)
 shows the full manifest. Run it with `zeo run --allow-net all` to grant outbound
-HTTP. Its current slice supports verified HTTPS GET, stage timeouts, caller
-buffer streaming reads, and early close. Native-only controls and request
-building return `HttpError.native_code == -5` on WASI while their backend is
-pending. The local verification command also checks the denied host grant and
-component imports on Windows or WSL:
+HTTP. The backend supports verified HTTPS GET and standard methods through
+`begin`/`header`/`write_some`/`finish`, with streamed upload and download,
+stage timeouts, and early close. The request completion future remains owned
+through response EOF so a successful partial write cannot silently truncate
+the upload. Custom CA files, forced HTTP/1, redirects, cookies, proxies,
+decompression control, and client identities return
+`HttpError.native_code == -5` because the WASI HTTP host interface does not
+expose those controls. The local verification command checks a 16 KB echoed
+upload, the denied host grant, and component imports on Windows or WSL:
 
 ```text
 python scripts/verify-wasi-http.py --zeo PATH_TO_ZEO
