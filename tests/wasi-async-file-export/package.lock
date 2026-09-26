@@ -1,0 +1,31 @@
+lock-version = 1
+root = "wasi-async-file-export@editable:31e3db46e829add167abd56f78b6d850d1c4aa85db7efad8e6dce0214e4bd0f5"
+
+[[packages]]
+id = "wasi-async-file-export@editable:31e3db46e829add167abd56f78b6d850d1c4aa85db7efad8e6dce0214e4bd0f5"
+name = "wasi-async-file-export"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+std = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.2.1"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]
+
+[[packages]]
+id = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+name = "zeo-std"
+version = "0.2.1"
+source = "path"
+path = "../../packages/std"
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"

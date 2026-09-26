@@ -150,3 +150,56 @@ fn run_fixture() -> i32 {
 test "files stream and close with observable errors" {
     try std.testing.expect(run_fixture() == 0);
 }
+
+async fn stream_file_native() -> bool {
+    var written = false;
+    match std.file.open_stream("zeo-stream-file-fixture.tmp", std.file.Mode.Write) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            match await std.file.write_stream_some(&mut file, std.text.bytes("abc")) {
+                Result.Ok(count) => { written = count == 3; }
+                Result.Err(_) => {}
+            }
+            match await std.file.close_stream(move file) {
+                Result.Ok => {}
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+    if !written { return false; }
+    match std.file.open_stream("zeo-stream-file-fixture.tmp", std.file.Mode.Read) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            var backing: [u8; 8] = [0; 8];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 8, 0);
+            defer std.mem.release(move buffer);
+            var passed = false;
+            match await std.file.read_stream_some(&mut file, &mut buffer) {
+                Result.Ok(part) => {
+                    const bytes = std.mem.slice(&buffer);
+                    passed = part.count == 3 && bytes[0] == b'a' && bytes[2] == b'c';
+                }
+                Result.Err(_) => {}
+            }
+            match await std.file.close_stream(move file) {
+                Result.Ok => { return passed; }
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+}
+
+test "owned file streams work on the native backend" {
+    var slot = std.task.storage(stream_file_native);
+    const running = std.task.start(&mut slot, stream_file_native());
+    while !std.task.poll(&running) {}
+    const passed = std.task.run(move running);
+    match std.file.remove_file("zeo-stream-file-fixture.tmp") {
+        Result.Ok => { try std.testing.expect(passed); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+}

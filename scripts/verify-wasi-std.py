@@ -37,6 +37,7 @@ def main() -> None:
         "WASI one-shot timer completes", "WASI cancellation completes",
         "WASI structured timer scope",
         "WASI timer deadline and invalid wait",
+        "file stream rejects unsupported duplex mode",
     ):
         output = run(
             zeo, "test", "package.toml", "--target", "app", "--locked",
@@ -52,7 +53,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="zeo-wasi-preopen-") as temporary:
         (pathlib.Path(temporary) / "fixture.txt").write_bytes(b"abcde")
         for name in ("preopened file supports exact read", "preopened file supports write",
-                     "preopened directory supports metadata"):
+                     "preopened directory supports metadata",
+                     "preopened file streams report data", "file stream terminal error"):
             opened = run(
                 zeo, "test", "package.toml", "--target", "app", "--locked",
                 "--filter", name, "--allow-dir", f"{temporary}::/input",

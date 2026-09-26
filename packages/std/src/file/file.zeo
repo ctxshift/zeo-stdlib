@@ -25,7 +25,7 @@ extern C fn zstd_fs_close_directory(handle: RawPointer) -> void;
 
 pub enum Mode { Read, Write, Append, ReadWrite }
 pub enum SeekFrom { Start, Current, End }
-pub enum ErrorKind { InvalidPath, InvalidText, InsufficientCapacity, Native, UnexpectedEof, NoProgress, TooLarge, Allocation }
+pub enum ErrorKind { InvalidPath, InvalidText, InsufficientCapacity, UnsupportedMode, Native, Cancelled, UnexpectedEof, NoProgress, TooLarge, Allocation }
 pub struct FileError { pub kind: ErrorKind, pub native_code: i32, pub transferred: usize }
 pub struct ReadResult { pub count: usize, pub eof: bool }
 pub resource struct File { native: RawPointer }
@@ -314,4 +314,71 @@ fn read_whole_open(input: File, allocated: Buffer,
     }
     if failed { std.mem.release(move data); return Result.Err(failure); }
     return Result.Ok(new Contents { data: move data, length: length });
+}
+
+repr(C) struct NativeStreamOpen { handle: RawPointer, code: i32 }
+repr(C) struct NativeStreamIo { count: usize, code: i32, eof: i32 }
+repr(C) struct NativeStreamClose { code: i32 }
+extern C fn zstd_stream_file_open(path: RawPointer, length: usize, mode: i32) -> NativeStreamOpen;
+extern C fn zstd_stream_file_read_start(handle: RawPointer, target: RawPointer, capacity: usize) -> RawPointer;
+extern C fn zstd_stream_file_write_start(handle: RawPointer, source: RawPointer, length: usize) -> RawPointer;
+extern C fn zstd_stream_file_ready(call: RawPointer) -> bool;
+extern C fn zstd_stream_file_release(call: RawPointer) -> NativeStreamIo;
+extern C fn zstd_stream_file_close_start(handle: RawPointer) -> RawPointer;
+extern C fn zstd_stream_file_close_release(call: RawPointer) -> NativeStreamClose;
+
+pub resource struct StreamFile { native: RawPointer }
+const STREAM_CANCELLED_CODE: i32 = -1;
+
+fn open_stream_native(source: Slice, mode: Mode) -> NativeStreamOpen {
+    unsafe { return zstd_stream_file_open(std.mem.raw_slice(source), std.mem.len(source), mode_code(mode)); }
+}
+
+pub fn open_stream(path: Text, mode: Mode) -> Result<StreamFile, FileError> {
+    match mode { Mode.ReadWrite => { return Result.Err(error(ErrorKind.UnsupportedMode, 0, 0)); } _ => {} }
+    const source = try path_view(path);
+    const opened = open_stream_native(source, mode);
+    if opened.code != 0 { return Result.Err(error(ErrorKind.Native, opened.code, 0)); }
+    return Result.Ok(new StreamFile { native: opened.handle });
+}
+
+fn stream_ready(call: RawPointer) -> bool { unsafe { return zstd_stream_file_ready(call); } }
+fn stream_release(call: RawPointer) -> NativeStreamIo { unsafe { return zstd_stream_file_release(call); } }
+fn stream_error(code: i32, count: usize) -> FileError {
+    if code == STREAM_CANCELLED_CODE { return error(ErrorKind.Cancelled, 0, count); }
+    return error(ErrorKind.Native, code, count);
+}
+
+pub async fn read_stream_some(file: &mut StreamFile, target: &mut Buffer) -> Result<ReadResult, FileError> {
+    var capacity: usize = 0;
+    { const view = std.mem.slice(&*target); capacity = std.mem.len(view); }
+    var call: RawPointer = (*file).native;
+    unsafe { call = zstd_stream_file_read_start((*file).native, std.mem.raw(&mut *target), capacity); }
+    while !stream_ready(call) { await std.task.suspend(); }
+    const result = stream_release(call);
+    { const view = std.mem.slice(&*target); _ = std.mem.len(view); }
+    if result.code != 0 { return Result.Err(stream_error(result.code, result.count)); }
+    return Result.Ok(new ReadResult { count: result.count, eof: result.eof != 0 });
+}
+
+pub async fn write_stream_some<'a>(file: &mut StreamFile, source: Slice<'a>) -> Result<usize, FileError> {
+    var call: RawPointer = (*file).native;
+    unsafe { call = zstd_stream_file_write_start((*file).native, std.mem.raw_slice(source), std.mem.len(source)); }
+    while !stream_ready(call) { await std.task.suspend(); }
+    const result = stream_release(call);
+    _ = std.mem.len(source);
+    if result.code != 0 { return Result.Err(stream_error(result.code, result.count)); }
+    return Result.Ok(result.count);
+}
+
+pub async fn close_stream(file: StreamFile) -> Result<void, FileError> {
+    const native = file.native;
+    unsafe { std.ownership.assume_released(move file); }
+    var call: RawPointer = native;
+    unsafe { call = zstd_stream_file_close_start(native); }
+    while !stream_ready(call) { await std.task.suspend(); }
+    var result = new NativeStreamClose { code: -1 };
+    unsafe { result = zstd_stream_file_close_release(call); }
+    if result.code != 0 { return Result.Err(stream_error(result.code, 0)); }
+    return Result.Ok();
 }

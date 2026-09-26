@@ -77,9 +77,131 @@ test "preopened file supports write and bounded whole read" {
     try std.testing.expect(preopened_file_writes());
 }
 
+async fn streamed_file_write() -> bool {
+    match std.file.open_stream("/input/stream.txt", std.file.Mode.Write) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var writer = move opened;
+            var passed = false;
+            match await std.file.write_stream_some(&mut writer, std.text.bytes("xy")) {
+                Result.Ok(count) => { passed = count == 2; }
+                Result.Err(_) => {}
+            }
+            match await std.file.close_stream(move writer) {
+                Result.Ok => { return passed; }
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+}
+
+async fn streamed_file_read() -> bool {
+    match std.file.open_stream("/input/stream.txt", std.file.Mode.Read) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var reader = move opened;
+            var backing: [u8; 8] = [0; 8];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 8, 0);
+            defer std.mem.release(move buffer);
+            var passed = false;
+            match await std.file.read_stream_some(&mut reader, &mut buffer) {
+                Result.Ok(part) => {
+                    const bytes = std.mem.slice(&buffer);
+                    passed = part.count == 2 && !part.eof && bytes[0] == b'x' && bytes[1] == b'y';
+                }
+                Result.Err(_) => {}
+            }
+            if passed {
+                match await std.file.read_stream_some(&mut reader, &mut buffer) {
+                    Result.Ok(part) => { passed = part.count == 0 && part.eof; }
+                    Result.Err(_) => { passed = false; }
+                }
+            }
+            if passed {
+                match await std.file.read_stream_some(&mut reader, &mut buffer) {
+                    Result.Ok(part) => { passed = part.count == 0 && part.eof; }
+                    Result.Err(_) => { passed = false; }
+                }
+            }
+            match await std.file.close_stream(move reader) {
+                Result.Ok => { return passed; }
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+}
+
+async fn streamed_file_roundtrip() -> bool {
+    if !await streamed_file_write() { return false; }
+    return await streamed_file_read();
+}
+
+test "preopened file streams report data and terminal status" {
+    var slot = std.task.storage(streamed_file_roundtrip);
+    const running = std.task.start(&mut slot, streamed_file_roundtrip());
+    while !std.task.poll(&running) {}
+    try std.testing.expect(std.task.run(move running));
+}
+
+async fn streamed_directory_error() -> bool {
+    match std.file.open_stream("/input/.", std.file.Mode.Read) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            var backing: [u8; 8] = [0; 8];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 8, 0);
+            defer std.mem.release(move buffer);
+            _ = await std.file.read_stream_some(&mut file, &mut buffer);
+            match await std.file.close_stream(move file) {
+                Result.Ok => { return false; }
+                Result.Err(failure) => { return failure.native_code != 0; }
+            }
+        }
+    }
+}
+
+test "file stream terminal error remains observable" {
+    var slot = std.task.storage(streamed_directory_error);
+    const running = std.task.start(&mut slot, streamed_directory_error());
+    while !std.task.poll(&running) {}
+    try std.testing.expect(std.task.run(move running));
+}
+
+test "file stream rejects unsupported duplex mode" {
+    match std.file.open_stream("/input/stream.txt", std.file.Mode.ReadWrite) {
+        Result.Ok(file) => {
+            var slot = std.task.storage(std.file.close_stream);
+            const running = std.task.start(&mut slot, std.file.close_stream(move file));
+            while !std.task.poll(&running) {}
+            _ = std.task.run(move running);
+            try std.testing.expect(false);
+        }
+        Result.Err(failure) => {
+            match failure.kind {
+                std.file.ErrorKind.UnsupportedMode => {}
+                _ => { try std.testing.expect(false); }
+            }
+        }
+    }
+}
+
 test "ungranted file path reports a native error" {
     match std.file.open("/input/fixture.txt", std.file.Mode.Read) {
         Result.Ok(file) => { _ = std.file.close(move file); try std.testing.expect(false); }
+        Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
+    }
+    match std.file.open_stream("/input/fixture.txt", std.file.Mode.Read) {
+        Result.Ok(file) => {
+            var slot = std.task.storage(std.file.close_stream);
+            const running = std.task.start(&mut slot, std.file.close_stream(move file));
+            while !std.task.poll(&running) {}
+            _ = std.task.run(move running);
+            try std.testing.expect(false);
+        }
         Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
     }
     match std.file.create_directory("/input/blocked") {

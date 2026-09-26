@@ -1,8 +1,8 @@
 # WASI 0.3 library backend plan
 
 Status: Core and hosted std console/process/clock/random, structured timers,
-and preopened files and directories implemented; streamed async I/O,
-networking, and HTTP backends planned. The
+preopened files/directories, and file byte streams implemented; socket and HTTP
+backends planned. The
 approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
 defines the build, WIT, host, and validation contract.
 
@@ -57,13 +57,21 @@ check UTF-8 console output, process inputs, clocks, random bytes, a shipping
 build, and an environment test that fails at its Zeo source line without
 `--allow-env` and passes with the grant.
 
-The filesystem backend uses the WASI SDK libc over host-preopened directories.
+The synchronous filesystem backend uses the WASI SDK libc over host-preopened directories.
 Existing `std.file` ownership, partial reads and writes, seek, flush, close,
 bounded whole-file reads, metadata, listing, create/remove, and rename keep
 their public Zeo contract. Guest tests deny `/input` without a grant and
 exercise files and directories through `/input` only when
-`--allow-dir HOST::/input` is supplied. Asynchronous file stream completion
-remains separate work.
+`--allow-dir HOST::/input` is supplied. `std.file.open_stream`,
+`read_stream_some`, `write_stream_some`, and `close_stream` use a separate WASI
+descriptor backend with host-managed byte streams and a terminal future.
+`close_stream` consumes the file and reports the terminal error after partial
+reads or writes. Stream mode supports read, write, and append; `ReadWrite`
+returns `UnsupportedMode`. The native backend implements the same API using
+ordinary file handles. The command consumer verifies partial data, EOF,
+terminal errors, and denied paths, while a custom async WIT export exercises
+the same API in an exported task. Run `python scripts/verify-wasi-file-export.py --zeo
+PATH` alongside `verify-wasi-std.py` on Windows and WSL.
 
 The initial WASI reactor uses Preview 3 monotonic-clock subtasks and a
 persistent waitable set. `std.reactor.wait` suspends the guest until a timer or

@@ -1,0 +1,28 @@
+use std;
+
+pub async fn run() -> u32 {
+    match std.file.open_stream("/input/fixture.txt", std.file.Mode.Read) {
+        Result.Err(_) => { return 0; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            var backing: [u8; 8] = [0; 8];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 8, 0);
+            defer std.mem.release(move buffer);
+            var passed = false;
+            match await std.file.read_stream_some(&mut file, &mut buffer) {
+                Result.Ok(part) => {
+                    const bytes = std.mem.slice(&buffer);
+                    passed = part.count == 5 && bytes[0] == b'a' && bytes[4] == b'e';
+                }
+                Result.Err(_) => {}
+            }
+            match await std.file.close_stream(move file) {
+                Result.Ok => { if passed { return 42; } }
+                Result.Err(_) => {}
+            }
+            return 0;
+        }
+    }
+}
