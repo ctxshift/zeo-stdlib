@@ -1,32 +1,52 @@
 use core;
-pub struct Vec<T> { pub data: VectorStorage<T> }
+
+pub struct Vec<T> {
+    pub data: VectorStorage<T>,
+}
 
 pub fn heap<'a, T>(allocator: &'a HeapAllocator, capacity: usize) -> Result<Vec<T>, AllocError> {
     const data: VectorStorage<T> = try core.storage.heap(allocator, capacity);
     return Result.Ok(new Vec<T> { data: move data });
 }
 
-pub fn len<T>(value: &Vec<T>) -> usize { return core.storage.len(&(*value).data); }
-pub fn capacity<T>(value: &Vec<T>) -> usize { return core.storage.capacity(&(*value).data); }
+pub fn len<T>(value: &Vec<T>) -> usize {
+    return core.storage.len(&(*value).data);
+}
+
+pub fn capacity<T>(value: &Vec<T>) -> usize {
+    return core.storage.capacity(&(*value).data);
+}
 
 pub fn reserve<T>(value: &mut Vec<T>, additional: usize) -> Result<void, AllocError> {
     const length = len::<T>(&*value);
     const sum = core.num.checked_add(length, additional);
-    if !core.num.is_ok(sum) { return Result.Err(AllocError.OutOfMemory); }
+    if !core.num.is_ok(sum) {
+        return Result.Err(AllocError.OutOfMemory);
+    }
     const required = core.num.value_or(sum, 0);
     const available = capacity::<T>(&*value);
-    if required <= available { return Result.Ok(); }
+    if required <= available {
+        return Result.Ok();
+    }
     var next = available;
-    if next == 0 { next = 1; }
+    if next == 0 {
+        next = 1;
+    }
     while next < required {
         const doubled = core.num.checked_add(next, next);
-        if !core.num.is_ok(doubled) { next = required; break; }
+        if !core.num.is_ok(doubled) {
+            next = required;
+            break;
+        }
         next = core.num.value_or(doubled, required);
     }
     match core.storage.grow(&mut (*value).data, next) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => {
-            if next == required { return Result.Err(error); }
+            if next == required {
+                return Result.Err(error);
+            }
             try core.storage.grow(&mut (*value).data, required);
         }
     }
@@ -35,13 +55,25 @@ pub fn reserve<T>(value: &mut Vec<T>, additional: usize) -> Result<void, AllocEr
 
 pub fn push<T>(value: &mut Vec<T>, item: T) -> Result<void, T> {
     match reserve::<T>(&mut *value, 1) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { return Result.Err(move item); }
     }
     return core.storage.push(&mut (*value).data, move item);
 }
 
-pub fn pop<T>(value: &mut Vec<T>) -> Option<T> { return core.storage.pop(&mut (*value).data); }
-pub fn get<'a, T>(value: &'a Vec<T>, index: usize) -> &'a T { return core.storage.get(&(*value).data, index); }
-pub fn get_mut<'a, T>(value: &'a mut Vec<T>, index: usize) -> &'a mut T { return core.storage.get_mut(&mut (*value).data, index); }
-pub fn release<T>(value: Vec<T>) -> void { core.storage.end(move value.data); }
+pub fn pop<T>(value: &mut Vec<T>) -> Option<T> {
+    return core.storage.pop(&mut (*value).data);
+}
+
+pub fn get<'a, T>(value: &'a Vec<T>, index: usize) -> &'a T {
+    return core.storage.get(&(*value).data, index);
+}
+
+pub fn get_mut<'a, T>(value: &'a mut Vec<T>, index: usize) -> &'a mut T {
+    return core.storage.get_mut(&mut (*value).data, index);
+}
+
+pub fn release<T>(value: Vec<T>) -> void {
+    core.storage.end(move value.data);
+}

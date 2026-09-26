@@ -1,89 +1,169 @@
 use core;
 
 const NANOS_PER_MICRO: u64 = 1000;
+
 const NANOS_PER_MILLI: u64 = 1000000;
+
 const NANOS_PER_SECOND: u64 = 1000000000;
+
 const SECONDS_PER_DAY: i64 = 86400;
+
 const MAX_U64: u64 = 18446744073709551615;
+
 const DIGIT_ZERO: u8 = b'0';
 
-pub enum TimeError { Invalid, Overflow, InsufficientCapacity }
-pub struct Duration { pub nanoseconds: u64 }
-pub struct Utc {
-    pub year: u16, pub month: u8, pub day: u8,
-    pub hour: u8, pub minute: u8, pub second: u8, pub nanosecond: u32,
+pub enum TimeError {
+    Invalid,
+    Overflow,
+    InsufficientCapacity,
 }
 
-pub fn nanos(value: u64) -> Duration { return new Duration { nanoseconds: value }; }
+pub struct Duration {
+    pub nanoseconds: u64,
+}
+
+pub struct Utc {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+    pub second: u8,
+    pub nanosecond: u32,
+}
+
+pub fn nanos(value: u64) -> Duration {
+    return new Duration { nanoseconds: value };
+}
+
 fn scaled(value: u64, factor: u64) -> Result<Duration, TimeError> {
-    if factor == 0 { return Result.Ok(nanos(0)); }
-    if value > MAX_U64 / factor { return Result.Err(TimeError.Overflow); }
+    if factor == 0 {
+        return Result.Ok(nanos(0));
+    }
+    if value > MAX_U64 / factor {
+        return Result.Err(TimeError.Overflow);
+    }
     return Result.Ok(nanos(value * factor));
 }
-pub fn micros(value: u64) -> Result<Duration, TimeError> { return scaled(value, NANOS_PER_MICRO); }
-pub fn millis(value: u64) -> Result<Duration, TimeError> { return scaled(value, NANOS_PER_MILLI); }
-pub fn seconds(value: u64) -> Result<Duration, TimeError> { return scaled(value, NANOS_PER_SECOND); }
+
+pub fn micros(value: u64) -> Result<Duration, TimeError> {
+    return scaled(value, NANOS_PER_MICRO);
+}
+
+pub fn millis(value: u64) -> Result<Duration, TimeError> {
+    return scaled(value, NANOS_PER_MILLI);
+}
+
+pub fn seconds(value: u64) -> Result<Duration, TimeError> {
+    return scaled(value, NANOS_PER_SECOND);
+}
+
 pub fn minutes(value: u64) -> Result<Duration, TimeError> {
     return scaled(value, 60 * NANOS_PER_SECOND);
 }
+
 pub fn add(first: Duration, second: Duration) -> Result<Duration, TimeError> {
-    if first.nanoseconds > MAX_U64 - second.nanoseconds { return Result.Err(TimeError.Overflow); }
+    if first.nanoseconds > MAX_U64 - second.nanoseconds {
+        return Result.Err(TimeError.Overflow);
+    }
     return Result.Ok(nanos(first.nanoseconds + second.nanoseconds));
 }
+
 pub fn subtract(first: Duration, second: Duration) -> Result<Duration, TimeError> {
-    if first.nanoseconds < second.nanoseconds { return Result.Err(TimeError.Overflow); }
+    if first.nanoseconds < second.nanoseconds {
+        return Result.Err(TimeError.Overflow);
+    }
     return Result.Ok(nanos(first.nanoseconds - second.nanoseconds));
 }
+
 pub fn multiply(value: Duration, factor: u64) -> Result<Duration, TimeError> {
     return scaled(value.nanoseconds, factor);
 }
+
 pub fn ceil_millis(value: Duration) -> Result<u64, TimeError> {
     const whole = value.nanoseconds / NANOS_PER_MILLI;
-    if value.nanoseconds % NANOS_PER_MILLI == 0 { return Result.Ok(whole); }
-    if whole == MAX_U64 { return Result.Err(TimeError.Overflow); }
+    if value.nanoseconds % NANOS_PER_MILLI == 0 {
+        return Result.Ok(whole);
+    }
+    if whole == MAX_U64 {
+        return Result.Err(TimeError.Overflow);
+    }
     return Result.Ok(whole + 1);
 }
 
 fn leap(year: i64) -> bool {
-    return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    return year % 4 == 0 &&(year % 100 != 0 || year % 400 == 0);
 }
+
 fn days_in_month(year: i64, month: u8) -> u8 {
-    if month == 2 { if leap(year) { return 29; } return 28; }
-    if month == 4 || month == 6 || month == 9 || month == 11 { return 30; }
+    if month == 2 {
+        if leap(year) {
+            return 29;
+        }
+        return 28;
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 {
+        return 30;
+    }
     return 31;
 }
+
 fn valid(value: Utc) -> bool {
-    if value.year > 9999 || value.month < 1 || value.month > 12 { return false; }
-    if value.day < 1 || value.day > days_in_month(core.num.assert_exact(i64, value.year), value.month) { return false; }
-    if value.hour > 23 || value.minute > 59 || value.second > 59 { return false; }
+    if value.year > 9999 || value.month < 1 || value.month > 12 {
+        return false;
+    }
+    if value.day < 1 || value.day > days_in_month(core.num.assert_exact(i64, value.year), value.month) {
+        return false;
+    }
+    if value.hour > 23 || value.minute > 59 || value.second > 59 {
+        return false;
+    }
     return value.nanosecond < 1000000000;
 }
+
 fn floor_div(value: i64, divisor: i64) -> i64 {
     var quotient = value / divisor;
-    if value % divisor < 0 { quotient = quotient - 1; }
+    if value % divisor < 0 {
+        quotient = quotient - 1;
+    }
     return quotient;
 }
+
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     var adjusted = year;
-    if month <= 2 { adjusted = adjusted - 1; }
+    if month <= 2 {
+        adjusted = adjusted - 1;
+    }
     const era = floor_div(adjusted, 400);
     const year_of_era = adjusted - era * 400;
     var shifted_month = month - 3;
-    if month <= 2 { shifted_month = month + 9; }
+    if month <= 2 {
+        shifted_month = month + 9;
+    }
     const day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
     const day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     return era * 146097 + day_of_era - 719468;
 }
+
 pub fn to_unix_seconds(value: Utc) -> Result<i64, TimeError> {
-    if !valid(value) { return Result.Err(TimeError.Invalid); }
-    const days = days_from_civil(core.num.assert_exact(i64, value.year),
-        core.num.assert_exact(i64, value.month), core.num.assert_exact(i64, value.day));
-    return Result.Ok(days * SECONDS_PER_DAY + core.num.assert_exact(i64, value.hour) * 3600
-        + core.num.assert_exact(i64, value.minute) * 60 + core.num.assert_exact(i64, value.second));
+    if !valid(value) {
+        return Result.Err(TimeError.Invalid);
+    }
+    const days = days_from_civil(
+        core.num.assert_exact(i64, value.year),
+        core.num.assert_exact(i64, value.month),
+        core.num.assert_exact(i64, value.day),
+    );
+    return Result.Ok(days * SECONDS_PER_DAY + core.num.assert_exact(i64, value.hour) * 3600 + core.num.assert_exact(i64, value.minute) * 60 + core.num.assert_exact(i64, value.second));
 }
+
 pub fn from_unix_seconds(seconds: i64, nanosecond: u32) -> Result<Utc, TimeError> {
-    if nanosecond >= 1000000000 { return Result.Err(TimeError.Invalid); }
-    if seconds < -62167219200 || seconds > 253402300799 { return Result.Err(TimeError.Overflow); }
+    if nanosecond >= 1000000000 {
+        return Result.Err(TimeError.Invalid);
+    }
+    if seconds < -62167219200 || seconds > 253402300799 {
+        return Result.Err(TimeError.Overflow);
+    }
     const days = floor_div(seconds, SECONDS_PER_DAY);
     const daytime = seconds - days * SECONDS_PER_DAY;
     const shifted = days + 719468;
@@ -91,73 +171,118 @@ pub fn from_unix_seconds(seconds: i64, nanosecond: u32) -> Result<Utc, TimeError
     const day_of_era = shifted - era * 146097;
     const year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365;
     var year = year_of_era + era * 400;
-    const day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    const day_of_year = day_of_era -(365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     const shifted_month = (5 * day_of_year + 2) / 153;
-    const day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    const day = day_of_year -(153 * shifted_month + 2) / 5 + 1;
     var month = shifted_month + 3;
-    if shifted_month >= 10 { month = shifted_month - 9; }
-    if month <= 2 { year = year + 1; }
-    if year < 0 || year > 9999 { return Result.Err(TimeError.Overflow); }
+    if shifted_month >= 10 {
+        month = shifted_month - 9;
+    }
+    if month <= 2 {
+        year = year + 1;
+    }
+    if year < 0 || year > 9999 {
+        return Result.Err(TimeError.Overflow);
+    }
     return Result.Ok(new Utc {
-        year: core.num.assert_exact(u16, year), month: core.num.assert_exact(u8, month),
-        day: core.num.assert_exact(u8, day), hour: core.num.assert_exact(u8, daytime / 3600),
-        minute: core.num.assert_exact(u8, (daytime / 60) % 60),
-        second: core.num.assert_exact(u8, daytime % 60), nanosecond: nanosecond,
+        year: core.num.assert_exact(u16, year),
+        month: core.num.assert_exact(u8, month),
+        day: core.num.assert_exact(u8, day),
+        hour: core.num.assert_exact(u8, daytime / 3600),
+        minute: core.num.assert_exact(u8,(daytime / 60) % 60),
+        second: core.num.assert_exact(u8, daytime % 60),
+        nanosecond: nanosecond,
     });
 }
 
-fn decimal_digit(byte: u8) -> bool { return byte >= DIGIT_ZERO && byte <= b'9'; }
-fn two(input: Slice, offset: usize) -> Result<u8, TimeError> {
-    if !decimal_digit(input[offset]) || !decimal_digit(input[offset + 1]) { return Result.Err(TimeError.Invalid); }
-    return Result.Ok((input[offset] - DIGIT_ZERO) * 10 + (input[offset + 1] - DIGIT_ZERO));
+fn decimal_digit(byte: u8) -> bool {
+    return byte >= DIGIT_ZERO && byte <= b'9';
 }
+
+fn two(input: Slice, offset: usize) -> Result<u8, TimeError> {
+    if !decimal_digit(input[offset]) || !decimal_digit(input[offset + 1]) {
+        return Result.Err(TimeError.Invalid);
+    }
+    return Result.Ok((input[offset] - DIGIT_ZERO) * 10 +(input[offset + 1] - DIGIT_ZERO));
+}
+
 pub fn parse_utc(input: Text) -> Result<Utc, TimeError> {
     const bytes = core.text.bytes(input);
     const length = core.mem.len(bytes);
-    if length < 20 || length > 30 { return Result.Err(TimeError.Invalid); }
-    if bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' ||
-        bytes[13] != b':' || bytes[16] != b':' || bytes[length - 1] != b'Z' {
+    if length < 20 || length > 30 {
+        return Result.Err(TimeError.Invalid);
+    }
+    if bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' || bytes[13] != b':' || bytes[16] != b':' || bytes[length - 1] != b'Z' {
         return Result.Err(TimeError.Invalid);
     }
     const first = try two(bytes, 0);
     const second = try two(bytes, 2);
     var nanosecond: u32 = 0;
     if length != 20 {
-        if bytes[19] != b'.' || length < 22 { return Result.Err(TimeError.Invalid); }
+        if bytes[19] != b'.' || length < 22 {
+            return Result.Err(TimeError.Invalid);
+        }
         var index: usize = 20;
         while index < length - 1 {
-            if !decimal_digit(bytes[index]) { return Result.Err(TimeError.Invalid); }
+            if !decimal_digit(bytes[index]) {
+                return Result.Err(TimeError.Invalid);
+            }
             nanosecond = nanosecond * 10 + core.num.assert_exact(u32, bytes[index] - DIGIT_ZERO);
             index = index + 1;
         }
-        while index < 29 { nanosecond = nanosecond * 10; index = index + 1; }
+        while index < 29 {
+            nanosecond = nanosecond * 10;
+            index = index + 1;
+        }
     }
     const value = new Utc {
         year: core.num.assert_exact(u16, first) * 100 + core.num.assert_exact(u16, second),
-        month: try two(bytes, 5), day: try two(bytes, 8), hour: try two(bytes, 11),
-        minute: try two(bytes, 14), second: try two(bytes, 17), nanosecond: nanosecond,
+        month: try two(bytes, 5),
+        day: try two(bytes, 8),
+        hour: try two(bytes, 11),
+        minute: try two(bytes, 14),
+        second: try two(bytes, 17),
+        nanosecond: nanosecond,
     };
-    if !valid(value) { return Result.Err(TimeError.Invalid); }
+    if !valid(value) {
+        return Result.Err(TimeError.Invalid);
+    }
     return Result.Ok(value);
 }
+
 fn write_two(output: &mut SliceMut, offset: usize, value: u8) -> void {
     (*output)[offset] = DIGIT_ZERO + value / 10;
     (*output)[offset + 1] = DIGIT_ZERO + value % 10;
 }
+
 pub fn format_utc(value: Utc, output: SliceMut) -> Result<usize, TimeError> {
-    if !valid(value) { return Result.Err(TimeError.Invalid); }
+    if !valid(value) {
+        return Result.Err(TimeError.Invalid);
+    }
     var length: usize = 20;
-    if value.nanosecond != 0 { length = 30; }
-    if core.mem.len(output) < length { return Result.Err(TimeError.InsufficientCapacity); }
+    if value.nanosecond != 0 {
+        length = 30;
+    }
+    if core.mem.len(output) < length {
+        return Result.Err(TimeError.InsufficientCapacity);
+    }
     var view = move output;
     write_two(&mut view, 0, core.num.assert_exact(u8, value.year / 100));
     write_two(&mut view, 2, core.num.assert_exact(u8, value.year % 100));
-    view[4] = b'-'; write_two(&mut view, 5, value.month);
-    view[7] = b'-'; write_two(&mut view, 8, value.day);
-    view[10] = b'T'; write_two(&mut view, 11, value.hour);
-    view[13] = b':'; write_two(&mut view, 14, value.minute);
-    view[16] = b':'; write_two(&mut view, 17, value.second);
-    if length == 20 { view[19] = b'Z'; return Result.Ok(length); }
+    view[4] = b'-';
+    write_two(&mut view, 5, value.month);
+    view[7] = b'-';
+    write_two(&mut view, 8, value.day);
+    view[10] = b'T';
+    write_two(&mut view, 11, value.hour);
+    view[13] = b':';
+    write_two(&mut view, 14, value.minute);
+    view[16] = b':';
+    write_two(&mut view, 17, value.second);
+    if length == 20 {
+        view[19] = b'Z';
+        return Result.Ok(length);
+    }
     view[19] = b'.';
     var remaining = value.nanosecond;
     var index: usize = 29;

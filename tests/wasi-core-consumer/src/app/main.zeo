@@ -6,15 +6,27 @@ use core.json as json;
 
 fn main() -> i32 {
     match decimal.parse_f64("1.25") {
-        Result.Ok(value) => { if value != 1.25 { return 1; } }
+        Result.Ok(value) => {
+            if value != 1.25 {
+                return 1;
+            }
+        }
         Result.Err(error) => { return 2; }
     }
     match url.parse("https://example.org/a") {
-        Result.Ok(value) => { if core.text.len(value.host) != 11 { return 3; } }
+        Result.Ok(value) => {
+            if core.text.len(value.host) != 11 {
+                return 3;
+            }
+        }
         Result.Err(error) => { return 4; }
     }
     match path.basename("dir/file") {
-        Result.Ok(value) => { if core.text.len(value) != 4 { return 5; } }
+        Result.Ok(value) => {
+            if core.text.len(value) != 4 {
+                return 5;
+            }
+        }
         Result.Err(error) => { return 6; }
     }
     return 0;
@@ -47,16 +59,18 @@ test "bounded allocation failure" {
     var backing: [u8; 2] = [0; 2];
     var allocator = core.mem.fixed(&mut backing);
     match core.text.copy(&mut allocator, "long") {
-        Result.Ok(owner) => { core.text.release(move owner); core.mem.end(move allocator); try core.testing.expect(false); }
+        Result.Ok(owner) => {
+            core.text.release(move owner);
+            core.mem.end(move allocator);
+            try core.testing.expect(false);
+        }
         Result.Err(error) => { core.mem.end(move allocator); }
     }
 }
 
 test "exact float limits" {
     match decimal.parse_f64("1.7976931348623157e308") {
-        Result.Ok(value) => {
-            try core.testing.expect(value == 1.7976931348623157e308);
-        }
+        Result.Ok(value) => { try core.testing.expect(value == 1.7976931348623157e308); }
         Result.Err(error) => { try core.testing.expect(false); }
     }
     match decimal.parse_f64("4.9406564584124654e-324") {
@@ -67,7 +81,8 @@ test "exact float limits" {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(error) => {
             match error {
-                decimal.ParseError.Overflow => {}
+                decimal.ParseError.Overflow => {
+                }
                 _ => { try core.testing.expect(false); }
             }
         }
@@ -80,7 +95,10 @@ test "owned JSON value" {
     match json.heap(&allocator, 0, 0) {
         Result.Ok(storage) => {
             const limits = new json.Limits {
-                max_input_bytes: 64, max_depth: 4, max_nodes: 8, max_text_bytes: 16,
+                max_input_bytes: 64,
+                max_depth: 4,
+                max_nodes: 8,
+                max_text_bytes: 16,
             };
             match json.parse("{\"n\":1}", move storage, limits) {
                 Result.Ok(value) => {
@@ -89,10 +107,12 @@ test "owned JSON value" {
                         Option.Some(root) => {
                             match json.kind(&value, root) {
                                 json.Kind.Object => { passed = true; }
-                                _ => {}
+                                _ => {
+                                }
                             }
                         }
-                        Option.None => {}
+                        Option.None => {
+                        }
                     }
                     json.release(move value);
                     try core.testing.expect(passed);

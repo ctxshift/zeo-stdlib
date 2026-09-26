@@ -1,6 +1,9 @@
 use core.bytes as core_bytes;
 
-pub fn equal(left: Slice, right: Slice) -> bool { return core_bytes.equal(left, right); }
+pub fn equal(left: Slice, right: Slice) -> bool {
+    return core_bytes.equal(left, right);
+}
+
 pub fn starts_with(value: Slice, prefix: Slice) -> bool {
     return core_bytes.starts_with(value, prefix);
 }

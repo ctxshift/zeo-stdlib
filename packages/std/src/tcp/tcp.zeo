@@ -1,32 +1,85 @@
 use std;
 use reactor;
 
-repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32, pub port: u16 }
-repr(C) struct NativeIo { pub count: usize, pub code: i32, pub eof: i32 }
-extern C fn zstd_tcp_listen(loop: RawPointer, host: RawPointer, length: usize,
-    port: u16, backlog: i32) -> NativeOpen;
+repr(C) struct NativeOpen {
+    pub handle: RawPointer,
+    pub code: i32,
+    pub port: u16,
+}
+
+repr(C) struct NativeIo {
+    pub count: usize,
+    pub code: i32,
+    pub eof: i32,
+}
+
+extern C fn zstd_tcp_listen(
+    loop: RawPointer,
+    host: RawPointer,
+    length: usize,
+    port: u16,
+    backlog: i32,
+) -> NativeOpen;
+
 extern C fn zstd_tcp_accept(listener: RawPointer) -> NativeOpen;
-extern C fn zstd_tcp_connect(loop: RawPointer, host: RawPointer,
-    length: usize, port: u16) -> NativeOpen;
+
+extern C fn zstd_tcp_connect(
+    loop: RawPointer,
+    host: RawPointer,
+    length: usize,
+    port: u16,
+) -> NativeOpen;
+
 extern C fn zstd_tcp_connect_status(handle: RawPointer) -> i32;
+
 extern C fn zstd_tcp_connect_cancel(handle: RawPointer) -> i32;
+
 extern C fn zstd_tcp_read_begin(handle: RawPointer, target: RawPointer, length: usize) -> i32;
+
 extern C fn zstd_tcp_read_status(handle: RawPointer) -> NativeIo;
+
 extern C fn zstd_tcp_read_cancel(handle: RawPointer) -> i32;
+
 extern C fn zstd_tcp_write_begin(handle: RawPointer, source: RawPointer, length: usize) -> i32;
+
 extern C fn zstd_tcp_write_status(handle: RawPointer) -> NativeIo;
+
 extern C fn zstd_tcp_write_cancel(handle: RawPointer) -> i32;
+
 extern C fn zstd_tcp_close(handle: RawPointer) -> i32;
 
 const PENDING: i32 = 1;
+
 const INVALID_ADDRESS: i32 = -10001;
+
 const WRITE_CHUNK: usize = 4096;
 
-pub enum ErrorKind { InvalidAddress, Native, Timeout, Cancelled }
-pub struct TcpError { pub kind: ErrorKind, pub native_code: i32, pub transferred: usize }
-pub struct ReadResult { pub count: usize, pub eof: bool }
-pub resource struct Listener { native: RawPointer, port: u16 }
-pub resource struct Stream { native: RawPointer }
+pub enum ErrorKind {
+    InvalidAddress,
+    Native,
+    Timeout,
+    Cancelled,
+}
+
+pub struct TcpError {
+    pub kind: ErrorKind,
+    pub native_code: i32,
+    pub transferred: usize,
+}
+
+pub struct ReadResult {
+    pub count: usize,
+    pub eof: bool,
+}
+
+pub resource struct Listener {
+    native: RawPointer,
+    port: u16,
+}
+
+pub resource struct Stream {
+    native: RawPointer,
+}
 
 fn error(code: i32) -> TcpError {
     if code == INVALID_ADDRESS {
@@ -34,27 +87,67 @@ fn error(code: i32) -> TcpError {
     }
     return new TcpError { kind: ErrorKind.Native, native_code: code, transferred: 0 };
 }
+
 fn cancelled() -> TcpError {
     return new TcpError { kind: ErrorKind.Cancelled, native_code: 0, transferred: 0 };
 }
+
 fn timed_out() -> TcpError {
     return new TcpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
 }
+
 fn expired(loop: &reactor.Loop, start: u64, timeout_ms: u64) -> bool {
     return timeout_ms != 0 && reactor.poll_time_ms(loop) - start >= timeout_ms;
 }
-fn listen_native(loop: &reactor.Loop, host: &mut Buffer, length: usize,
-    port: u16, backlog: i32) -> NativeOpen {
-    unsafe { return zstd_tcp_listen(reactor.native(loop), std.mem.raw(&mut *host), length, port, backlog); }
+
+fn listen_native(
+    loop: &reactor.Loop,
+    host: &mut Buffer,
+    length: usize,
+    port: u16,
+    backlog: i32,
+) -> NativeOpen {
+    unsafe {
+        return zstd_tcp_listen(reactor.native(loop), std.mem.raw(&mut *host), length, port, backlog);
+    }
 }
+
 fn connect_native(loop: &reactor.Loop, host: &mut Buffer, length: usize, port: u16) -> NativeOpen {
-    unsafe { return zstd_tcp_connect(reactor.native(loop), std.mem.raw(&mut *host), length, port); }
+    unsafe {
+        return zstd_tcp_connect(reactor.native(loop), std.mem.raw(&mut *host), length, port);
+    }
 }
-fn accept_native(handle: RawPointer) -> NativeOpen { unsafe { return zstd_tcp_accept(handle); } }
-fn connect_status(handle: RawPointer) -> i32 { unsafe { return zstd_tcp_connect_status(handle); } }
-fn read_status(handle: RawPointer) -> NativeIo { unsafe { return zstd_tcp_read_status(handle); } }
-fn write_status(handle: RawPointer) -> NativeIo { unsafe { return zstd_tcp_write_status(handle); } }
-fn close_native(handle: RawPointer) -> i32 { unsafe { return zstd_tcp_close(handle); } }
+
+fn accept_native(handle: RawPointer) -> NativeOpen {
+    unsafe {
+        return zstd_tcp_accept(handle);
+    }
+}
+
+fn connect_status(handle: RawPointer) -> i32 {
+    unsafe {
+        return zstd_tcp_connect_status(handle);
+    }
+}
+
+fn read_status(handle: RawPointer) -> NativeIo {
+    unsafe {
+        return zstd_tcp_read_status(handle);
+    }
+}
+
+fn write_status(handle: RawPointer) -> NativeIo {
+    unsafe {
+        return zstd_tcp_write_status(handle);
+    }
+}
+
+fn close_native(handle: RawPointer) -> i32 {
+    unsafe {
+        return zstd_tcp_close(handle);
+    }
+}
+
 fn buffer_length(buffer: &Buffer) -> usize {
     const view = std.mem.slice(&*buffer);
     return std.mem.len(view);
@@ -70,35 +163,60 @@ pub fn listen(loop: &reactor.Loop, host: Text, port: u16, backlog: i32) -> Resul
     defer std.mem.end(move allocator);
     var name = std.mem.allocate_or_panic(&mut allocator, 64, 0);
     defer std.mem.release(move name);
-    { const target = std.mem.slice_mut(&mut name);
-      var index: usize = 0;
-      while index < std.mem.len(source) { target[index] = source[index]; index = index + 1; }
+    {
+        const target = std.mem.slice_mut(&mut name);
+        var index: usize = 0;
+        while index < std.mem.len(source) {
+            target[index] = source[index];
+            index = index + 1;
+        }
     }
     const result = listen_native(loop, &mut name, std.mem.len(source), port, backlog);
-    if result.code != 0 { return Result.Err(error(result.code)); }
+    if result.code != 0 {
+        return Result.Err(error(result.code));
+    }
     return Result.Ok(new Listener { native: result.handle, port: result.port });
 }
 
-pub fn local_port(listener: &Listener) -> u16 { return (*listener).port; }
+pub fn local_port(listener: &Listener) -> u16 {
+    return (*listener).port;
+}
 
 // The native listener queues accepts on the single reactor thread. Multiple
 // cooperative tasks may wait on the same listener without borrowing it mutably.
-pub async fn accept(listener: &Listener, loop: &reactor.Loop,
-    timeout_ms: u64, token: CancelToken) -> Result<Stream, TcpError> {
+pub async fn accept(
+    listener: &Listener,
+    loop: &reactor.Loop,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<Stream, TcpError> {
     const start = reactor.poll_time_ms(loop);
     while true {
-        if std.cancel.requested(token) { return Result.Err(cancelled()); }
+        if std.cancel.requested(token) {
+            return Result.Err(cancelled());
+        }
         const result = accept_native((*listener).native);
-        if result.code == 0 { return Result.Ok(new Stream { native: result.handle }); }
-        if result.code != PENDING { return Result.Err(error(result.code)); }
-        if expired(loop, start, timeout_ms) { return Result.Err(timed_out()); }
+        if result.code == 0 {
+            return Result.Ok(new Stream { native: result.handle });
+        }
+        if result.code != PENDING {
+            return Result.Err(error(result.code));
+        }
+        if expired(loop, start, timeout_ms) {
+            return Result.Err(timed_out());
+        }
         await std.task.suspend();
     }
     return Result.Err(error(INVALID_ADDRESS));
 }
 
-pub async fn connect(loop: &reactor.Loop, host: Text, port: u16,
-    timeout_ms: u64, token: CancelToken) -> Result<Stream, TcpError> {
+pub async fn connect(
+    loop: &reactor.Loop,
+    host: Text,
+    port: u16,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<Stream, TcpError> {
     const source = std.text.bytes(host);
     if std.mem.len(source) == 0 || std.mem.len(source) > 63 {
         return Result.Err(error(INVALID_ADDRESS));
@@ -108,26 +226,40 @@ pub async fn connect(loop: &reactor.Loop, host: Text, port: u16,
     defer std.mem.end(move allocator);
     var name = std.mem.allocate_or_panic(&mut allocator, 64, 0);
     defer std.mem.release(move name);
-    { const target = std.mem.slice_mut(&mut name);
-      var index: usize = 0;
-      while index < std.mem.len(source) { target[index] = source[index]; index = index + 1; }
+    {
+        const target = std.mem.slice_mut(&mut name);
+        var index: usize = 0;
+        while index < std.mem.len(source) {
+            target[index] = source[index];
+            index = index + 1;
+        }
     }
     const opened = connect_native(loop, &mut name, std.mem.len(source), port);
-    if opened.code != 0 { return Result.Err(error(opened.code)); }
+    if opened.code != 0 {
+        return Result.Err(error(opened.code));
+    }
     const start = reactor.poll_time_ms(loop);
     while true {
         const status = connect_status(opened.handle);
         if status != PENDING {
-            if status == 0 { return Result.Ok(new Stream { native: opened.handle }); }
+            if status == 0 {
+                return Result.Ok(new Stream { native: opened.handle });
+            }
             const close_code = close_native(opened.handle);
             return Result.Err(error(status));
         }
         if std.cancel.requested(token) || expired(loop, start, timeout_ms) {
             const was_cancelled = std.cancel.requested(token);
-            unsafe { _ = zstd_tcp_connect_cancel(opened.handle); }
-            while connect_status(opened.handle) == PENDING { await std.task.suspend(); }
+            unsafe {
+                _ = zstd_tcp_connect_cancel(opened.handle);
+            }
+            while connect_status(opened.handle) == PENDING {
+                await std.task.suspend();
+            }
             const close_code = close_native(opened.handle);
-            if was_cancelled { return Result.Err(cancelled()); }
+            if was_cancelled {
+                return Result.Err(cancelled());
+            }
             return Result.Err(timed_out());
         }
         await std.task.suspend();
@@ -135,13 +267,24 @@ pub async fn connect(loop: &reactor.Loop, host: Text, port: u16,
     return Result.Err(error(INVALID_ADDRESS));
 }
 
-pub async fn read_some(stream: &mut Stream, loop: &reactor.Loop,
-    target: &mut Buffer, timeout_ms: u64, token: CancelToken) -> Result<ReadResult, TcpError> {
+pub async fn read_some(
+    stream: &mut Stream,
+    loop: &reactor.Loop,
+    target: &mut Buffer,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<ReadResult, TcpError> {
     const capacity = buffer_length(&*target);
-    if capacity == 0 { return Result.Ok(new ReadResult { count: 0, eof: false }); }
+    if capacity == 0 {
+        return Result.Ok(new ReadResult { count: 0, eof: false });
+    }
     var code: i32 = -1;
-    unsafe { code = zstd_tcp_read_begin((*stream).native, std.mem.raw(&mut *target), capacity); }
-    if code != 0 { return Result.Err(error(code)); }
+    unsafe {
+        code = zstd_tcp_read_begin((*stream).native, std.mem.raw(&mut *target), capacity);
+    }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     const start = reactor.poll_time_ms(loop);
     while true {
         const result = read_status((*stream).native);
@@ -153,14 +296,20 @@ pub async fn read_some(stream: &mut Stream, loop: &reactor.Loop,
         }
         if std.cancel.requested(token) || expired(loop, start, timeout_ms) {
             const was_cancelled = std.cancel.requested(token);
-            unsafe { code = zstd_tcp_read_cancel((*stream).native); }
+            unsafe {
+                code = zstd_tcp_read_cancel((*stream).native);
+            }
             var pending = read_status((*stream).native);
             while pending.code == PENDING {
                 await std.task.suspend();
                 pending = read_status((*stream).native);
             }
-            if code != 0 { return Result.Err(error(code)); }
-            if was_cancelled { return Result.Err(cancelled()); }
+            if code != 0 {
+                return Result.Err(error(code));
+            }
+            if was_cancelled {
+                return Result.Err(cancelled());
+            }
             return Result.Err(timed_out());
         }
         await std.task.suspend();
@@ -168,15 +317,28 @@ pub async fn read_some(stream: &mut Stream, loop: &reactor.Loop,
     return Result.Err(error(INVALID_ADDRESS));
 }
 
-async fn write_native(stream: &mut Stream, loop: &reactor.Loop,
-    pointer: RawPointer, size: usize, timeout_ms: u64,
-    token: CancelToken) -> Result<usize, TcpError> {
+async fn write_native(
+    stream: &mut Stream,
+    loop: &reactor.Loop,
+    pointer: RawPointer,
+    size: usize,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<usize, TcpError> {
     var length = size;
-    if length == 0 { return Result.Ok(0); }
-    if length > WRITE_CHUNK { length = WRITE_CHUNK; }
+    if length == 0 {
+        return Result.Ok(0);
+    }
+    if length > WRITE_CHUNK {
+        length = WRITE_CHUNK;
+    }
     var code: i32 = -1;
-    unsafe { code = zstd_tcp_write_begin((*stream).native, pointer, length); }
-    if code != 0 { return Result.Err(error(code)); }
+    unsafe {
+        code = zstd_tcp_write_begin((*stream).native, pointer, length);
+    }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     const start = reactor.poll_time_ms(loop);
     var stopping = false;
     var was_cancelled = false;
@@ -184,50 +346,78 @@ async fn write_native(stream: &mut Stream, loop: &reactor.Loop,
         const result = write_status((*stream).native);
         if result.code != PENDING {
             if stopping {
-                if was_cancelled { return Result.Err(cancelled()); }
+                if was_cancelled {
+                    return Result.Err(cancelled());
+                }
                 return Result.Err(timed_out());
             }
-            if result.code == 0 { return Result.Ok(result.count); }
+            if result.code == 0 {
+                return Result.Ok(result.count);
+            }
             return Result.Err(error(result.code));
         }
-        if !stopping && (std.cancel.requested(token) || expired(loop, start, timeout_ms)) {
+        if !stopping &&(std.cancel.requested(token) || expired(loop, start, timeout_ms)) {
             stopping = true;
             was_cancelled = std.cancel.requested(token);
-            unsafe { code = zstd_tcp_write_cancel((*stream).native); }
-            if code != 0 { return Result.Err(error(code)); }
+            unsafe {
+                code = zstd_tcp_write_cancel((*stream).native);
+            }
+            if code != 0 {
+                return Result.Err(error(code));
+            }
         }
         await std.task.suspend();
     }
     return Result.Err(error(INVALID_ADDRESS));
 }
 
-pub async fn write_some(stream: &mut Stream, loop: &reactor.Loop,
-    source: &mut Buffer, timeout_ms: u64, token: CancelToken) -> Result<usize, TcpError> {
+pub async fn write_some(
+    stream: &mut Stream,
+    loop: &reactor.Loop,
+    source: &mut Buffer,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<usize, TcpError> {
     const length = buffer_length(&*source);
-    return await write_native(&mut *stream, loop, std.mem.raw(&mut *source), length,
-        timeout_ms, token);
+    return await write_native(&mut *stream, loop, std.mem.raw(&mut *source), length, timeout_ms, token);
 }
 
 // The slice borrow remains in this frame until the native write completes.
-pub async fn write_slice(stream: &mut Stream, loop: &reactor.Loop,
-    source: Slice, timeout_ms: u64, token: CancelToken) -> Result<usize, TcpError> {
+pub async fn write_slice(
+    stream: &mut Stream,
+    loop: &reactor.Loop,
+    source: Slice,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<usize, TcpError> {
     const length = std.mem.len(source);
     var pointer: RawPointer;
-    unsafe { pointer = std.mem.raw_slice(source); }
+    unsafe {
+        pointer = std.mem.raw_slice(source);
+    }
     return await write_native(&mut *stream, loop, pointer, length, timeout_ms, token);
 }
 
 pub fn close_listener(listener: Listener) -> Result<void, TcpError> {
     const native_handle = listener.native;
-    unsafe { std.ownership.assume_released(move listener); }
+    unsafe {
+        std.ownership.assume_released(move listener);
+    }
     const code = close_native(native_handle);
-    if code != 0 { return Result.Err(error(code)); }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     return Result.Ok();
 }
+
 pub fn close_stream(stream: Stream) -> Result<void, TcpError> {
     const native_handle = stream.native;
-    unsafe { std.ownership.assume_released(move stream); }
+    unsafe {
+        std.ownership.assume_released(move stream);
+    }
     const code = close_native(native_handle);
-    if code != 0 { return Result.Err(error(code)); }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     return Result.Ok();
 }

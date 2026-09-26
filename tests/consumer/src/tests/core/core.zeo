@@ -10,10 +10,18 @@ fn check() -> Result<i32, TextError> {
     const r = std.text.bytes(request_view);
     const m = std.text.bytes(method_view);
     const o = std.text.bytes(other_view);
-    if !std.bytes.starts_with(r, m) { return Result.Ok(1); }
-    if std.bytes.starts_with(r, o) { return Result.Ok(2); }
-    if !std.bytes.equal(m, m) || std.bytes.equal(m, o) { return Result.Ok(3); }
-    if std.ascii.to_lower(request[0]) != 103 || !std.ascii.is_digit(55) { return Result.Ok(4); }
+    if !std.bytes.starts_with(r, m) {
+        return Result.Ok(1);
+    }
+    if std.bytes.starts_with(r, o) {
+        return Result.Ok(2);
+    }
+    if !std.bytes.equal(m, m) || std.bytes.equal(m, o) {
+        return Result.Ok(3);
+    }
+    if std.ascii.to_lower(request[0]) != 103 || !std.ascii.is_digit(55) {
+        return Result.Ok(4);
+    }
     return Result.Ok(0);
 }
 

@@ -1,9 +1,14 @@
 use core;
 use buffer as bytes;
 
-pub struct StringBuilder { data: bytes.ByteBuffer }
+pub struct StringBuilder {
+    data: bytes.ByteBuffer,
+}
 
-pub fn fixed<'a>(allocator: &'a mut FixedAllocator, capacity: usize) -> Result<StringBuilder, AllocError> {
+pub fn fixed<'a>(
+    allocator: &'a mut FixedAllocator,
+    capacity: usize,
+) -> Result<StringBuilder, AllocError> {
     const data = try bytes.fixed(&mut *allocator, capacity);
     return Result.Ok(new StringBuilder { data: move data });
 }
@@ -13,14 +18,27 @@ pub fn heap<'a>(allocator: &'a HeapAllocator, capacity: usize) -> Result<StringB
     return Result.Ok(new StringBuilder { data: move data });
 }
 
-pub fn len(value: &StringBuilder) -> usize { return bytes.len(&(*value).data); }
-pub fn capacity(value: &StringBuilder) -> usize { return bytes.capacity(&(*value).data); }
+pub fn len(value: &StringBuilder) -> usize {
+    return bytes.len(&(*value).data);
+}
+
+pub fn capacity(value: &StringBuilder) -> usize {
+    return bytes.capacity(&(*value).data);
+}
+
 pub fn append(value: &mut StringBuilder, part: Text) -> Result<void, AllocError> {
     return bytes.append(&mut (*value).data, core.text.bytes(part));
 }
+
 pub fn view<'a>(value: &'a StringBuilder) -> Result<Text<'a>, TextError> {
     const slice = bytes.view(&(*value).data);
     return core.text.validate(slice);
 }
-pub fn clear(value: &mut StringBuilder) -> void { bytes.clear(&mut (*value).data); }
-pub fn release(value: StringBuilder) -> void { bytes.release(move value.data); }
+
+pub fn clear(value: &mut StringBuilder) -> void {
+    bytes.clear(&mut (*value).data);
+}
+
+pub fn release(value: StringBuilder) -> void {
+    bytes.release(move value.data);
+}

@@ -1,19 +1,28 @@
 use core;
+
 pub fn equal(left: Slice, right: Slice) -> bool {
-    if core.mem.len(left) != core.mem.len(right) { return false; }
+    if core.mem.len(left) != core.mem.len(right) {
+        return false;
+    }
     var index: usize = 0;
     while index < core.mem.len(left) {
-        if left[index] != right[index] { return false; }
+        if left[index] != right[index] {
+            return false;
+        }
         index = index + 1;
     }
     return true;
 }
 
 pub fn starts_with(value: Slice, prefix: Slice) -> bool {
-    if core.mem.len(prefix) > core.mem.len(value) { return false; }
+    if core.mem.len(prefix) > core.mem.len(value) {
+        return false;
+    }
     var index: usize = 0;
     while index < core.mem.len(prefix) {
-        if value[index] != prefix[index] { return false; }
+        if value[index] != prefix[index] {
+            return false;
+        }
         index = index + 1;
     }
     return true;

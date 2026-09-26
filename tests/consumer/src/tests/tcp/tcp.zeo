@@ -8,6 +8,7 @@ fn socket_closed(result: Result<void, tcp.TcpError>) -> bool {
         Result.Err(failure) => { return false; }
     }
 }
+
 fn loop_closed(result: Result<void, reactor.LoopError>) -> bool {
     match result {
         Result.Ok => { return true; }
@@ -39,15 +40,24 @@ test "TCP listener binds an ephemeral port" {
     try std.testing.expect(check_listener());
 }
 
-fn exchange(loop: &reactor.Loop, client: &mut tcp.Stream,
-    server: &mut tcp.Stream, token: CancelToken) -> bool {
+fn exchange(
+    loop: &reactor.Loop,
+    client: &mut tcp.Stream,
+    server: &mut tcp.Stream,
+    token: CancelToken,
+) -> bool {
     var input_backing: [u8; 4] = [0; 4];
     var input_allocator = std.mem.fixed(&mut input_backing);
     defer std.mem.end(move input_allocator);
     var input = std.mem.allocate_or_panic(&mut input_allocator, 4, 0);
     defer std.mem.release(move input);
-    { const view = std.mem.slice_mut(&mut input);
-      view[0] = b'p'; view[1] = b'i'; view[2] = b'n'; view[3] = b'g'; }
+    {
+        const view = std.mem.slice_mut(&mut input);
+        view[0] = b'p';
+        view[1] = b'i';
+        view[2] = b'n';
+        view[3] = b'g';
+    }
     var output_backing: [u8; 4] = [0; 4];
     var output_allocator = std.mem.fixed(&mut output_backing);
     defer std.mem.end(move output_allocator);
@@ -55,20 +65,28 @@ fn exchange(loop: &reactor.Loop, client: &mut tcp.Stream,
     defer std.mem.release(move output);
 
     var write_slot = std.task.storage(tcp.write_some);
-    const writing = std.task.start(&mut write_slot,
-        tcp.write_some(&mut *client, loop, &mut input, 1000, token));
-    while !std.task.poll(&writing) { _ = reactor.wait(loop, 100); }
+    const writing = std.task.start(&mut write_slot, tcp.write_some(&mut *client, loop, &mut input, 1000, token));
+    while !std.task.poll(&writing) {
+        _ = reactor.wait(loop, 100);
+    }
     match std.task.run(move writing) {
-        Result.Ok(count) => { if count != 4 { return false; } }
+        Result.Ok(count) => {
+            if count != 4 {
+                return false;
+            }
+        }
         Result.Err(failure) => { return false; }
     }
     var read_slot = std.task.storage(tcp.read_some);
-    const reading = std.task.start(&mut read_slot,
-        tcp.read_some(&mut *server, loop, &mut output, 1000, token));
-    while !std.task.poll(&reading) { _ = reactor.wait(loop, 100); }
+    const reading = std.task.start(&mut read_slot, tcp.read_some(&mut *server, loop, &mut output, 1000, token));
+    while !std.task.poll(&reading) {
+        _ = reactor.wait(loop, 100);
+    }
     match std.task.run(move reading) {
         Result.Ok(result) => {
-            if result.count != 4 || result.eof { return false; }
+            if result.count != 4 || result.eof {
+                return false;
+            }
             const view = std.mem.slice(&output);
             if view[0] != b'p' || view[1] != b'i' || view[2] != b'n' || view[3] != b'g' {
                 return false;
@@ -77,22 +95,41 @@ fn exchange(loop: &reactor.Loop, client: &mut tcp.Stream,
         Result.Err(failure) => { return false; }
     }
     var reply_write_slot = std.task.storage(tcp.write_slice);
-    const replying = std.task.start(&mut reply_write_slot,
-        tcp.write_slice(&mut *server, loop, std.mem.slice(&output), 1000, token));
-    while !std.task.poll(&replying) { _ = reactor.wait(loop, 100); }
+    const replying = std.task.start(
+        &mut reply_write_slot,
+        tcp.write_slice(&mut *server, loop, std.mem.slice(&output), 1000, token),
+    );
+    while !std.task.poll(&replying) {
+        _ = reactor.wait(loop, 100);
+    }
     match std.task.run(move replying) {
-        Result.Ok(count) => { if count != 4 { return false; } }
+        Result.Ok(count) => {
+            if count != 4 {
+                return false;
+            }
+        }
         Result.Err(failure) => { return false; }
     }
-    { const view = std.mem.slice_mut(&mut input);
-      view[0] = 0; view[1] = 0; view[2] = 0; view[3] = 0; }
+    {
+        const view = std.mem.slice_mut(&mut input);
+        view[0] = 0;
+        view[1] = 0;
+        view[2] = 0;
+        view[3] = 0;
+    }
     var reply_read_slot = std.task.storage(tcp.read_some);
-    const receiving = std.task.start(&mut reply_read_slot,
-        tcp.read_some(&mut *client, loop, &mut input, 1000, token));
-    while !std.task.poll(&receiving) { _ = reactor.wait(loop, 100); }
+    const receiving = std.task.start(
+        &mut reply_read_slot,
+        tcp.read_some(&mut *client, loop, &mut input, 1000, token),
+    );
+    while !std.task.poll(&receiving) {
+        _ = reactor.wait(loop, 100);
+    }
     match std.task.run(move receiving) {
         Result.Ok(result) => {
-            if result.count != 4 || result.eof { return false; }
+            if result.count != 4 || result.eof {
+                return false;
+            }
             const view = std.mem.slice(&input);
             return view[0] == b'p' && view[1] == b'i' && view[2] == b'n' && view[3] == b'g';
         }
@@ -107,28 +144,37 @@ fn partial_write(loop: &reactor.Loop, client: &mut tcp.Stream, token: CancelToke
     var source = std.mem.allocate_or_panic(&mut allocator, 5000, 0);
     defer std.mem.release(move source);
     var slot = std.task.storage(tcp.write_some);
-    const writing = std.task.start(&mut slot,
-        tcp.write_some(&mut *client, loop, &mut source, 1000, token));
-    while !std.task.poll(&writing) { _ = reactor.wait(loop, 100); }
+    const writing = std.task.start(&mut slot, tcp.write_some(&mut *client, loop, &mut source, 1000, token));
+    while !std.task.poll(&writing) {
+        _ = reactor.wait(loop, 100);
+    }
     match std.task.run(move writing) {
         Result.Ok(count) => { return count == 4096; }
         Result.Err(failure) => { return false; }
     }
 }
 
-fn cancel_read(loop: &reactor.Loop, client: &mut tcp.Stream,
-    source: &CancelSource, token: CancelToken) -> bool {
+fn cancel_read(
+    loop: &reactor.Loop,
+    client: &mut tcp.Stream,
+    source: &CancelSource,
+    token: CancelToken,
+) -> bool {
     var backing: [u8; 1] = [0; 1];
     var allocator = std.mem.fixed(&mut backing);
     defer std.mem.end(move allocator);
     var target = std.mem.allocate_or_panic(&mut allocator, 1, 0);
     defer std.mem.release(move target);
     var slot = std.task.storage(tcp.read_some);
-    const reading = std.task.start(&mut slot,
-        tcp.read_some(&mut *client, loop, &mut target, 1000, token));
+    const reading = std.task.start(&mut slot, tcp.read_some(&mut *client, loop, &mut target, 1000, token));
     var ready = std.task.poll(&reading);
     std.cancel.request(source);
-    while !ready { ready = std.task.poll(&reading); if !ready { _ = reactor.wait(loop, 100); } }
+    while !ready {
+        ready = std.task.poll(&reading);
+        if !ready {
+            _ = reactor.wait(loop, 100);
+        }
+    }
     match std.task.run(move reading) {
         Result.Ok(result) => { return false; }
         Result.Err(failure) => {
@@ -147,20 +193,28 @@ fn check_timeout() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             match tcp.listen(&loop, "127.0.0.1", 0, 4) {
                 Result.Err(failure) => { return false; }
                 Result.Ok(listener) => {
                     var server = move listener;
-                    defer { _ = tcp.close_listener(move server); }
+                    defer {
+                        _ = tcp.close_listener(move server);
+                    }
                     const source = std.cancel.source();
                     const token = std.cancel.token(&source);
                     var slot = std.task.storage(tcp.accept);
-                    const accepting = std.task.start(&mut slot,
-                        tcp.accept(&server, &loop, 20, token));
-                    while !std.task.poll(&accepting) { _ = reactor.wait(&loop, 25); }
+                    const accepting = std.task.start(&mut slot, tcp.accept(&server, &loop, 20, token));
+                    while !std.task.poll(&accepting) {
+                        _ = reactor.wait(&loop, 25);
+                    }
                     match std.task.run(move accepting) {
-                        Result.Ok(peer) => { _ = tcp.close_stream(move peer); return false; }
+                        Result.Ok(peer) => {
+                            _ = tcp.close_stream(move peer);
+                            return false;
+                        }
                         Result.Err(failure) => {
                             match failure.kind {
                                 tcp.ErrorKind.Timeout => { return true; }
@@ -178,45 +232,65 @@ fn check_echo() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             match tcp.listen(&loop, "127.0.0.1", 0, 4) {
                 Result.Err(failure) => { return false; }
                 Result.Ok(listener) => {
                     var server = move listener;
-                    defer { _ = tcp.close_listener(move server); }
+                    defer {
+                        _ = tcp.close_listener(move server);
+                    }
                     const source = std.cancel.source();
                     const token = std.cancel.token(&source);
                     var client_slot = std.task.storage(tcp.connect);
                     var server_slot = std.task.storage(tcp.accept);
-                    const connecting = std.task.start(&mut client_slot,
-                        tcp.connect(&loop, "127.0.0.1", tcp.local_port(&server), 1000, token));
-                    const accepting = std.task.start(&mut server_slot,
-                        tcp.accept(&server, &loop, 1000, token));
+                    const connecting = std.task.start(
+                        &mut client_slot,
+                        tcp.connect(&loop, "127.0.0.1", tcp.local_port(&server), 1000, token),
+                    );
+                    const accepting = std.task.start(&mut server_slot, tcp.accept(&server, &loop, 1000, token));
                     var client_ready = false;
                     var server_ready = false;
                     while !client_ready || !server_ready {
-                        if !client_ready { client_ready = std.task.poll(&connecting); }
-                        if !server_ready { server_ready = std.task.poll(&accepting); }
-                        if !client_ready || !server_ready { _ = reactor.wait(&loop, 100); }
+                        if !client_ready {
+                            client_ready = std.task.poll(&connecting);
+                        }
+                        if !server_ready {
+                            server_ready = std.task.poll(&accepting);
+                        }
+                        if !client_ready || !server_ready {
+                            _ = reactor.wait(&loop, 100);
+                        }
                     }
                     match std.task.run(move connecting) {
                         Result.Err(failure) => {
                             match std.task.run(move accepting) {
                                 Result.Ok(peer) => { _ = tcp.close_stream(move peer); }
-                                Result.Err(other) => {}
+                                Result.Err(other) => {
+                                }
                             }
                             return false;
                         }
                         Result.Ok(client) => {
                             var outbound = move client;
-                            defer { _ = tcp.close_stream(move outbound); }
+                            defer {
+                                _ = tcp.close_stream(move outbound);
+                            }
                             match std.task.run(move accepting) {
                                 Result.Err(failure) => { return false; }
                                 Result.Ok(peer) => {
                                     var inbound = move peer;
-                                    defer { _ = tcp.close_stream(move inbound); }
-                                    if !exchange(&loop, &mut outbound, &mut inbound, token) { return false; }
-                                    if !partial_write(&loop, &mut outbound, token) { return false; }
+                                    defer {
+                                        _ = tcp.close_stream(move inbound);
+                                    }
+                                    if !exchange(&loop, &mut outbound, &mut inbound, token) {
+                                        return false;
+                                    }
+                                    if !partial_write(&loop, &mut outbound, token) {
+                                        return false;
+                                    }
                                     return cancel_read(&loop, &mut outbound, &source, token);
                                 }
                             }
@@ -240,9 +314,14 @@ fn check_invalid_address() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             match tcp.listen(&loop, "not-an-ip-address", 0, 4) {
-                Result.Ok(listener) => { _ = tcp.close_listener(move listener); return false; }
+                Result.Ok(listener) => {
+                    _ = tcp.close_listener(move listener);
+                    return false;
+                }
                 Result.Err(failure) => {
                     match failure.kind {
                         tcp.ErrorKind.InvalidAddress => { return true; }

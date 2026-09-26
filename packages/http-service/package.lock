@@ -1,0 +1,21 @@
+lock-version = 1
+root = "zeo-http-service@editable:08d66dede7cee0db949cf89db46ba3839ed33bc406b33020cc213607ee59596a"
+
+[[packages]]
+id = "zeo-core@editable:e8b2d6fbb70a2b7c82b5f168b9f13de52061d363e827fad5cf5a8dadf75aae4d"
+name = "zeo-core"
+version = "0.2.2"
+source = "path"
+path = "../core"
+
+[packages.dependencies]
+
+[[packages]]
+id = "zeo-http-service@editable:08d66dede7cee0db949cf89db46ba3839ed33bc406b33020cc213607ee59596a"
+name = "zeo-http-service"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:e8b2d6fbb70a2b7c82b5f168b9f13de52061d363e827fad5cf5a8dadf75aae4d"

@@ -7,14 +7,20 @@ async fn dns_lookup(granted: bool) -> bool {
     match reactor.open() {
         Result.Err(_) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             const source = std.cancel.source();
             match await std.dns.resolve(&loop, "localhost", 0, std.cancel.token(&source)) {
                 Result.Err(failure) => { return !granted && failure.native_code != 0; }
                 Result.Ok(opened) => {
                     var lookup = move opened;
-                    defer { _ = std.dns.release(move lookup); }
-                    if !granted { return false; }
+                    defer {
+                        _ = std.dns.release(move lookup);
+                    }
+                    if !granted {
+                        return false;
+                    }
                     var small_backing: [u8; 2] = [0; 2];
                     var small_allocator = std.mem.fixed(&mut small_backing);
                     defer std.mem.end(move small_allocator);
@@ -24,7 +30,9 @@ async fn dns_lookup(granted: bool) -> bool {
                         Result.Err(failure) => {
                             match failure.kind {
                                 std.dns.ErrorKind.InsufficientCapacity => {
-                                    if failure.required <= 2 { return false; }
+                                    if failure.required <= 2 {
+                                        return false;
+                                    }
                                 }
                                 _ => { return false; }
                             }
@@ -70,18 +78,24 @@ fn preopened_file_reads() -> bool {
         Result.Err(_) => { return false; }
         Result.Ok(opened) => {
             var file = move opened;
-            defer { _ = std.file.close(move file); }
+            defer {
+                _ = std.file.close(move file);
+            }
             var backing: [u8; 5] = [0; 5];
             var allocator = std.mem.fixed(&mut backing);
             defer std.mem.end(move allocator);
             var buffer = std.mem.allocate_or_panic(&mut allocator, 5, 0);
             defer std.mem.release(move buffer);
             match std.file.read_exact(&mut file, &mut buffer) {
-                Result.Ok => {}
+                Result.Ok => {
+                }
                 Result.Err(_) => { return false; }
             }
-            { const bytes = std.mem.slice(&buffer);
-              if bytes[0] != b'a' || bytes[4] != b'e' { return false; }
+            {
+                const bytes = std.mem.slice(&buffer);
+                if bytes[0] != b'a' || bytes[4] != b'e' {
+                    return false;
+                }
             }
             match std.file.seek(&mut file, 0, std.file.SeekFrom.Start) {
                 Result.Ok(position) => { return position == 0; }
@@ -100,13 +114,17 @@ fn preopened_file_writes() -> bool {
         Result.Err(_) => { return false; }
         Result.Ok(opened) => {
             var file = move opened;
-            defer { _ = std.file.close(move file); }
+            defer {
+                _ = std.file.close(move file);
+            }
             match std.file.write_all(&mut file, std.text.bytes("abcde")) {
-                Result.Ok => {}
+                Result.Ok => {
+                }
                 Result.Err(_) => { return false; }
             }
             match std.file.flush(&mut file) {
-                Result.Ok => {}
+                Result.Ok => {
+                }
                 Result.Err(_) => { return false; }
             }
         }
@@ -114,10 +132,14 @@ fn preopened_file_writes() -> bool {
     var heap = std.mem.heap();
     defer std.mem.end(move heap);
     match std.file.read_whole("/input/output.txt", &heap, 3) {
-        Result.Ok(contents) => { std.file.release_contents(move contents); return false; }
+        Result.Ok(contents) => {
+            std.file.release_contents(move contents);
+            return false;
+        }
         Result.Err(error) => {
             match error.kind {
-                std.file.ErrorKind.TooLarge => {}
+                std.file.ErrorKind.TooLarge => {
+                }
                 _ => { return false; }
             }
         }
@@ -126,8 +148,9 @@ fn preopened_file_writes() -> bool {
         Result.Err(_) => { return false; }
         Result.Ok(contents) => {
             var passed = false;
-            { const data = std.file.contents_view(&contents);
-              passed = std.mem.len(data) == 5 && data[0] == b'a' && data[4] == b'e';
+            {
+                const data = std.file.contents_view(&contents);
+                passed = std.mem.len(data) == 5 && data[0] == b'a' && data[4] == b'e';
             }
             std.file.release_contents(move contents);
             return passed;
@@ -147,7 +170,8 @@ async fn streamed_file_write() -> bool {
             var passed = false;
             match await std.file.write_stream_some(&mut writer, std.text.bytes("xy")) {
                 Result.Ok(count) => { passed = count == 2; }
-                Result.Err(_) => {}
+                Result.Err(_) => {
+                }
             }
             match await std.file.close_stream(move writer) {
                 Result.Ok => { return passed; }
@@ -173,7 +197,8 @@ async fn streamed_file_read() -> bool {
                     const bytes = std.mem.slice(&buffer);
                     passed = part.count == 2 && !part.eof && bytes[0] == b'x' && bytes[1] == b'y';
                 }
-                Result.Err(_) => {}
+                Result.Err(_) => {
+                }
             }
             if passed {
                 match await std.file.read_stream_some(&mut reader, &mut buffer) {
@@ -196,7 +221,9 @@ async fn streamed_file_read() -> bool {
 }
 
 async fn streamed_file_roundtrip() -> bool {
-    if !await streamed_file_write() { return false; }
+    if !await streamed_file_write() {
+        return false;
+    }
     return await streamed_file_read();
 }
 
@@ -244,7 +271,8 @@ test "file stream rejects unsupported duplex mode" {
         }
         Result.Err(failure) => {
             match failure.kind {
-                std.file.ErrorKind.UnsupportedMode => {}
+                std.file.ErrorKind.UnsupportedMode => {
+                }
                 _ => { try std.testing.expect(false); }
             }
         }
@@ -253,7 +281,10 @@ test "file stream rejects unsupported duplex mode" {
 
 test "ungranted file path reports a native error" {
     match std.file.open("/input/fixture.txt", std.file.Mode.Read) {
-        Result.Ok(file) => { _ = std.file.close(move file); try std.testing.expect(false); }
+        Result.Ok(file) => {
+            _ = std.file.close(move file);
+            try std.testing.expect(false);
+        }
         Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
     }
     match std.file.open_stream("/input/fixture.txt", std.file.Mode.Read) {
@@ -277,7 +308,9 @@ fn directory_contains(path: Text, expected: Text) -> bool {
         Result.Err(_) => { return false; }
         Result.Ok(opened) => {
             var directory = move opened;
-            defer { std.file.close_directory(move directory); }
+            defer {
+                std.file.close_directory(move directory);
+            }
             var small_backing: [u8; 2] = [0; 2];
             var small_allocator = std.mem.fixed(&mut small_backing);
             defer std.mem.end(move small_allocator);
@@ -288,7 +321,9 @@ fn directory_contains(path: Text, expected: Text) -> bool {
                 Result.Err(error) => {
                     match error.kind {
                         std.file.ErrorKind.InsufficientCapacity => {
-                            if error.transferred != 9 { return false; }
+                            if error.transferred != 9 {
+                                return false;
+                            }
                         }
                         _ => { return false; }
                     }
@@ -315,7 +350,10 @@ fn directory_contains(path: Text, expected: Text) -> bool {
             match std.file.next_entry(&mut directory, &mut buffer) {
                 Result.Err(_) => { return false; }
                 Result.Ok(entry) => {
-                    match entry { Option.None => { return true; } Option.Some(_) => { return false; } }
+                    match entry {
+                        Option.None => { return true; }
+                        Option.Some(_) => { return false; }
+                    }
                 }
             }
         }
@@ -327,12 +365,17 @@ fn preopened_directory_manages_files() -> bool {
     const original = "/input/zeo-dir/before.txt";
     const renamed = "/input/zeo-dir/after.txt";
     match std.file.create_directory(folder) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(_) => { return false; }
     }
     match std.file.metadata(folder) {
         Result.Ok(info) => {
-            match info.kind { std.file.EntryKind.Directory => {} _ => { return false; } }
+            match info.kind {
+                std.file.EntryKind.Directory => {
+                }
+                _ => { return false; }
+            }
         }
         Result.Err(_) => { return false; }
     }
@@ -341,29 +384,44 @@ fn preopened_directory_manages_files() -> bool {
         Result.Ok(opened) => {
             var file = move opened;
             match std.file.write_all(&mut file, std.text.bytes("abc")) {
-                Result.Ok => {}
-                Result.Err(_) => { _ = std.file.close(move file); return false; }
+                Result.Ok => {
+                }
+                Result.Err(_) => {
+                    _ = std.file.close(move file);
+                    return false;
+                }
             }
             match std.file.close(move file) {
-                Result.Ok => {}
+                Result.Ok => {
+                }
                 Result.Err(_) => { return false; }
             }
         }
     }
     match std.file.metadata(original) {
         Result.Ok(info) => {
-            if info.size != 3 { return false; }
-            match info.kind { std.file.EntryKind.File => {} _ => { return false; } }
+            if info.size != 3 {
+                return false;
+            }
+            match info.kind {
+                std.file.EntryKind.File => {
+                }
+                _ => { return false; }
+            }
         }
         Result.Err(_) => { return false; }
     }
     match std.file.rename(original, renamed) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(_) => { return false; }
     }
-    if !directory_contains(folder, "after.txt") { return false; }
+    if !directory_contains(folder, "after.txt") {
+        return false;
+    }
     match std.file.remove_file(renamed) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(_) => { return false; }
     }
     match std.file.remove_directory(folder) {
@@ -378,11 +436,16 @@ test "preopened directory supports metadata listing and changes" {
 
 fn main() -> i32 {
     match std.console.println("Zeo WASI std ✓") {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { return 1; }
     }
     match std.process.argument_count() {
-        Result.Ok(count) => { if count == 0 { return 2; } }
+        Result.Ok(count) => {
+            if count == 0 {
+                return 2;
+            }
+        }
         Result.Err(error) => { return 3; }
     }
     var backing: [u8; 600] = [0; 600];
@@ -391,19 +454,25 @@ fn main() -> i32 {
     var random = std.mem.allocate_or_panic(&mut allocator, 600, 0);
     defer std.mem.release(move random);
     match std.random.fill(&mut random) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { return 4; }
     }
     const bytes = std.mem.slice(&random);
     var nonzero = false;
     var index: usize = 0;
     while index < std.mem.len(bytes) {
-        if bytes[index] != 0 { nonzero = true; }
+        if bytes[index] != 0 {
+            nonzero = true;
+        }
         index = index + 1;
     }
-    if !nonzero { return 6; }
+    if !nonzero {
+        return 6;
+    }
     match std.time.utc_now() {
-        Result.Ok(value) => {}
+        Result.Ok(value) => {
+        }
         Result.Err(error) => { return 5; }
     }
     return 0;
@@ -435,7 +504,8 @@ test "process inputs" {
         Result.Ok(path) => { try std.testing.expect(std.text.len(path) > 0); }
         Result.Err(error) => {
             match error.kind {
-                std.process.ErrorKind.Unavailable => {}
+                std.process.ErrorKind.Unavailable => {
+                }
                 _ => { try std.testing.expect(false); }
             }
         }
@@ -446,11 +516,13 @@ test "monotonic and wall clocks" {
     const earlier = std.time.now();
     const later = std.time.now();
     match std.time.since(later, earlier) {
-        Result.Ok(elapsed) => {}
+        Result.Ok(elapsed) => {
+        }
         Result.Err(error) => { try std.testing.expect(false); }
     }
     match std.time.utc_now() {
-        Result.Ok(value) => {}
+        Result.Ok(value) => {
+        }
         Result.Err(error) => { try std.testing.expect(false); }
     }
 }
@@ -476,14 +548,17 @@ fn check_timer() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             const source = std.cancel.source();
             const token = std.cancel.token(&source);
             var slot = std.task.storage(timer.sleep_for);
-            const running = std.task.start(&mut slot,
-                timer.sleep_for(&loop, time.duration_nanos(15000000), token));
+            const running = std.task.start(&mut slot, timer.sleep_for(&loop, time.duration_nanos(15000000), token));
             const before = reactor.now_ms(&loop);
-            while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+            while !std.task.poll(&running) {
+                _ = reactor.wait(&loop, 1000);
+            }
             const after = reactor.now_ms(&loop);
             match std.task.run(move running) {
                 Result.Ok => { return after - before >= 10; }
@@ -497,10 +572,16 @@ test "WASI one-shot timer completes without polling the host" {
     try std.testing.expect(check_timer());
 }
 
-async fn borrowed_sleep(buffer: &mut Buffer, loop: &reactor.Loop,
-    token: CancelToken) -> Result<void, timer.TimerError> {
+async fn borrowed_sleep(
+    buffer: &mut Buffer,
+    loop: &reactor.Loop,
+    token: CancelToken,
+) -> Result<void, timer.TimerError> {
     const result = await timer.sleep_for(loop, time.duration_nanos(1000000000), token);
-    { const view = std.mem.slice_mut(&mut *buffer); view[0] = 42; }
+    {
+        const view = std.mem.slice_mut(&mut *buffer);
+        view[0] = 42;
+    }
     return result;
 }
 
@@ -508,7 +589,9 @@ fn check_timer_cancel() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             var backing: [u8; 1] = [0];
             var allocator = std.mem.fixed(&mut backing);
             defer std.mem.end(move allocator);
@@ -520,7 +603,12 @@ fn check_timer_cancel() -> bool {
             const running = std.task.start(&mut slot, borrowed_sleep(&mut buffer, &loop, token));
             var ready = std.task.poll(&running);
             std.cancel.request(&source);
-            while !ready { ready = std.task.poll(&running); if !ready { _ = reactor.wait(&loop, 100); } }
+            while !ready {
+                ready = std.task.poll(&running);
+                if !ready {
+                    _ = reactor.wait(&loop, 100);
+                }
+            }
             match std.task.run(move running) {
                 Result.Ok => { return false; }
                 Result.Err(failure) => {
@@ -541,26 +629,39 @@ test "WASI cancellation completes before borrowed storage is freed" {
     try std.testing.expect(check_timer_cancel());
 }
 
-async fn timer_worker(loop: &reactor.Loop, token: CancelToken,
-    value: &mut i32, marker: i32) -> Result<i32, timer.TimerError> {
+async fn timer_worker(
+    loop: &reactor.Loop,
+    token: CancelToken,
+    value: &mut i32,
+    marker: i32,
+) -> Result<i32, timer.TimerError> {
     try await timer.sleep_for(loop, time.duration_nanos(5000000), token);
     *value = marker;
     return Result.Ok(marker);
 }
 
-async fn timer_scope(loop: &reactor.Loop, first: &mut i32,
-    second: &mut i32, third: &mut i32) -> bool {
+async fn timer_scope(loop: &reactor.Loop, first: &mut i32, second: &mut i32, third: &mut i32) -> bool {
     const source = std.cancel.source();
     const token = std.cancel.token(&source);
     const outcomes = await std.task.scoped(
         timer_worker(loop, token, &mut *first, 1),
         timer_worker(loop, token, &mut *second, 2),
         timer_worker(loop, token, &mut *third, 3),
-        &source);
+        &source,
+    );
     var passed = true;
-    match outcomes.0 { Result.Ok(value) => { passed = passed && value == 1; } Result.Err(failure) => { passed = false; } }
-    match outcomes.1 { Result.Ok(value) => { passed = passed && value == 2; } Result.Err(failure) => { passed = false; } }
-    match outcomes.2 { Result.Ok(value) => { passed = passed && value == 3; } Result.Err(failure) => { passed = false; } }
+    match outcomes.0 {
+        Result.Ok(value) => { passed = passed && value == 1; }
+        Result.Err(failure) => { passed = false; }
+    }
+    match outcomes.1 {
+        Result.Ok(value) => { passed = passed && value == 2; }
+        Result.Err(failure) => { passed = false; }
+    }
+    match outcomes.2 {
+        Result.Ok(value) => { passed = passed && value == 3; }
+        Result.Err(failure) => { passed = false; }
+    }
     return passed;
 }
 
@@ -568,14 +669,17 @@ fn check_timer_scope() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             var first = 0;
             var second = 0;
             var third = 0;
             var slot = std.task.storage(timer_scope);
-            const running = std.task.start(&mut slot,
-                timer_scope(&loop, &mut first, &mut second, &mut third));
-            while !std.task.poll(&running) { _ = reactor.wait(&loop, 1000); }
+            const running = std.task.start(&mut slot, timer_scope(&loop, &mut first, &mut second, &mut third));
+            while !std.task.poll(&running) {
+                _ = reactor.wait(&loop, 1000);
+            }
             const passed = std.task.run(move running);
             return passed && first == 1 && second == 2 && third == 3;
         }
@@ -590,18 +694,22 @@ test "WASI timer deadline and invalid wait report completion" {
     match reactor.open() {
         Result.Err(failure) => { try std.testing.expect(false); }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             const source = std.cancel.source();
             const token = std.cancel.token(&source);
             match time.deadline(time.now(), time.duration_nanos(5000000)) {
                 Result.Err(failure) => { try std.testing.expect(false); }
                 Result.Ok(target) => {
                     var slot = std.task.storage(timer.sleep_until);
-                    const running = std.task.start(&mut slot,
-                        timer.sleep_until(&loop, target, token));
-                    while !std.task.poll(&running) { _ = reactor.wait(&loop, 100); }
+                    const running = std.task.start(&mut slot, timer.sleep_until(&loop, target, token));
+                    while !std.task.poll(&running) {
+                        _ = reactor.wait(&loop, 100);
+                    }
                     match std.task.run(move running) {
-                        Result.Ok => {}
+                        Result.Ok => {
+                        }
                         Result.Err(failure) => { try std.testing.expect(false); }
                     }
                 }

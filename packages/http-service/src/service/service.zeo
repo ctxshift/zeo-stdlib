@@ -1,50 +1,123 @@
 use core;
 
-repr(C) struct NativeRead { pub count: usize, pub code: i32, pub eof: i32 }
+repr(C) struct NativeRead {
+    pub count: usize,
+    pub code: i32,
+    pub eof: i32,
+}
+
 extern C fn zstd_service_method(handle: RawPointer) -> i32;
+
 extern C fn zstd_service_path(handle: RawPointer, target: RawPointer, capacity: usize) -> NativeRead;
-extern C fn zstd_service_request_header(handle: RawPointer, name: RawPointer,
-    name_length: usize, target: RawPointer, capacity: usize) -> NativeRead;
+
+extern C fn zstd_service_request_header(
+    handle: RawPointer,
+    name: RawPointer,
+    name_length: usize,
+    target: RawPointer,
+    capacity: usize,
+) -> NativeRead;
+
 extern C fn zstd_service_read(handle: RawPointer, target: RawPointer, capacity: usize) -> NativeRead;
-extern C fn zstd_service_header(handle: RawPointer, name: RawPointer, name_length: usize,
-    value: RawPointer, value_length: usize) -> i32;
+
+extern C fn zstd_service_header(
+    handle: RawPointer,
+    name: RawPointer,
+    name_length: usize,
+    value: RawPointer,
+    value_length: usize,
+) -> i32;
+
 extern C fn zstd_service_reply(handle: RawPointer, status: i32) -> i32;
+
 extern C fn zstd_service_write(handle: RawPointer, source: RawPointer, length: usize) -> NativeRead;
+
 extern C fn zstd_service_finish(handle: RawPointer) -> i32;
 
-pub struct ServiceError { pub native_code: i32 }
-pub enum Method { Get, Head, Post, Put, Delete, Connect, Options, Trace, Patch, Other }
-pub resource struct Exchange { native: RawPointer }
+pub struct ServiceError {
+    pub native_code: i32,
+}
 
-pub fn adopt(native: RawPointer) -> Exchange { return new Exchange { native: native }; }
+pub enum Method {
+    Get,
+    Head,
+    Post,
+    Put,
+    Delete,
+    Connect,
+    Options,
+    Trace,
+    Patch,
+    Other,
+}
+
+pub resource struct Exchange {
+    native: RawPointer,
+}
+
+pub fn adopt(native: RawPointer) -> Exchange {
+    return new Exchange { native: native };
+}
+
 pub fn method(exchange: &Exchange) -> Result<Method, ServiceError> {
     var code = -1;
-    unsafe { code = zstd_service_method((*exchange).native); }
-    if code == 0 { return Result.Ok(Method.Get); }
-    if code == 1 { return Result.Ok(Method.Head); }
-    if code == 2 { return Result.Ok(Method.Post); }
-    if code == 3 { return Result.Ok(Method.Put); }
-    if code == 4 { return Result.Ok(Method.Delete); }
-    if code == 5 { return Result.Ok(Method.Connect); }
-    if code == 6 { return Result.Ok(Method.Options); }
-    if code == 7 { return Result.Ok(Method.Trace); }
-    if code == 8 { return Result.Ok(Method.Patch); }
-    if code == 9 { return Result.Ok(Method.Other); }
+    unsafe {
+        code = zstd_service_method((*exchange).native);
+    }
+    if code == 0 {
+        return Result.Ok(Method.Get);
+    }
+    if code == 1 {
+        return Result.Ok(Method.Head);
+    }
+    if code == 2 {
+        return Result.Ok(Method.Post);
+    }
+    if code == 3 {
+        return Result.Ok(Method.Put);
+    }
+    if code == 4 {
+        return Result.Ok(Method.Delete);
+    }
+    if code == 5 {
+        return Result.Ok(Method.Connect);
+    }
+    if code == 6 {
+        return Result.Ok(Method.Options);
+    }
+    if code == 7 {
+        return Result.Ok(Method.Trace);
+    }
+    if code == 8 {
+        return Result.Ok(Method.Patch);
+    }
+    if code == 9 {
+        return Result.Ok(Method.Other);
+    }
     return Result.Err(new ServiceError { native_code: code });
 }
 
 pub fn path(exchange: &Exchange, buffer: &mut Buffer) -> Result<usize, ServiceError> {
     var capacity: usize = 0;
-    { const view = core.mem.slice_mut(&mut *buffer); capacity = core.mem.len(view); }
+    {
+        const view = core.mem.slice_mut(&mut *buffer);
+        capacity = core.mem.len(view);
+    }
     var result = new NativeRead { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_service_path((*exchange).native, core.mem.raw(&mut *buffer),
-        capacity); }
-    if result.code != 0 { return Result.Err(new ServiceError { native_code: result.code }); }
+    unsafe {
+        result = zstd_service_path((*exchange).native, core.mem.raw(&mut *buffer), capacity);
+    }
+    if result.code != 0 {
+        return Result.Err(new ServiceError { native_code: result.code });
+    }
     return Result.Ok(result.count);
 }
 
-pub fn request_header(exchange: &Exchange, name: Text, buffer: &mut Buffer)
-    -> Result<usize, ServiceError> {
+pub fn request_header(
+    exchange: &Exchange,
+    name: Text,
+    buffer: &mut Buffer,
+) -> Result<usize, ServiceError> {
     const bytes = core.text.bytes(name);
     if core.mem.len(bytes) == 0 || core.mem.len(bytes) > 256 {
         return Result.Err(new ServiceError { native_code: -1 });
@@ -54,32 +127,52 @@ pub fn request_header(exchange: &Exchange, name: Text, buffer: &mut Buffer)
     defer core.mem.end(move name_allocator);
     var name_buffer = core.mem.allocate_or_panic(&mut name_allocator, 256, 0);
     defer core.mem.release(move name_buffer);
-    { const target = core.mem.slice_mut(&mut name_buffer);
-      var i: usize = 0;
-      while i < core.mem.len(bytes) { target[i] = bytes[i]; i = i + 1; } }
+    {
+        const target = core.mem.slice_mut(&mut name_buffer);
+        var i: usize = 0;
+        while i < core.mem.len(bytes) {
+            target[i] = bytes[i];
+            i = i + 1;
+        }
+    }
     var capacity: usize = 0;
-    { const view = core.mem.slice_mut(&mut *buffer); capacity = core.mem.len(view); }
+    {
+        const view = core.mem.slice_mut(&mut *buffer);
+        capacity = core.mem.len(view);
+    }
     var result = new NativeRead { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_service_request_header((*exchange).native, core.mem.raw(&mut name_buffer),
-        core.mem.len(bytes), core.mem.raw(&mut *buffer),
-        capacity); }
-    if result.code != 0 { return Result.Err(new ServiceError { native_code: result.code }); }
+    unsafe {
+        result = zstd_service_request_header(
+            (*exchange).native,
+            core.mem.raw(&mut name_buffer),
+            core.mem.len(bytes),
+            core.mem.raw(&mut *buffer),
+            capacity,
+        );
+    }
+    if result.code != 0 {
+        return Result.Err(new ServiceError { native_code: result.code });
+    }
     return Result.Ok(result.count);
 }
 
-pub fn read_some(exchange: &mut Exchange, buffer: &mut Buffer)
-    -> Result<usize, ServiceError> {
+pub fn read_some(exchange: &mut Exchange, buffer: &mut Buffer) -> Result<usize, ServiceError> {
     var capacity: usize = 0;
-    { const view = core.mem.slice_mut(&mut *buffer); capacity = core.mem.len(view); }
+    {
+        const view = core.mem.slice_mut(&mut *buffer);
+        capacity = core.mem.len(view);
+    }
     var result = new NativeRead { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_service_read((*exchange).native, core.mem.raw(&mut *buffer),
-        capacity); }
-    if result.code != 0 { return Result.Err(new ServiceError { native_code: result.code }); }
+    unsafe {
+        result = zstd_service_read((*exchange).native, core.mem.raw(&mut *buffer), capacity);
+    }
+    if result.code != 0 {
+        return Result.Err(new ServiceError { native_code: result.code });
+    }
     return Result.Ok(result.count);
 }
 
-pub fn header(exchange: &mut Exchange, name: Text, value: Text)
-    -> Result<void, ServiceError> {
+pub fn header(exchange: &mut Exchange, name: Text, value: Text) -> Result<void, ServiceError> {
     const key = core.text.bytes(name);
     const body = core.text.bytes(value);
     if core.mem.len(key) == 0 || core.mem.len(key) > 256 || core.mem.len(body) > 4096 {
@@ -90,47 +183,81 @@ pub fn header(exchange: &mut Exchange, name: Text, value: Text)
     defer core.mem.end(move key_allocator);
     var key_buffer = core.mem.allocate_or_panic(&mut key_allocator, 256, 0);
     defer core.mem.release(move key_buffer);
-    { const target = core.mem.slice_mut(&mut key_buffer);
-      var i: usize = 0;
-      while i < core.mem.len(key) { target[i] = key[i]; i = i + 1; } }
+    {
+        const target = core.mem.slice_mut(&mut key_buffer);
+        var i: usize = 0;
+        while i < core.mem.len(key) {
+            target[i] = key[i];
+            i = i + 1;
+        }
+    }
     var value_storage: [u8; 4096] = [0; 4096];
     var value_allocator = core.mem.fixed(&mut value_storage);
     defer core.mem.end(move value_allocator);
     var value_buffer = core.mem.allocate_or_panic(&mut value_allocator, 4096, 0);
     defer core.mem.release(move value_buffer);
-    { const target = core.mem.slice_mut(&mut value_buffer);
-      var i: usize = 0;
-      while i < core.mem.len(body) { target[i] = body[i]; i = i + 1; } }
+    {
+        const target = core.mem.slice_mut(&mut value_buffer);
+        var i: usize = 0;
+        while i < core.mem.len(body) {
+            target[i] = body[i];
+            i = i + 1;
+        }
+    }
     var code = 0;
-    unsafe { code = zstd_service_header((*exchange).native, core.mem.raw(&mut key_buffer),
-        core.mem.len(key), core.mem.raw(&mut value_buffer), core.mem.len(body)); }
-    if code != 0 { return Result.Err(new ServiceError { native_code: code }); }
+    unsafe {
+        code = zstd_service_header(
+            (*exchange).native,
+            core.mem.raw(&mut key_buffer),
+            core.mem.len(key),
+            core.mem.raw(&mut value_buffer),
+            core.mem.len(body),
+        );
+    }
+    if code != 0 {
+        return Result.Err(new ServiceError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn reply(exchange: &mut Exchange, status: i32) -> Result<void, ServiceError> {
     var code = 0;
-    unsafe { code = zstd_service_reply((*exchange).native, status); }
-    if code != 0 { return Result.Err(new ServiceError { native_code: code }); }
+    unsafe {
+        code = zstd_service_reply((*exchange).native, status);
+    }
+    if code != 0 {
+        return Result.Err(new ServiceError { native_code: code });
+    }
     return Result.Ok;
 }
 
-pub fn write_some(exchange: &mut Exchange, buffer: &mut Buffer)
-    -> Result<usize, ServiceError> {
+pub fn write_some(exchange: &mut Exchange, buffer: &mut Buffer) -> Result<usize, ServiceError> {
     var length: usize = 0;
-    { const view = core.mem.slice(&*buffer); length = core.mem.len(view); }
+    {
+        const view = core.mem.slice(&*buffer);
+        length = core.mem.len(view);
+    }
     var result = new NativeRead { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_service_write((*exchange).native, core.mem.raw(&mut *buffer),
-        length); }
-    if result.code != 0 { return Result.Err(new ServiceError { native_code: result.code }); }
+    unsafe {
+        result = zstd_service_write((*exchange).native, core.mem.raw(&mut *buffer), length);
+    }
+    if result.code != 0 {
+        return Result.Err(new ServiceError { native_code: result.code });
+    }
     return Result.Ok(result.count);
 }
 
 pub fn finish(exchange: Exchange) -> Result<void, ServiceError> {
     const native = exchange.native;
-    unsafe { core.ownership.assume_released(move exchange); }
+    unsafe {
+        core.ownership.assume_released(move exchange);
+    }
     var code = 0;
-    unsafe { code = zstd_service_finish(native); }
-    if code != 0 { return Result.Err(new ServiceError { native_code: code }); }
+    unsafe {
+        code = zstd_service_finish(native);
+    }
+    if code != 0 {
+        return Result.Err(new ServiceError { native_code: code });
+    }
     return Result.Ok;
 }

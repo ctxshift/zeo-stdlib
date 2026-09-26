@@ -10,17 +10,31 @@ fn check_buffer() -> Result<bool, AllocError> {
     try bytes.append(&mut output, core.text.bytes("abc"));
     match bytes.push(&mut output, 100) {
         Result.Ok => { return Result.Ok(false); }
-        Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
+        Result.Err(error) => {
+            match error {
+                AllocError.OutOfMemory => {
+                }
+            }
+        }
     }
-    if !(bytes.len(&output) == 3) { return Result.Ok(false); }
-    { const view = bytes.view(&output); if !(view[2] == b'c') { return Result.Ok(false); } }
+    if !(bytes.len(&output) == 3) {
+        return Result.Ok(false);
+    }
+    {
+        const view = bytes.view(&output);
+        if !(view[2] == b'c') {
+            return Result.Ok(false);
+        }
+    }
 
     var heap = core.mem.heap();
     defer core.mem.end(move heap);
     var dynamic = try bytes.heap(&heap, 0);
     defer bytes.release(move dynamic);
     try bytes.append(&mut dynamic, core.text.bytes("heap"));
-    if !(bytes.len(&dynamic) == 4) { return Result.Ok(false); }
+    if !(bytes.len(&dynamic) == 4) {
+        return Result.Ok(false);
+    }
     return Result.Ok(true);
 }
 

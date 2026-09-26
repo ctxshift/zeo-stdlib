@@ -1,5 +1,6 @@
 use core;
 use text as core_text;
+
 const E_ACUTE_SCALAR: u32 = 233;
 
 test "UTF-8 scalar iteration reports the next byte" {
@@ -16,7 +17,13 @@ test "UTF-8 scalar iteration reports the next byte" {
         Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.next_scalar("AéB", 4) {
-        Result.Ok(found) => { match found { Option.None => {} _ => { try core.testing.expect(false); } } }
+        Result.Ok(found) => {
+            match found {
+                Option.None => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
         Result.Err(error) => { try core.testing.expect(false); }
     }
 }
@@ -24,11 +31,23 @@ test "UTF-8 scalar iteration reports the next byte" {
 test "UTF-8 scalar iteration rejects invalid boundaries" {
     match core_text.next_scalar("AéB", 2) {
         Result.Ok(found) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { core_text.BoundaryError.InsideScalar => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                core_text.BoundaryError.InsideScalar => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match core_text.next_scalar("AéB", 5) {
         Result.Ok(found) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { core_text.BoundaryError.OutOfRange => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                core_text.BoundaryError.OutOfRange => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
 }
 
@@ -42,7 +61,13 @@ test "UTF-8 text can be found and compared" {
 
 test "empty UTF-8 text has no scalar and trims to empty" {
     match core_text.next_scalar("", 0) {
-        Result.Ok(found) => { match found { Option.None => {} _ => { try core.testing.expect(false); } } }
+        Result.Ok(found) => {
+            match found {
+                Option.None => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
         Result.Err(error) => { try core.testing.expect(false); }
     }
     match core_text.trim("") {

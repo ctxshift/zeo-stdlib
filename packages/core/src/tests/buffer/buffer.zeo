@@ -9,19 +9,37 @@ fn check_buffers() -> Result<bool, AllocError> {
     defer bytes.release(move output);
     try bytes.push(&mut output, b'A');
     try bytes.append(&mut output, core.text.bytes("BCDE"));
-    if !(bytes.len(&output) == 5 && bytes.capacity(&output) == 5) { return Result.Ok(false); }
+    if !(bytes.len(&output) == 5 && bytes.capacity(&output) == 5) {
+        return Result.Ok(false);
+    }
     {
         const view = bytes.view(&output);
-        if !(view[0] == b'A' && view[4] == b'E') { return Result.Ok(false); }
+        if !(view[0] == b'A' && view[4] == b'E') {
+            return Result.Ok(false);
+        }
     }
     match bytes.push(&mut output, b'F') {
         Result.Ok => { return Result.Ok(false); }
-        Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
+        Result.Err(error) => {
+            match error {
+                AllocError.OutOfMemory => {
+                }
+            }
+        }
     }
-    if !(bytes.len(&output) == 5) { return Result.Ok(false); }
-    { const view = bytes.view(&output); if !(view[4] == b'E') { return Result.Ok(false); } }
+    if !(bytes.len(&output) == 5) {
+        return Result.Ok(false);
+    }
+    {
+        const view = bytes.view(&output);
+        if !(view[4] == b'E') {
+            return Result.Ok(false);
+        }
+    }
     bytes.clear(&mut output);
-    if !(bytes.len(&output) == 0) { return Result.Ok(false); }
+    if !(bytes.len(&output) == 0) {
+        return Result.Ok(false);
+    }
 
     var heap = core.mem.heap();
     defer core.mem.end(move heap);
@@ -32,8 +50,15 @@ fn check_buffers() -> Result<bool, AllocError> {
         try bytes.push(&mut dynamic, core.num.assert_exact(u8, index));
         index = index + 1;
     }
-    if !(bytes.len(&dynamic) == 20) { return Result.Ok(false); }
-    { const view = bytes.view(&dynamic); if !(view[19] == 19) { return Result.Ok(false); } }
+    if !(bytes.len(&dynamic) == 20) {
+        return Result.Ok(false);
+    }
+    {
+        const view = bytes.view(&dynamic);
+        if !(view[19] == 19) {
+            return Result.Ok(false);
+        }
+    }
     return Result.Ok(true);
 }
 

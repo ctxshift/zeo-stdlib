@@ -21,8 +21,7 @@ fn check_clocks() -> bool {
                             match time.parse_utc(formatted) {
                                 Result.Err(failure) => { return false; }
                                 Result.Ok(roundtrip) => {
-                                    if roundtrip.year != utc.year || roundtrip.month != utc.month ||
-                                        roundtrip.day != utc.day || roundtrip.second != utc.second {
+                                    if roundtrip.year != utc.year || roundtrip.month != utc.month || roundtrip.day != utc.day || roundtrip.second != utc.second {
                                         return false;
                                     }
                                 }

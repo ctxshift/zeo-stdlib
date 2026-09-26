@@ -16,11 +16,17 @@ pub async fn run() -> u32 {
                     const bytes = std.mem.slice(&buffer);
                     passed = part.count == 5 && bytes[0] == b'a' && bytes[4] == b'e';
                 }
-                Result.Err(_) => {}
+                Result.Err(_) => {
+                }
             }
             match await std.file.close_stream(move file) {
-                Result.Ok => { if passed { return 42; } }
-                Result.Err(_) => {}
+                Result.Ok => {
+                    if passed {
+                        return 42;
+                    }
+                }
+                Result.Err(_) => {
+                }
             }
             return 0;
         }

@@ -34,7 +34,8 @@ test "external Core consumer sees checked float errors" {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
             match failure {
-                decimal.ParseError.Overflow => {}
+                decimal.ParseError.Overflow => {
+                }
                 _ => { try core.testing.expect(false); }
             }
         }

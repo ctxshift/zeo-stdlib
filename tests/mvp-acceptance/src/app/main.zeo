@@ -14,7 +14,9 @@ fn file_and_json() -> i32 {
         Result.Err(_) => { return 1; }
         Result.Ok(fixture) => {
             var owner = move fixture;
-            defer { _ = std.testing.release_fixture(move owner); }
+            defer {
+                _ = std.testing.release_fixture(move owner);
+            }
             var path_backing: [u8; 512] = [0; 512];
             var path_allocator = std.mem.fixed(&mut path_backing);
             defer std.mem.end(move path_allocator);
@@ -36,9 +38,19 @@ fn use_file(path: Text) -> i32 {
             const written = file.write_all(&mut writer, std.text.bytes("{\"answer\":42}"));
             const closed = file.close(move writer);
             var write_ok = false;
-            match written { Result.Err(_) => {} Result.Ok => { write_ok = true; } }
-            match closed { Result.Err(_) => { return 5; } Result.Ok => {} }
-            if !write_ok { return 4; }
+            match written {
+                Result.Err(_) => {
+                }
+                Result.Ok => { write_ok = true; }
+            }
+            match closed {
+                Result.Err(_) => { return 5; }
+                Result.Ok => {
+                }
+            }
+            if !write_ok {
+                return 4;
+            }
         }
     }
     match file.open(path, file.Mode.Read) {
@@ -53,9 +65,19 @@ fn use_file(path: Text) -> i32 {
             const read = file.read_exact(&mut reader, &mut contents);
             const closed = file.close(move reader);
             var read_ok = false;
-            match read { Result.Err(_) => {} Result.Ok => { read_ok = true; } }
-            match closed { Result.Err(_) => { return 8; } Result.Ok => {} }
-            if !read_ok { return 7; }
+            match read {
+                Result.Err(_) => {
+                }
+                Result.Ok => { read_ok = true; }
+            }
+            match closed {
+                Result.Err(_) => { return 8; }
+                Result.Ok => {
+                }
+            }
+            if !read_ok {
+                return 7;
+            }
             match std.text.validate(std.mem.slice(&contents)) {
                 Result.Err(_) => { return 9; }
                 Result.Ok(document) => { return parse_document(document); }
@@ -70,28 +92,31 @@ fn parse_document(document: Text) -> i32 {
     match json.heap(&heap, 4, 32) {
         Result.Err(_) => { return 10; }
         Result.Ok(storage) => {
-            const limits = new json.Limits {
-                max_input_bytes: 64, max_depth: 4, max_nodes: 4, max_text_bytes: 32
-            };
+            const limits = new json.Limits { max_input_bytes: 64, max_depth: 4, max_nodes: 4, max_text_bytes: 32 };
             match json.parse(document, move storage, limits) {
                 Result.Err(_) => { return 11; }
                 Result.Ok(value) => {
                     const found = json.root(&value);
                     var passed = false;
                     match found {
-                        Option.None => {}
+                        Option.None => {
+                        }
                         Option.Some(root) => {
                             match json.first(&value, root) {
-                                Option.None => {}
+                                Option.None => {
+                                }
                                 Option.Some(number) => {
                                     match json.spelling(&value, number) {
-                                        Result.Err(_) => {}
+                                        Result.Err(_) => {
+                                        }
                                         Result.Ok(spelling) => {
                                             match spelling {
-                                                Option.None => {}
+                                                Option.None => {
+                                                }
                                                 Option.Some(text) => {
                                                     match decimal.parse_u128(text) {
-                                                        Result.Err(_) => {}
+                                                        Result.Err(_) => {
+                                                        }
                                                         Result.Ok(answer) => { passed = answer == 42; }
                                                     }
                                                 }
@@ -103,7 +128,9 @@ fn parse_document(document: Text) -> i32 {
                         }
                     }
                     json.release(move value);
-                    if passed { return 0; }
+                    if passed {
+                        return 0;
+                    }
                     return 12;
                 }
             }
@@ -115,13 +142,16 @@ fn wait_timer() -> i32 {
     match reactor.open() {
         Result.Err(_) => { return 13; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             const source = std.cancel.source();
             const token = std.cancel.token(&source);
             var slot = std.task.storage(timer.sleep_for);
-            const sleeping = std.task.start(&mut slot,
-                timer.sleep_for(&loop, time.duration_nanos(5000000), token));
-            while !std.task.poll(&sleeping) { _ = reactor.wait(&loop, 20); }
+            const sleeping = std.task.start(&mut slot, timer.sleep_for(&loop, time.duration_nanos(5000000), token));
+            while !std.task.poll(&sleeping) {
+                _ = reactor.wait(&loop, 20);
+            }
             match std.task.run(move sleeping) {
                 Result.Err(_) => { return 14; }
                 Result.Ok => { return 0; }
@@ -133,7 +163,11 @@ fn wait_timer() -> i32 {
 fn https_request(port: Text, ca_path: Text) -> i32 {
     match decimal.parse_u128(port) {
         Result.Err(_) => { return 15; }
-        Result.Ok(value) => { if value == 0 || value > 65535 { return 16; } }
+        Result.Ok(value) => {
+            if value == 0 || value > 65535 {
+                return 16;
+            }
+        }
     }
     var backing: [u8; 128] = [0; 128];
     var allocator = std.mem.fixed(&mut backing);
@@ -143,14 +177,19 @@ fn https_request(port: Text, ca_path: Text) -> i32 {
     const prefix = std.text.bytes("https://localhost:");
     const digits = std.text.bytes(port);
     const length = std.mem.len(prefix) + std.mem.len(digits) + 1;
-    { const output = std.mem.slice_mut(&mut url_buffer);
-      var index: usize = 0;
-      while index < std.mem.len(prefix) { output[index] = prefix[index]; index = index + 1; }
-      var offset: usize = 0;
-      while offset < std.mem.len(digits) {
-          output[index + offset] = digits[offset]; offset = offset + 1;
-      }
-      output[length - 1] = b'/';
+    {
+        const output = std.mem.slice_mut(&mut url_buffer);
+        var index: usize = 0;
+        while index < std.mem.len(prefix) {
+            output[index] = prefix[index];
+            index = index + 1;
+        }
+        var offset: usize = 0;
+        while offset < std.mem.len(digits) {
+            output[index + offset] = digits[offset];
+            offset = offset + 1;
+        }
+        output[length - 1] = b'/';
     }
     const raw_url = std.mem.subslice(std.mem.slice(&url_buffer), 0, length);
     match std.text.validate(raw_url) {
@@ -160,7 +199,10 @@ fn https_request(port: Text, ca_path: Text) -> i32 {
                 Result.Err(_) => { return 18; }
                 Result.Ok(incoming) => {
                     var response = move incoming;
-                    if response.status != 200 { _ = client.close(move response); return 19; }
+                    if response.status != 200 {
+                        _ = client.close(move response);
+                        return 19;
+                    }
                     var data_backing: [u8; 64] = [0; 64];
                     var data_allocator = std.mem.fixed(&mut data_backing);
                     defer std.mem.end(move data_allocator);
@@ -170,11 +212,18 @@ fn https_request(port: Text, ca_path: Text) -> i32 {
                     const closed = client.close(move response);
                     var read_ok = false;
                     match read {
-                        Result.Err(_) => {}
+                        Result.Err(_) => {
+                        }
                         Result.Ok(count) => { read_ok = count > 0; }
                     }
-                    match closed { Result.Err(_) => { return 22; } Result.Ok => {} }
-                    if !read_ok { return 20; }
+                    match closed {
+                        Result.Err(_) => { return 22; }
+                        Result.Ok => {
+                        }
+                    }
+                    if !read_ok {
+                        return 20;
+                    }
                     return 0;
                 }
             }
@@ -184,9 +233,13 @@ fn https_request(port: Text, ca_path: Text) -> i32 {
 
 fn run() -> i32 {
     const file_code = file_and_json();
-    if file_code != 0 { return file_code; }
+    if file_code != 0 {
+        return file_code;
+    }
     const timer_code = wait_timer();
-    if timer_code != 0 { return timer_code; }
+    if timer_code != 0 {
+        return timer_code;
+    }
     var backing: [u8; 32] = [0; 32];
     var allocator = std.mem.fixed(&mut backing);
     defer std.mem.end(move allocator);
@@ -221,9 +274,12 @@ fn run() -> i32 {
 fn main() -> i32 {
     match std.console.println("Zeo standard library MVP") {
         Result.Err(_) => { return 25; }
-        Result.Ok => {}
+        Result.Ok => {
+        }
     }
     const outcome = run();
-    if outcome == 0 { _ = std.console.println("MVP checks passed"); }
+    if outcome == 0 {
+        _ = std.console.println("MVP checks passed");
+    }
     return outcome;
 }

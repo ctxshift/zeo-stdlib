@@ -1,7 +1,14 @@
 use core;
-pub struct ByteBuffer { data: Buffer, length: usize }
 
-pub fn fixed<'a>(allocator: &'a mut FixedAllocator, capacity: usize) -> Result<ByteBuffer, AllocError> {
+pub struct ByteBuffer {
+    data: Buffer,
+    length: usize,
+}
+
+pub fn fixed<'a>(
+    allocator: &'a mut FixedAllocator,
+    capacity: usize,
+) -> Result<ByteBuffer, AllocError> {
     const data = try core.mem.allocate(&mut *allocator, capacity, 0);
     return Result.Ok(new ByteBuffer { data: move data, length: 0 });
 }
@@ -11,7 +18,9 @@ pub fn heap<'a>(allocator: &'a HeapAllocator, capacity: usize) -> Result<ByteBuf
     return Result.Ok(new ByteBuffer { data: move data, length: 0 });
 }
 
-pub fn len(value: &ByteBuffer) -> usize { return (*value).length; }
+pub fn len(value: &ByteBuffer) -> usize {
+    return (*value).length;
+}
 
 pub fn capacity(value: &ByteBuffer) -> usize {
     const slice = core.mem.slice(&(*value).data);
@@ -20,12 +29,18 @@ pub fn capacity(value: &ByteBuffer) -> usize {
 
 pub fn reserve(value: &mut ByteBuffer, additional: usize) -> Result<void, AllocError> {
     const sum = core.num.checked_add((*value).length, additional);
-    if !core.num.is_ok(sum) { return Result.Err(AllocError.OutOfMemory); }
+    if !core.num.is_ok(sum) {
+        return Result.Err(AllocError.OutOfMemory);
+    }
     const required = core.num.value_or(sum, 0);
     const available = capacity(&*value);
-    if required <= available { return Result.Ok(); }
+    if required <= available {
+        return Result.Ok();
+    }
     var next = available;
-    if next == 0 { next = 1; }
+    if next == 0 {
+        next = 1;
+    }
     while next < required {
         const doubled = core.num.checked_add(next, next);
         if !core.num.is_ok(doubled) {
@@ -35,9 +50,12 @@ pub fn reserve(value: &mut ByteBuffer, additional: usize) -> Result<void, AllocE
         next = core.num.value_or(doubled, required);
     }
     match core.mem.resize(&mut (*value).data, next, 0) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => {
-            if next == required { return Result.Err(error); }
+            if next == required {
+                return Result.Err(error);
+            }
             try core.mem.resize(&mut (*value).data, required, 0);
         }
     }
@@ -46,7 +64,10 @@ pub fn reserve(value: &mut ByteBuffer, additional: usize) -> Result<void, AllocE
 
 pub fn push(value: &mut ByteBuffer, byte: u8) -> Result<void, AllocError> {
     try reserve(&mut *value, 1);
-    { const output = core.mem.slice_mut(&mut (*value).data); output[(*value).length] = byte; }
+    {
+        const output = core.mem.slice_mut(&mut (*value).data);
+        output[(*value).length] = byte;
+    }
     (*value).length = (*value).length + 1;
     return Result.Ok();
 }
@@ -68,9 +89,13 @@ pub fn append(value: &mut ByteBuffer, source: Slice) -> Result<void, AllocError>
 
 pub fn view<'a>(value: &'a ByteBuffer) -> Slice<'a> {
     const slice = core.mem.slice(&(*value).data);
-    return core.mem.subslice(slice, 0, (*value).length);
+    return core.mem.subslice(slice, 0,(*value).length);
 }
 
-pub fn clear(value: &mut ByteBuffer) -> void { (*value).length = 0; }
+pub fn clear(value: &mut ByteBuffer) -> void {
+    (*value).length = 0;
+}
 
-pub fn release(value: ByteBuffer) -> void { core.mem.release(move value.data); }
+pub fn release(value: ByteBuffer) -> void {
+    core.mem.release(move value.data);
+}

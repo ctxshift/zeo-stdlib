@@ -30,17 +30,23 @@ fn check_fixed_parse() -> Result<bool, AllocError> {
                             match json.spelling(&value, child) {
                                 Result.Ok(found) => {
                                     match found {
-                                        Option.Some(number) => { passed = byte_ops.equal(core.text.bytes(number), core.text.bytes("1")); }
-                                        Option.None => {}
+                                        Option.Some(number) => {
+                                            passed = byte_ops.equal(core.text.bytes(number), core.text.bytes("1"));
+                                        }
+                                        Option.None => {
+                                        }
                                     }
                                 }
-                                Result.Err(failure) => {}
+                                Result.Err(failure) => {
+                                }
                             }
                         }
-                        Option.None => {}
+                        Option.None => {
+                        }
                     }
                 }
-                Option.None => {}
+                Option.None => {
+                }
             }
             json.release(move value);
             return Result.Ok(passed);
@@ -60,7 +66,10 @@ fn check_fixed_failure() -> Result<bool, AllocError> {
         root: Option.None,
     };
     match json.parse("{\"long\":1}", move storage, limits()) {
-        Result.Ok(value) => { json.release(move value); return Result.Ok(false); }
+        Result.Ok(value) => {
+            json.release(move value);
+            return Result.Ok(false);
+        }
         Result.Err(failure) => {
             match failure.kind {
                 json.ErrorKind.OutOfMemory => { return Result.Ok(true); }
@@ -103,7 +112,9 @@ fn check_fixed_writer() -> Result<bool, AllocError> {
             defer core.mem.release(move output);
             match json.serialize(&value, core.mem.slice_mut(&mut output)) {
                 Result.Ok(length) => {
-                    if length != 7 { return Result.Ok(false); }
+                    if length != 7 {
+                        return Result.Ok(false);
+                    }
                     return Result.Ok(byte_ops.equal(core.mem.slice(&output), core.text.bytes("{\"n\":1}")));
                 }
                 Result.Err(failure) => { return Result.Ok(false); }

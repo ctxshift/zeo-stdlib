@@ -6,14 +6,20 @@ fn check() -> Result<i32, AllocError> {
     var output = try std.mem.allocate_heap(&heap, 4096, 0);
     defer std.mem.release(move output);
     match std.process.argument_count() {
-        Result.Ok(count) => { if count != 2 { return Result.Ok(1); } }
+        Result.Ok(count) => {
+            if count != 2 {
+                return Result.Ok(1);
+            }
+        }
         Result.Err(error) => { return Result.Ok(2); }
     }
     match std.process.argument(1, &mut output) {
         Result.Ok(value) => {
             match value {
                 Option.Some(argument) => {
-                    if !std.bytes.equal(std.text.bytes(argument), std.text.bytes("café")) { return Result.Ok(3); }
+                    if !std.bytes.equal(std.text.bytes(argument), std.text.bytes("café")) {
+                        return Result.Ok(3);
+                    }
                 }
                 Option.None => { return Result.Ok(4); }
             }
@@ -21,14 +27,22 @@ fn check() -> Result<i32, AllocError> {
         Result.Err(error) => { return Result.Ok(5); }
     }
     match std.process.argument(2, &mut output) {
-        Result.Ok(value) => { match value { Option.None => {} _ => { return Result.Ok(6); } } }
+        Result.Ok(value) => {
+            match value {
+                Option.None => {
+                }
+                _ => { return Result.Ok(6); }
+            }
+        }
         Result.Err(error) => { return Result.Ok(7); }
     }
     match std.process.environment("ZSTD_PROCESS_TEST", &mut output) {
         Result.Ok(value) => {
             match value {
                 Option.Some(found) => {
-                    if !std.bytes.equal(std.text.bytes(found), std.text.bytes("value Ω")) { return Result.Ok(8); }
+                    if !std.bytes.equal(std.text.bytes(found), std.text.bytes("value Ω")) {
+                        return Result.Ok(8);
+                    }
                 }
                 Option.None => { return Result.Ok(9); }
             }
@@ -36,11 +50,21 @@ fn check() -> Result<i32, AllocError> {
         Result.Err(error) => { return Result.Ok(10); }
     }
     match std.process.environment("ZSTD_PROCESS_MISSING_UNLIKELY_0947", &mut output) {
-        Result.Ok(value) => { match value { Option.None => {} _ => { return Result.Ok(11); } } }
+        Result.Ok(value) => {
+            match value {
+                Option.None => {
+                }
+                _ => { return Result.Ok(11); }
+            }
+        }
         Result.Err(error) => { return Result.Ok(12); }
     }
     match std.process.current_directory(&mut output) {
-        Result.Ok(path) => { if std.text.len(path) == 0 { return Result.Ok(13); } }
+        Result.Ok(path) => {
+            if std.text.len(path) == 0 {
+                return Result.Ok(13);
+            }
+        }
         Result.Err(error) => { return Result.Ok(14); }
     }
     var small = try std.mem.allocate_heap(&heap, 1, 0);
@@ -49,7 +73,11 @@ fn check() -> Result<i32, AllocError> {
         Result.Ok(path) => { return Result.Ok(15); }
         Result.Err(error) => {
             match error.kind {
-                std.process.ErrorKind.InsufficientCapacity => { if error.required <= 1 { return Result.Ok(16); } }
+                std.process.ErrorKind.InsufficientCapacity => {
+                    if error.required <= 1 {
+                        return Result.Ok(16);
+                    }
+                }
                 _ => { return Result.Ok(17); }
             }
         }

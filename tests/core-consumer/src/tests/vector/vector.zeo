@@ -7,15 +7,24 @@ fn check_vector() -> Result<bool, AllocError> {
     var values = new vectors.Vec<i32> { data: core.storage.fixed(&mut backing) };
     defer vectors.release::<i32>(move values);
     match vectors.push::<i32>(&mut values, 41) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(item) => { return Result.Ok(false); }
     }
     match vectors.push::<i32>(&mut values, 42) {
         Result.Ok => { return Result.Ok(false); }
-        Result.Err(item) => { if !(item == 42) { return Result.Ok(false); } }
+        Result.Err(item) => {
+            if !(item == 42) {
+                return Result.Ok(false);
+            }
+        }
     }
     match vectors.pop::<i32>(&mut values) {
-        Option.Some(item) => { if !(item == 41) { return Result.Ok(false); } }
+        Option.Some(item) => {
+            if !(item == 41) {
+                return Result.Ok(false);
+            }
+        }
         Option.None => { return Result.Ok(false); }
     }
 
@@ -26,7 +35,11 @@ fn check_vector() -> Result<bool, AllocError> {
     try strings.append(&mut builder, "hello ");
     try strings.append(&mut builder, "世界");
     match strings.view(&builder) {
-        Result.Ok(output) => { if !(core.text.len(output) == 12) { return Result.Ok(false); } }
+        Result.Ok(output) => {
+            if !(core.text.len(output) == 12) {
+                return Result.Ok(false);
+            }
+        }
         Result.Err(error) => { return Result.Ok(false); }
     }
     return Result.Ok(true);

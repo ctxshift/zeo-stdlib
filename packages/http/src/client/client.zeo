@@ -1,42 +1,108 @@
 use std;
+
 repr(C) struct NativeOpen {
     pub handle: RawPointer,
     pub code: i32,
     pub status: i32,
     pub version: i32,
 }
-repr(C) struct NativeRead { pub count: usize, pub code: i32, pub eof: i32 }
-extern C fn zstd_http_get(url: RawPointer, url_length: usize, timeout_ms: i32,
-    ca_file: RawPointer, ca_length: usize, force_http1: i32) -> NativeOpen;
+
+repr(C) struct NativeRead {
+    pub count: usize,
+    pub code: i32,
+    pub eof: i32,
+}
+
+extern C fn zstd_http_get(
+    url: RawPointer,
+    url_length: usize,
+    timeout_ms: i32,
+    ca_file: RawPointer,
+    ca_length: usize,
+    force_http1: i32,
+) -> NativeOpen;
+
 extern C fn zstd_http_read(handle: RawPointer, target: RawPointer, capacity: usize) -> NativeRead;
+
 extern C fn zstd_http_close(handle: RawPointer) -> i32;
-extern C fn zstd_http_begin(url: RawPointer, url_length: usize, timeout_ms: i32,
-    ca_file: RawPointer, ca_length: usize, force_http1: i32, method: i32) -> NativeOpen;
+
+extern C fn zstd_http_begin(
+    url: RawPointer,
+    url_length: usize,
+    timeout_ms: i32,
+    ca_file: RawPointer,
+    ca_length: usize,
+    force_http1: i32,
+    method: i32,
+) -> NativeOpen;
+
 extern C fn zstd_http_header(handle: RawPointer, line: RawPointer, length: usize) -> i32;
+
 extern C fn zstd_http_redirects(handle: RawPointer, maximum: i32) -> i32;
+
 extern C fn zstd_http_decompress(handle: RawPointer, enabled: i32) -> i32;
+
 extern C fn zstd_http_cookie_open() -> NativeOpen;
+
 extern C fn zstd_http_cookie_close(handle: RawPointer) -> i32;
+
 extern C fn zstd_http_cookie_attach(handle: RawPointer, jar: RawPointer) -> i32;
+
 extern C fn zstd_http_proxy_explicit(handle: RawPointer, proxy: RawPointer, length: usize) -> i32;
+
 extern C fn zstd_http_proxy_system(handle: RawPointer) -> i32;
-extern C fn zstd_http_identity_pkcs12(handle: RawPointer, path: RawPointer,
-    path_length: usize, password: RawPointer, password_length: usize) -> i32;
-extern C fn zstd_http_identity_store(handle: RawPointer, selector: RawPointer,
-    length: usize) -> i32;
+
+extern C fn zstd_http_identity_pkcs12(
+    handle: RawPointer,
+    path: RawPointer,
+    path_length: usize,
+    password: RawPointer,
+    password_length: usize,
+) -> i32;
+
+extern C fn zstd_http_identity_store(handle: RawPointer, selector: RawPointer, length: usize) -> i32;
+
 extern C fn zstd_http_upload(handle: RawPointer, source: RawPointer, length: usize) -> NativeRead;
+
 extern C fn zstd_http_finish(handle: RawPointer) -> NativeOpen;
 
-pub struct HttpError { pub native_code: i32 }
+pub struct HttpError {
+    pub native_code: i32,
+}
+
 const INVALID_INPUT_CODE: i32 = -1;
+
 const SCRATCH_CAPACITY: usize = 4096;
+
 const MAX_TEXT_BYTES: usize = SCRATCH_CAPACITY - 1;
+
 const HEADER_CAPACITY: usize = 8192;
+
 const HTTP_URL_MIN_LENGTH: usize = 8;
-pub enum Method { Get, Head, Post, Put, Patch, Delete, Options }
-pub resource struct Client { marker: i32 }
-pub resource struct CookieJar { native: RawPointer }
-pub resource struct Request { native: RawPointer, cookie: Option<RawPointer> }
+
+pub enum Method {
+    Get,
+    Head,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Options,
+}
+
+pub resource struct Client {
+    marker: i32,
+}
+
+pub resource struct CookieJar {
+    native: RawPointer,
+}
+
+pub resource struct Request {
+    native: RawPointer,
+    cookie: Option<RawPointer>,
+}
+
 pub resource struct Response {
     native: RawPointer,
     cookie: Option<RawPointer>,
@@ -44,7 +110,9 @@ pub resource struct Response {
     pub version: i32,
 }
 
-pub fn open() -> Client { return new Client { marker: 0 }; }
+pub fn open() -> Client {
+    return new Client { marker: 0 };
+}
 
 private fn method_code(method: Method) -> i32 {
     match method {
@@ -80,9 +148,17 @@ fn copy_buffer(buffer: &mut Buffer, source: Slice) -> Result<void, HttpError> {
     return copy_bytes(&mut target, 0, source);
 }
 
-fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
-    force_http1: bool, method: Method) -> Result<Request, HttpError> {
-    unsafe { std.ownership.assume_released(move client); }
+fn prepare(
+    client: Client,
+    url: Text,
+    timeout_ms: i32,
+    ca_file: Text,
+    force_http1: bool,
+    method: Method,
+) -> Result<Request, HttpError> {
+    unsafe {
+        std.ownership.assume_released(move client);
+    }
     const source = std.text.bytes(url);
     const ca_source = std.text.bytes(ca_file);
     if std.mem.len(source) < HTTP_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
@@ -101,23 +177,44 @@ fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     defer std.mem.release(move ca_buffer);
     try copy_buffer(&mut ca_buffer, ca_source);
     var http1: i32 = 0;
-    if force_http1 { http1 = 1; }
+    if force_http1 {
+        http1 = 1;
+    }
     var opened = new NativeOpen { handle: std.mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
     unsafe {
-        opened = zstd_http_begin(std.mem.raw(&mut url_buffer), std.mem.len(source), timeout_ms,
-            std.mem.raw(&mut ca_buffer), std.mem.len(ca_source), http1, method_code(method));
+        opened = zstd_http_begin(
+            std.mem.raw(&mut url_buffer),
+            std.mem.len(source),
+            timeout_ms,
+            std.mem.raw(&mut ca_buffer),
+            std.mem.len(ca_source),
+            http1,
+            method_code(method),
+        );
     }
-    if opened.code != 0 { return Result.Err(new HttpError { native_code: opened.code }); }
+    if opened.code != 0 {
+        return Result.Err(new HttpError { native_code: opened.code });
+    }
     return Result.Ok(new Request { native: opened.handle, cookie: Option.None });
 }
 
-pub fn begin(client: Client, url: Text, timeout_ms: i32, method: Method)
-    -> Result<Request, HttpError> {
+pub fn begin(
+    client: Client,
+    url: Text,
+    timeout_ms: i32,
+    method: Method,
+) -> Result<Request, HttpError> {
     return prepare(move client, url, timeout_ms, "", false, method);
 }
 
-pub fn begin_with_ca(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
-    force_http1: bool, method: Method) -> Result<Request, HttpError> {
+pub fn begin_with_ca(
+    client: Client,
+    url: Text,
+    timeout_ms: i32,
+    ca_file: Text,
+    force_http1: bool,
+    method: Method,
+) -> Result<Request, HttpError> {
     return prepare(move client, url, timeout_ms, ca_file, force_http1, method);
 }
 
@@ -142,60 +239,93 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
         try copy_bytes(&mut bytes, separator + 2, value_bytes);
     }
     var code = 0;
-    unsafe { code = zstd_http_header((*request).native, std.mem.raw(&mut line), length); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_header((*request).native, std.mem.raw(&mut line), length);
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn redirects(request: &mut Request, maximum: i32) -> Result<void, HttpError> {
     var code = 0;
-    unsafe { code = zstd_http_redirects((*request).native, maximum); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_redirects((*request).native, maximum);
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn decompress(request: &mut Request, enabled: bool) -> Result<void, HttpError> {
     var flag = 0;
-    if enabled { flag = 1; }
+    if enabled {
+        flag = 1;
+    }
     var code = 0;
-    unsafe { code = zstd_http_decompress((*request).native, flag); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_decompress((*request).native, flag);
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 fn open_native_cookie() -> NativeOpen {
-    unsafe { return zstd_http_cookie_open(); }
+    unsafe {
+        return zstd_http_cookie_open();
+    }
 }
 
 pub fn open_cookie_jar() -> Result<CookieJar, HttpError> {
     const opened = open_native_cookie();
-    if opened.code != 0 { return Result.Err(new HttpError { native_code: opened.code }); }
+    if opened.code != 0 {
+        return Result.Err(new HttpError { native_code: opened.code });
+    }
     return Result.Ok(new CookieJar { native: opened.handle });
 }
 
 pub fn close_cookie_jar(jar: CookieJar) -> Result<void, HttpError> {
     const native = jar.native;
-    unsafe { std.ownership.assume_released(move jar); }
+    unsafe {
+        std.ownership.assume_released(move jar);
+    }
     var code = 0;
-    unsafe { code = zstd_http_cookie_close(native); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_cookie_close(native);
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn cookies(request: &mut Request, jar: CookieJar) -> Result<void, HttpError> {
     const native = jar.native;
-    unsafe { std.ownership.assume_released(move jar); }
+    unsafe {
+        std.ownership.assume_released(move jar);
+    }
     match (*request).cookie {
         Option.Some(_) => {
-            unsafe { _ = zstd_http_cookie_close(native); }
+            unsafe {
+                _ = zstd_http_cookie_close(native);
+            }
             return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
         }
-        Option.None => {}
+        Option.None => {
+        }
     }
     var code = 0;
-    unsafe { code = zstd_http_cookie_attach((*request).native, native); }
+    unsafe {
+        code = zstd_http_cookie_attach((*request).native, native);
+    }
     if code != 0 {
-        unsafe { _ = zstd_http_cookie_close(native); }
+        unsafe {
+            _ = zstd_http_cookie_close(native);
+        }
         return Result.Err(new HttpError { native_code: code });
     }
     (*request).cookie = Option.Some(native);
@@ -214,21 +344,27 @@ pub fn proxy_explicit(request: &mut Request, proxy: Text) -> Result<void, HttpEr
     defer std.mem.release(move buffer);
     try copy_buffer(&mut buffer, source);
     var code = 0;
-    unsafe { code = zstd_http_proxy_explicit((*request).native,
-        std.mem.raw(&mut buffer), std.mem.len(source)); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_proxy_explicit((*request).native, std.mem.raw(&mut buffer), std.mem.len(source));
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn proxy_system(request: &mut Request) -> Result<void, HttpError> {
     var code = 0;
-    unsafe { code = zstd_http_proxy_system((*request).native); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_proxy_system((*request).native);
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
-pub fn identity_pkcs12(request: &mut Request, path: Text,
-    password: Text) -> Result<void, HttpError> {
+pub fn identity_pkcs12(request: &mut Request, path: Text, password: Text) -> Result<void, HttpError> {
     const source = std.text.bytes(path);
     const secret = std.text.bytes(password);
     if std.mem.len(source) == 0 || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(secret) > MAX_TEXT_BYTES {
@@ -247,10 +383,18 @@ pub fn identity_pkcs12(request: &mut Request, path: Text,
     defer std.mem.release(move secret_buffer);
     try copy_buffer(&mut secret_buffer, secret);
     var code = 0;
-    unsafe { code = zstd_http_identity_pkcs12((*request).native,
-        std.mem.raw(&mut path_buffer), std.mem.len(source),
-        std.mem.raw(&mut secret_buffer), std.mem.len(secret)); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_identity_pkcs12(
+            (*request).native,
+            std.mem.raw(&mut path_buffer),
+            std.mem.len(source),
+            std.mem.raw(&mut secret_buffer),
+            std.mem.len(secret),
+        );
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
@@ -266,63 +410,106 @@ pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, Htt
     defer std.mem.release(move buffer);
     try copy_buffer(&mut buffer, source);
     var code = 0;
-    unsafe { code = zstd_http_identity_store((*request).native,
-        std.mem.raw(&mut buffer), std.mem.len(source)); }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    unsafe {
+        code = zstd_http_identity_store((*request).native, std.mem.raw(&mut buffer), std.mem.len(source));
+    }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn write_some(request: &mut Request, buffer: &mut Buffer) -> Result<usize, HttpError> {
     var length: usize = 0;
-    { const view = std.mem.slice(&*buffer); length = std.mem.len(view); }
-    if length == 0 { return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE }); }
+    {
+        const view = std.mem.slice(&*buffer);
+        length = std.mem.len(view);
+    }
+    if length == 0 {
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+    }
     var result = new NativeRead { count: 0, code: -1, eof: 0 };
-    unsafe { result = zstd_http_upload((*request).native, std.mem.raw(&mut *buffer), length); }
-    if result.code != 0 { return Result.Err(new HttpError { native_code: result.code }); }
+    unsafe {
+        result = zstd_http_upload((*request).native, std.mem.raw(&mut *buffer), length);
+    }
+    if result.code != 0 {
+        return Result.Err(new HttpError { native_code: result.code });
+    }
     return Result.Ok(result.count);
 }
 
 pub fn finish(request: Request) -> Result<Response, HttpError> {
     const native = request.native;
     const cookie = request.cookie;
-    unsafe { std.ownership.assume_released(move request); }
+    unsafe {
+        std.ownership.assume_released(move request);
+    }
     var result = new NativeOpen { handle: native, code: -1, status: 0, version: 0 };
-    unsafe { result = zstd_http_finish(native); }
+    unsafe {
+        result = zstd_http_finish(native);
+    }
     if result.code != 0 {
-        unsafe { _ = zstd_http_close(native); }
+        unsafe {
+            _ = zstd_http_close(native);
+        }
         match cookie {
-            Option.Some(jar) => { unsafe { _ = zstd_http_cookie_close(jar); } }
-            Option.None => {}
+            Option.Some(jar) => {
+                unsafe {
+                    _ = zstd_http_cookie_close(jar);
+                }
+            }
+            Option.None => {
+            }
         }
         return Result.Err(new HttpError { native_code: result.code });
     }
     return Result.Ok(new Response {
-        native: result.handle, cookie: cookie,
-        status: result.status, version: result.version,
+        native: result.handle,
+        cookie: cookie,
+        status: result.status,
+        version: result.version,
     });
 }
 
 pub fn close_request(request: Request) -> Result<void, HttpError> {
     const native = request.native;
     const cookie = request.cookie;
-    unsafe { std.ownership.assume_released(move request); }
+    unsafe {
+        std.ownership.assume_released(move request);
+    }
     var code = 0;
-    unsafe { code = zstd_http_close(native); }
+    unsafe {
+        code = zstd_http_close(native);
+    }
     match cookie {
         Option.Some(jar) => {
             var jar_code = 0;
-            unsafe { jar_code = zstd_http_cookie_close(jar); }
-            if code == 0 { code = jar_code; }
+            unsafe {
+                jar_code = zstd_http_cookie_close(jar);
+            }
+            if code == 0 {
+                code = jar_code;
+            }
         }
-        Option.None => {}
+        Option.None => {
+        }
     }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
-fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
-    force_http1: bool) -> Result<Response, HttpError> {
-    unsafe { std.ownership.assume_released(move client); }
+fn start(
+    client: Client,
+    url: Text,
+    timeout_ms: i32,
+    ca_file: Text,
+    force_http1: bool,
+) -> Result<Response, HttpError> {
+    unsafe {
+        std.ownership.assume_released(move client);
+    }
     const source = std.text.bytes(url);
     const ca_source = std.text.bytes(ca_file);
     if std.mem.len(source) < HTTP_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
@@ -341,16 +528,28 @@ fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     defer std.mem.release(move ca_buffer);
     try copy_buffer(&mut ca_buffer, ca_source);
     var http1: i32 = 0;
-    if force_http1 { http1 = 1; }
+    if force_http1 {
+        http1 = 1;
+    }
     var opened = new NativeOpen { handle: std.mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
     unsafe {
-        opened = zstd_http_get(std.mem.raw(&mut url_buffer), std.mem.len(source), timeout_ms,
-            std.mem.raw(&mut ca_buffer), std.mem.len(ca_source), http1);
+        opened = zstd_http_get(
+            std.mem.raw(&mut url_buffer),
+            std.mem.len(source),
+            timeout_ms,
+            std.mem.raw(&mut ca_buffer),
+            std.mem.len(ca_source),
+            http1,
+        );
     }
-    if opened.code != 0 { return Result.Err(new HttpError { native_code: opened.code }); }
+    if opened.code != 0 {
+        return Result.Err(new HttpError { native_code: opened.code });
+    }
     return Result.Ok(new Response {
-        native: opened.handle, cookie: Option.None,
-        status: opened.status, version: opened.version,
+        native: opened.handle,
+        cookie: Option.None,
+        status: opened.status,
+        version: opened.version,
     });
 }
 
@@ -359,17 +558,29 @@ pub fn get(client: Client, url: Text, timeout_ms: i32) -> Result<Response, HttpE
 }
 
 // Supplying a trust anchor keeps peer and host verification enabled.
-pub fn get_with_ca(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
-    force_http1: bool) -> Result<Response, HttpError> {
+pub fn get_with_ca(
+    client: Client,
+    url: Text,
+    timeout_ms: i32,
+    ca_file: Text,
+    force_http1: bool,
+) -> Result<Response, HttpError> {
     return start(move client, url, timeout_ms, ca_file, force_http1);
 }
 
 pub fn read_some(response: &mut Response, buffer: &mut Buffer) -> Result<usize, HttpError> {
     var capacity: usize = 0;
-    { const view = std.mem.slice_mut(&mut *buffer); capacity = std.mem.len(view); }
-    if capacity == 0 { return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE }); }
+    {
+        const view = std.mem.slice_mut(&mut *buffer);
+        capacity = std.mem.len(view);
+    }
+    if capacity == 0 {
+        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+    }
     var received = new NativeRead { count: 0, code: -1, eof: 0 };
-    unsafe { received = zstd_http_read((*response).native, std.mem.raw(&mut *buffer), capacity); }
+    unsafe {
+        received = zstd_http_read((*response).native, std.mem.raw(&mut *buffer), capacity);
+    }
     if received.code != 0 {
         return Result.Err(new HttpError { native_code: received.code });
     }
@@ -379,32 +590,51 @@ pub fn read_some(response: &mut Response, buffer: &mut Buffer) -> Result<usize, 
 pub fn close(response: Response) -> Result<void, HttpError> {
     const native = response.native;
     const cookie = response.cookie;
-    unsafe { std.ownership.assume_released(move response); }
+    unsafe {
+        std.ownership.assume_released(move response);
+    }
     var code = 0;
-    unsafe { code = zstd_http_close(native); }
+    unsafe {
+        code = zstd_http_close(native);
+    }
     match cookie {
         Option.Some(jar) => {
             var jar_code = 0;
-            unsafe { jar_code = zstd_http_cookie_close(jar); }
-            if code == 0 { code = jar_code; }
+            unsafe {
+                jar_code = zstd_http_cookie_close(jar);
+            }
+            if code == 0 {
+                code = jar_code;
+            }
         }
-        Option.None => {}
+        Option.None => {
+        }
     }
-    if code != 0 { return Result.Err(new HttpError { native_code: code }); }
+    if code != 0 {
+        return Result.Err(new HttpError { native_code: code });
+    }
     return Result.Ok;
 }
 
 pub fn close_keep_cookies(response: Response) -> Result<CookieJar, HttpError> {
     const native = response.native;
     const cookie = response.cookie;
-    unsafe { std.ownership.assume_released(move response); }
+    unsafe {
+        std.ownership.assume_released(move response);
+    }
     var code = 0;
-    unsafe { code = zstd_http_close(native); }
+    unsafe {
+        code = zstd_http_close(native);
+    }
     match cookie {
-        Option.None => { return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE }); }
+        Option.None => {
+            return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        }
         Option.Some(jar) => {
             if code != 0 {
-                unsafe { _ = zstd_http_cookie_close(jar); }
+                unsafe {
+                    _ = zstd_http_cookie_close(jar);
+                }
                 return Result.Err(new HttpError { native_code: code });
             }
             return Result.Ok(new CookieJar { native: jar });

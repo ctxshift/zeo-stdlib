@@ -1,8 +1,16 @@
 use std;
-repr(C) struct NativeWrite { pub written: usize, pub code: i32 }
+
+repr(C) struct NativeWrite {
+    pub written: usize,
+    pub code: i32,
+}
+
 extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) -> NativeWrite;
 
-pub struct WriteError { pub native_code: i32, pub written: usize }
+pub struct WriteError {
+    pub native_code: i32,
+    pub written: usize,
+}
 
 private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
@@ -15,7 +23,9 @@ private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
     var offset: usize = 0;
     while offset < std.mem.len(source) {
         var count = std.mem.len(source) - offset;
-        if count > chunk_capacity { count = chunk_capacity; }
+        if count > chunk_capacity {
+            count = chunk_capacity;
+        }
         {
             const chunk = std.mem.slice_mut(&mut buffer);
             var index: usize = 0;
@@ -26,7 +36,9 @@ private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
         }
         // The native call writes synchronously and retains no pointer.
         var outcome = new NativeWrite { written: 0, code: 0 };
-        unsafe { outcome = zstd_console_write(std.mem.raw(&mut buffer), count, stream); }
+        unsafe {
+            outcome = zstd_console_write(std.mem.raw(&mut buffer), count, stream);
+        }
         if outcome.code != 0 {
             return Result.Err(new WriteError { native_code: outcome.code, written: offset + outcome.written });
         }
@@ -35,8 +47,13 @@ private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
     return Result.Ok;
 }
 
-pub fn print(value: Text) -> Result<void, WriteError> { return write(value, 1); }
-pub fn eprint(value: Text) -> Result<void, WriteError> { return write(value, 2); }
+pub fn print(value: Text) -> Result<void, WriteError> {
+    return write(value, 1);
+}
+
+pub fn eprint(value: Text) -> Result<void, WriteError> {
+    return write(value, 2);
+}
 
 pub fn println(value: Text) -> Result<void, WriteError> {
     try print(value);

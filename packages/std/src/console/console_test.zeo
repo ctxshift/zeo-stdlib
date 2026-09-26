@@ -2,7 +2,8 @@ use std;
 
 test "empty console write uses the private writer" {
     match write("", 1) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { try std.testing.expect(false); }
     }
 }

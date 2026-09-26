@@ -1,42 +1,78 @@
 use std;
 use core.time as core_time;
 
-repr(C) struct NativeUtc { pub seconds: i64, pub nanoseconds: i32, pub code: i32 }
+repr(C) struct NativeUtc {
+    pub seconds: i64,
+    pub nanoseconds: i32,
+    pub code: i32,
+}
+
 extern C fn zstd_time_monotonic_ns() -> u64;
+
 extern C fn zstd_time_utc_now() -> NativeUtc;
 
 const MAX_U64: u64 = 18446744073709551615;
-pub enum ClockErrorKind { Native, Range, Overflow }
-pub struct ClockError { pub kind: ClockErrorKind, pub native_code: i32 }
-pub struct Instant { pub ticks_ns: u64 }
 
-pub fn duration_nanos(value: u64) -> core_time.Duration { return core_time.nanos(value); }
+pub enum ClockErrorKind {
+    Native,
+    Range,
+    Overflow,
+}
+
+pub struct ClockError {
+    pub kind: ClockErrorKind,
+    pub native_code: i32,
+}
+
+pub struct Instant {
+    pub ticks_ns: u64,
+}
+
+pub fn duration_nanos(value: u64) -> core_time.Duration {
+    return core_time.nanos(value);
+}
+
 pub fn duration_millis(value: u64) -> Result<core_time.Duration, core_time.TimeError> {
     return core_time.millis(value);
 }
+
 pub fn duration_seconds(value: u64) -> Result<core_time.Duration, core_time.TimeError> {
     return core_time.seconds(value);
 }
-pub fn add(first: core_time.Duration, second: core_time.Duration) -> Result<core_time.Duration, core_time.TimeError> {
+
+pub fn add(
+    first: core_time.Duration,
+    second: core_time.Duration,
+) -> Result<core_time.Duration, core_time.TimeError> {
     return core_time.add(first, second);
 }
 
 pub fn now() -> Instant {
-    unsafe { return new Instant { ticks_ns: zstd_time_monotonic_ns() }; }
+    unsafe {
+        return new Instant { ticks_ns: zstd_time_monotonic_ns() };
+    }
 }
+
 pub fn since(later: Instant, earlier: Instant) -> Result<core_time.Duration, ClockError> {
     if later.ticks_ns < earlier.ticks_ns {
         return Result.Err(new ClockError { kind: ClockErrorKind.Overflow, native_code: 0 });
     }
     return Result.Ok(core_time.nanos(later.ticks_ns - earlier.ticks_ns));
 }
+
 pub fn deadline(start: Instant, delay: core_time.Duration) -> Result<Instant, ClockError> {
     if start.ticks_ns > MAX_U64 - delay.nanoseconds {
         return Result.Err(new ClockError { kind: ClockErrorKind.Overflow, native_code: 0 });
     }
     return Result.Ok(new Instant { ticks_ns: start.ticks_ns + delay.nanoseconds });
 }
-fn native_utc() -> NativeUtc { unsafe { return zstd_time_utc_now(); } }
+
+fn native_utc() -> NativeUtc {
+    unsafe {
+        return zstd_time_utc_now();
+    }
+}
+
 pub fn utc_now() -> Result<core_time.Utc, ClockError> {
     const observed = native_utc();
     if observed.code != 0 {
@@ -49,9 +85,11 @@ pub fn utc_now() -> Result<core_time.Utc, ClockError> {
         }
     }
 }
+
 pub fn parse_utc(input: Text) -> Result<core_time.Utc, core_time.TimeError> {
     return core_time.parse_utc(input);
 }
+
 pub fn format_utc(value: core_time.Utc, output: SliceMut) -> Result<usize, core_time.TimeError> {
     return core_time.format_utc(value, move output);
 }

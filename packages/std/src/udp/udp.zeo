@@ -1,31 +1,84 @@
 use std;
 use std.reactor as reactor;
 
-repr(C) struct NativeOpen { pub handle: RawPointer, pub code: i32, pub port: u16 }
-repr(C) struct NativeIo { pub count: usize, pub code: i32, pub eof: i32 }
-repr(C) struct NativeReceive {
-    pub count: usize, pub sender_length: usize, pub code: i32,
-    pub sender_port: u16, pub truncated: i32
+repr(C) struct NativeOpen {
+    pub handle: RawPointer,
+    pub code: i32,
+    pub port: u16,
 }
+
+repr(C) struct NativeIo {
+    pub count: usize,
+    pub code: i32,
+    pub eof: i32,
+}
+
+repr(C) struct NativeReceive {
+    pub count: usize,
+    pub sender_length: usize,
+    pub code: i32,
+    pub sender_port: u16,
+    pub truncated: i32,
+}
+
 extern C fn zstd_udp_bind(loop: RawPointer, host: RawPointer, length: usize, port: u16) -> NativeOpen;
-extern C fn zstd_udp_send_begin(handle: RawPointer, host: RawPointer, host_length: usize,
-    port: u16, source: RawPointer, length: usize) -> i32;
+
+extern C fn zstd_udp_send_begin(
+    handle: RawPointer,
+    host: RawPointer,
+    host_length: usize,
+    port: u16,
+    source: RawPointer,
+    length: usize,
+) -> i32;
+
 extern C fn zstd_udp_send_status(handle: RawPointer) -> NativeIo;
+
 extern C fn zstd_udp_send_cancel(handle: RawPointer) -> i32;
+
 extern C fn zstd_udp_receive_begin(handle: RawPointer, target: RawPointer, capacity: usize) -> i32;
-extern C fn zstd_udp_receive_status(handle: RawPointer, sender: RawPointer,
-    capacity: usize) -> NativeReceive;
+
+extern C fn zstd_udp_receive_status(
+    handle: RawPointer,
+    sender: RawPointer,
+    capacity: usize,
+) -> NativeReceive;
+
 extern C fn zstd_udp_receive_cancel(handle: RawPointer) -> i32;
+
 extern C fn zstd_udp_close(handle: RawPointer) -> i32;
 
 const PENDING: i32 = 1;
+
 const INVALID_ADDRESS: i32 = -10001;
+
 const MAX_ADDRESS: usize = 64;
 
-pub enum ErrorKind { InvalidAddress, InsufficientCapacity, Truncated, Native, Timeout, Cancelled }
-pub struct UdpError { pub kind: ErrorKind, pub native_code: i32, pub transferred: usize }
-pub struct Received { pub count: usize, pub sender_length: usize, pub sender_port: u16 }
-pub resource struct Socket { native: RawPointer, port: u16 }
+pub enum ErrorKind {
+    InvalidAddress,
+    InsufficientCapacity,
+    Truncated,
+    Native,
+    Timeout,
+    Cancelled,
+}
+
+pub struct UdpError {
+    pub kind: ErrorKind,
+    pub native_code: i32,
+    pub transferred: usize,
+}
+
+pub struct Received {
+    pub count: usize,
+    pub sender_length: usize,
+    pub sender_port: u16,
+}
+
+pub resource struct Socket {
+    native: RawPointer,
+    port: u16,
+}
 
 fn error(code: i32) -> UdpError {
     if code == INVALID_ADDRESS {
@@ -33,23 +86,43 @@ fn error(code: i32) -> UdpError {
     }
     return new UdpError { kind: ErrorKind.Native, native_code: code, transferred: 0 };
 }
+
 fn cancelled() -> UdpError {
     return new UdpError { kind: ErrorKind.Cancelled, native_code: 0, transferred: 0 };
 }
+
 fn timed_out() -> UdpError {
     return new UdpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
 }
+
 fn expired(loop: &reactor.Loop, start: u64, timeout_ms: u64) -> bool {
     return timeout_ms != 0 && reactor.poll_time_ms(loop) - start >= timeout_ms;
 }
+
 fn bind_native(loop: &reactor.Loop, host: &mut Buffer, length: usize, port: u16) -> NativeOpen {
-    unsafe { return zstd_udp_bind(reactor.native(loop), std.mem.raw(&mut *host), length, port); }
+    unsafe {
+        return zstd_udp_bind(reactor.native(loop), std.mem.raw(&mut *host), length, port);
+    }
 }
-fn send_status(handle: RawPointer) -> NativeIo { unsafe { return zstd_udp_send_status(handle); } }
+
+fn send_status(handle: RawPointer) -> NativeIo {
+    unsafe {
+        return zstd_udp_send_status(handle);
+    }
+}
+
 fn receive_status(handle: RawPointer, sender: &mut Buffer, capacity: usize) -> NativeReceive {
-    unsafe { return zstd_udp_receive_status(handle, std.mem.raw(&mut *sender), capacity); }
+    unsafe {
+        return zstd_udp_receive_status(handle, std.mem.raw(&mut *sender), capacity);
+    }
 }
-fn close_native(handle: RawPointer) -> i32 { unsafe { return zstd_udp_close(handle); } }
+
+fn close_native(handle: RawPointer) -> i32 {
+    unsafe {
+        return zstd_udp_close(handle);
+    }
+}
+
 fn buffer_length(buffer: &Buffer) -> usize {
     const view = std.mem.slice(&*buffer);
     return std.mem.len(view);
@@ -58,28 +131,47 @@ fn buffer_length(buffer: &Buffer) -> usize {
 pub fn bind(loop: &reactor.Loop, host: Text, port: u16) -> Result<Socket, UdpError> {
     const source = std.text.bytes(host);
     const length = std.mem.len(source);
-    if length == 0 || length > 63 { return Result.Err(error(INVALID_ADDRESS)); }
+    if length == 0 || length > 63 {
+        return Result.Err(error(INVALID_ADDRESS));
+    }
     var backing: [u8; 64] = [0; 64];
     var allocator = std.mem.fixed(&mut backing);
     defer std.mem.end(move allocator);
     var name = std.mem.allocate_or_panic(&mut allocator, 64, 0);
     defer std.mem.release(move name);
-    { const target = std.mem.slice_mut(&mut name);
-      var index: usize = 0;
-      while index < length { target[index] = source[index]; index = index + 1; }
+    {
+        const target = std.mem.slice_mut(&mut name);
+        var index: usize = 0;
+        while index < length {
+            target[index] = source[index];
+            index = index + 1;
+        }
     }
     const opened = bind_native(loop, &mut name, length, port);
-    if opened.code != 0 { return Result.Err(error(opened.code)); }
+    if opened.code != 0 {
+        return Result.Err(error(opened.code));
+    }
     return Result.Ok(new Socket { native: opened.handle, port: opened.port });
 }
 
-pub fn local_port(socket: &Socket) -> u16 { return (*socket).port; }
+pub fn local_port(socket: &Socket) -> u16 {
+    return (*socket).port;
+}
 
-pub async fn send_to(socket: &mut Socket, loop: &reactor.Loop, host: Text, port: u16,
-    source: Slice, timeout_ms: u64, token: CancelToken) -> Result<usize, UdpError> {
+pub async fn send_to(
+    socket: &mut Socket,
+    loop: &reactor.Loop,
+    host: Text,
+    port: u16,
+    source: Slice,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<usize, UdpError> {
     const address = std.text.bytes(host);
     const host_length = std.mem.len(address);
-    if host_length == 0 || host_length > 63 { return Result.Err(error(INVALID_ADDRESS)); }
+    if host_length == 0 || host_length > 63 {
+        return Result.Err(error(INVALID_ADDRESS));
+    }
     var pointer: RawPointer;
     var host_pointer: RawPointer;
     unsafe {
@@ -88,10 +180,18 @@ pub async fn send_to(socket: &mut Socket, loop: &reactor.Loop, host: Text, port:
     }
     var code: i32 = -1;
     unsafe {
-        code = zstd_udp_send_begin((*socket).native, host_pointer, host_length, port,
-            pointer, std.mem.len(source));
+        code = zstd_udp_send_begin(
+            (*socket).native,
+            host_pointer,
+            host_length,
+            port,
+            pointer,
+            std.mem.len(source),
+        );
     }
-    if code != 0 { return Result.Err(error(code)); }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     const start = reactor.poll_time_ms(loop);
     var stopping = false;
     var was_cancelled = false;
@@ -99,61 +199,91 @@ pub async fn send_to(socket: &mut Socket, loop: &reactor.Loop, host: Text, port:
         const result = send_status((*socket).native);
         if result.code != PENDING {
             if stopping {
-                if was_cancelled { return Result.Err(cancelled()); }
+                if was_cancelled {
+                    return Result.Err(cancelled());
+                }
                 return Result.Err(timed_out());
             }
-            if result.code == 0 { return Result.Ok(result.count); }
+            if result.code == 0 {
+                return Result.Ok(result.count);
+            }
             return Result.Err(error(result.code));
         }
-        if !stopping && (std.cancel.requested(token) || expired(loop, start, timeout_ms)) {
+        if !stopping &&(std.cancel.requested(token) || expired(loop, start, timeout_ms)) {
             stopping = true;
             was_cancelled = std.cancel.requested(token);
-            unsafe { code = zstd_udp_send_cancel((*socket).native); }
-            if code != 0 { return Result.Err(error(code)); }
+            unsafe {
+                code = zstd_udp_send_cancel((*socket).native);
+            }
+            if code != 0 {
+                return Result.Err(error(code));
+            }
         }
         await std.task.suspend();
     }
     return Result.Err(error(INVALID_ADDRESS));
 }
 
-pub async fn receive_from(socket: &mut Socket, loop: &reactor.Loop,
-    target: &mut Buffer, sender: &mut Buffer, timeout_ms: u64,
-    token: CancelToken) -> Result<Received, UdpError> {
+pub async fn receive_from(
+    socket: &mut Socket,
+    loop: &reactor.Loop,
+    target: &mut Buffer,
+    sender: &mut Buffer,
+    timeout_ms: u64,
+    token: CancelToken,
+) -> Result<Received, UdpError> {
     const capacity = buffer_length(&*target);
     const sender_capacity = buffer_length(&*sender);
     if capacity == 0 || sender_capacity < MAX_ADDRESS {
         return Result.Err(new UdpError {
-            kind: ErrorKind.InsufficientCapacity, native_code: 0, transferred: 0
+            kind: ErrorKind.InsufficientCapacity,
+            native_code: 0,
+            transferred: 0,
         });
     }
     var code: i32 = -1;
-    unsafe { code = zstd_udp_receive_begin((*socket).native, std.mem.raw(&mut *target), capacity); }
-    if code != 0 { return Result.Err(error(code)); }
+    unsafe {
+        code = zstd_udp_receive_begin((*socket).native, std.mem.raw(&mut *target), capacity);
+    }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     const start = reactor.poll_time_ms(loop);
     while true {
         const result = receive_status((*socket).native, &mut *sender, sender_capacity);
         if result.code != PENDING {
-            if result.code != 0 { return Result.Err(error(result.code)); }
+            if result.code != 0 {
+                return Result.Err(error(result.code));
+            }
             if result.truncated != 0 {
                 return Result.Err(new UdpError {
-                    kind: ErrorKind.Truncated, native_code: 0, transferred: result.count
+                    kind: ErrorKind.Truncated,
+                    native_code: 0,
+                    transferred: result.count,
                 });
             }
             return Result.Ok(new Received {
-                count: result.count, sender_length: result.sender_length,
-                sender_port: result.sender_port
+                count: result.count,
+                sender_length: result.sender_length,
+                sender_port: result.sender_port,
             });
         }
         if std.cancel.requested(token) || expired(loop, start, timeout_ms) {
             const was_cancelled = std.cancel.requested(token);
-            unsafe { code = zstd_udp_receive_cancel((*socket).native); }
+            unsafe {
+                code = zstd_udp_receive_cancel((*socket).native);
+            }
             var pending = receive_status((*socket).native, &mut *sender, sender_capacity);
             while pending.code == PENDING {
                 await std.task.suspend();
                 pending = receive_status((*socket).native, &mut *sender, sender_capacity);
             }
-            if code != 0 { return Result.Err(error(code)); }
-            if was_cancelled { return Result.Err(cancelled()); }
+            if code != 0 {
+                return Result.Err(error(code));
+            }
+            if was_cancelled {
+                return Result.Err(cancelled());
+            }
             return Result.Err(timed_out());
         }
         await std.task.suspend();
@@ -163,8 +293,12 @@ pub async fn receive_from(socket: &mut Socket, loop: &reactor.Loop,
 
 pub fn close(socket: Socket) -> Result<void, UdpError> {
     const handle = socket.native;
-    unsafe { std.ownership.assume_released(move socket); }
+    unsafe {
+        std.ownership.assume_released(move socket);
+    }
     const code = close_native(handle);
-    if code != 0 { return Result.Err(error(code)); }
+    if code != 0 {
+        return Result.Err(error(code));
+    }
     return Result.Ok();
 }

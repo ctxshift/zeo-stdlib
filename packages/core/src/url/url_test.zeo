@@ -5,12 +5,25 @@ test "HTTPS URLs parse and format without changing bytes" {
     const full = "https://example.org:8443/a%20b?x=1#frag";
     match parse(full) {
         Result.Ok(parsed) => {
-            match parsed.scheme { Scheme.Https => {} _ => { try core.testing.expect(false); } }
+            match parsed.scheme {
+                Scheme.Https => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
             try core.testing.expect(core.text.len(parsed.host) == 11);
             try core.testing.expect(core.text.len(parsed.path) == 6);
-            match parsed.port { Option.Some(port) => { try core.testing.expect(port == 8443); } Option.None => { try core.testing.expect(false); } }
-            match parsed.query { Option.Some(query) => { try core.testing.expect(core.text.len(query) == 3); } Option.None => { try core.testing.expect(false); } }
-            match parsed.fragment { Option.Some(fragment) => { try core.testing.expect(core.text.len(fragment) == 4); } Option.None => { try core.testing.expect(false); } }
+            match parsed.port {
+                Option.Some(port) => { try core.testing.expect(port == 8443); }
+                Option.None => { try core.testing.expect(false); }
+            }
+            match parsed.query {
+                Option.Some(query) => { try core.testing.expect(core.text.len(query) == 3); }
+                Option.None => { try core.testing.expect(false); }
+            }
+            match parsed.fragment {
+                Option.Some(fragment) => { try core.testing.expect(core.text.len(fragment) == 4); }
+                Option.None => { try core.testing.expect(false); }
+            }
 
             var backing: [u8; 64] = [0; 64];
             var allocator = core.mem.fixed(&mut backing);
@@ -32,26 +45,56 @@ test "HTTPS URLs parse and format without changing bytes" {
 test "ports outside u16 are rejected" {
     match parse("http://a:99999999999999999999") {
         Result.Ok(parsed) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.InvalidPort => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.InvalidPort => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match parse("http://a:65536/") {
         Result.Ok(parsed) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.InvalidPort => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.InvalidPort => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
 }
 
 test "malformed escapes and missing hosts are rejected" {
     match parse("http://a/%2") {
         Result.Ok(parsed) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.InvalidPercentEscape => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.InvalidPercentEscape => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match parse("http://a/%GG") {
         Result.Ok(parsed) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.InvalidPercentEscape => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.InvalidPercentEscape => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match parse("http:///a") {
         Result.Ok(parsed) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.MissingHost => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.MissingHost => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
 }
 
@@ -79,7 +122,10 @@ test "URL parts format into caller storage" {
     match format(parts, core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => {
             try core.testing.expect(length == 14);
-            try core.testing.expect(bytes.equal(core.mem.subslice(core.mem.slice(&output), 0, length), core.text.bytes("http://a/x?q=1")));
+            try core.testing.expect(bytes.equal(
+                core.mem.subslice(core.mem.slice(&output), 0, length),
+                core.text.bytes("http://a/x?q=1"),
+            ));
         }
         Result.Err(error) => { try core.testing.expect(false); }
     }
@@ -96,7 +142,10 @@ test "percent encoding and decoding round trip UTF-8" {
     match percent_encode(input, core.mem.slice_mut(&mut encoded_output)) {
         Result.Ok(length) => {
             try core.testing.expect(length == core.text.len(encoded));
-            try core.testing.expect(bytes.equal(core.mem.subslice(core.mem.slice(&encoded_output), 0, length), core.text.bytes(encoded)));
+            try core.testing.expect(bytes.equal(
+                core.mem.subslice(core.mem.slice(&encoded_output), 0, length),
+                core.text.bytes(encoded),
+            ));
         }
         Result.Err(error) => { try core.testing.expect(false); }
     }
@@ -115,7 +164,13 @@ test "percent encoding and decoding round trip UTF-8" {
     }
     match percent_decode("%GG", core.mem.slice_mut(&mut decoded_output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.InvalidPercentEscape => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.InvalidPercentEscape => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
 }
 
@@ -127,7 +182,13 @@ test "insufficient percent output capacity preserves storage" {
     defer core.mem.release(move output);
     match percent_encode("a é/?", core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { UrlError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                UrlError.InsufficientCapacity => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     const view = core.mem.slice(&output);
     try core.testing.expect(view[0] == b'X');

@@ -8,17 +8,30 @@ test "hosted assertions reexport Core" {
     try expect_error_code(Result.Err(9), 9);
 }
 
-resource struct Owned { value: i32 }
-fn release_owned(value: Owned) -> void { unsafe { std.ownership.assume_released(move value); } }
+resource struct Owned {
+    value: i32,
+}
+
+fn release_owned(value: Owned) -> void {
+    unsafe {
+        std.ownership.assume_released(move value);
+    }
+}
 
 impl core_testing.TestValue for Owned {
-    fn same(left: &Self, right: &Self) -> bool { return (*left).value == (*right).value; }
+    fn same(left: &Self, right: &Self) -> bool {
+        return (*left).value ==(*right).value;
+    }
     fn render(value: &Self, output: SliceMut) -> usize {
-        if std.mem.len(output) == 0 { return 0; }
-        output[0] = std.num.assert_exact(u8, (*value).value) + b'0';
+        if std.mem.len(output) == 0 {
+            return 0;
+        }
+        output[0] = std.num.assert_exact(u8,(*value).value) + b'0';
         return 1;
     }
-    fn discard(value: Self) -> void { release_owned(move value); }
+    fn discard(value: Self) -> void {
+        release_owned(move value);
+    }
 }
 
 test "generic assertions explicitly dispose owned Result payloads" {
@@ -27,8 +40,10 @@ test "generic assertions explicitly dispose owned Result payloads" {
     const actual = new Owned { value: 4 };
     defer release_owned(move actual);
     try expect_equal::<Owned>(&expected, &actual);
-    try expect_error::<Owned, Owned>(Result.Err(new Owned { value: 4 }), &expected);
-    match expect_error::<Owned, Owned>(Result.Ok(new Owned { value: 5 }), &expected) {
+    try expect_error::<Owned,
+    Owned>(Result.Err(new Owned { value: 4 }), &expected);
+    match expect_error::<Owned,
+    Owned>(Result.Ok(new Owned { value: 5 }), &expected) {
         Result.Ok => { try expect(false); }
         Result.Err(code) => { try expect(code == 1); }
     }

@@ -1,7 +1,14 @@
 use std;
 
 test "failed expectation points to the call" {
-    defer { match std.console.println("cleanup ran") { Result.Ok => {} Result.Err(error) => {} } }
+    defer {
+        match std.console.println("cleanup ran") {
+            Result.Ok => {
+            }
+            Result.Err(error) => {
+            }
+        }
+    }
     try std.testing.expect(false);
 }
 

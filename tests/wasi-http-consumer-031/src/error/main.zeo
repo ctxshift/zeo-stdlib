@@ -1,5 +1,6 @@
 use std;
 use http.client as client;
+
 extern C fn zstd_test_wsl_port() -> i32;
 
 fn check(url: Text) -> i32 {
@@ -7,7 +8,10 @@ fn check(url: Text) -> i32 {
         Result.Err(_) => { return 10; }
         Result.Ok(incoming) => {
             var response = move incoming;
-            if response.status != 200 { _ = client.close(move response); return 11; }
+            if response.status != 200 {
+                _ = client.close(move response);
+                return 11;
+            }
             var storage: [u8; 16] = [0; 16];
             var allocator = std.mem.fixed(&mut storage);
             defer std.mem.end(move allocator);
@@ -18,11 +22,16 @@ fn check(url: Text) -> i32 {
                 match client.read_some(&mut response, &mut buffer) {
                     Result.Err(_) => {
                         _ = client.close(move response);
-                        if received == 5 { return 0; }
+                        if received == 5 {
+                            return 0;
+                        }
                         return 12;
                     }
                     Result.Ok(count) => {
-                        if count == 0 { _ = client.close(move response); return 13; }
+                        if count == 0 {
+                            _ = client.close(move response);
+                            return 13;
+                        }
                         received = received + count;
                     }
                 }
@@ -35,7 +44,11 @@ fn check(url: Text) -> i32 {
 
 export C fn http_command_main() -> i32 {
     var wsl = 0;
-    unsafe { wsl = zstd_test_wsl_port(); }
-    if wsl != 0 { return check("http://127.0.0.1:18771/broken"); }
+    unsafe {
+        wsl = zstd_test_wsl_port();
+    }
+    if wsl != 0 {
+        return check("http://127.0.0.1:18771/broken");
+    }
     return check("http://127.0.0.1:18770/broken");
 }

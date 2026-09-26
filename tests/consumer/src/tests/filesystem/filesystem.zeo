@@ -7,7 +7,11 @@ fn check_paths() -> i32 {
             match std.file.metadata(invalid_path) {
                 Result.Ok(info) => { return 1; }
                 Result.Err(failure) => {
-                    match failure.kind { std.file.ErrorKind.InvalidPath => {} _ => { return 2; } }
+                    match failure.kind {
+                        std.file.ErrorKind.InvalidPath => {
+                        }
+                        _ => { return 2; }
+                    }
                 }
             }
         }
@@ -16,7 +20,11 @@ fn check_paths() -> i32 {
     match std.file.metadata("zeo-fs-missing-4739") {
         Result.Ok(info) => { return 3; }
         Result.Err(failure) => {
-            match failure.kind { std.file.ErrorKind.Native => {} _ => { return 4; } }
+            match failure.kind {
+                std.file.ErrorKind.Native => {
+                }
+                _ => { return 4; }
+            }
         }
     }
     return 0;
@@ -27,13 +35,18 @@ fn check_directory() -> i32 {
     const original = "zeo-fs-fixture-4739/before.txt";
     const renamed = "zeo-fs-fixture-4739/after.txt";
     match std.file.create_directory(folder) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(failure) => { return 10; }
     }
     var code: i32 = 0;
     match std.file.metadata(folder) {
         Result.Ok(info) => {
-            match info.kind { std.file.EntryKind.Directory => {} _ => { code = 11; } }
+            match info.kind {
+                std.file.EntryKind.Directory => {
+                }
+                _ => { code = 11; }
+            }
         }
         Result.Err(failure) => { code = 12; }
     }
@@ -42,11 +55,13 @@ fn check_directory() -> i32 {
             Result.Ok(file) => {
                 var owner = move file;
                 match std.file.write_all(&mut owner, std.text.bytes("abc")) {
-                    Result.Ok => {}
+                    Result.Ok => {
+                    }
                     Result.Err(failure) => { code = 13; }
                 }
                 match std.file.close(move owner) {
-                    Result.Ok => {}
+                    Result.Ok => {
+                    }
                     Result.Err(failure) => { code = 14; }
                 }
             }
@@ -56,27 +71,52 @@ fn check_directory() -> i32 {
     if code == 0 {
         match std.file.metadata(original) {
             Result.Ok(info) => {
-                match info.kind { std.file.EntryKind.File => {} _ => { code = 16; } }
-                if info.size != 3 { code = 17; }
+                match info.kind {
+                    std.file.EntryKind.File => {
+                    }
+                    _ => { code = 16; }
+                }
+                if info.size != 3 {
+                    code = 17;
+                }
             }
             Result.Err(failure) => { code = 18; }
         }
     }
     if code == 0 {
         match std.file.rename(original, renamed) {
-            Result.Ok => {}
+            Result.Ok => {
+            }
             Result.Err(failure) => { code = 19; }
         }
     }
-    if code == 0 { code = check_listing(folder); }
+    if code == 0 {
+        code = check_listing(folder);
+    }
     match std.file.remove_file(renamed) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(failure) => {
-            match std.file.remove_file(original) { Result.Ok => {} Result.Err(other) => {} }
-            if code == 0 { code = 30; }
+            match std.file.remove_file(original) {
+                Result.Ok => {
+                }
+                Result.Err(other) => {
+                }
+            }
+            if code == 0 {
+                code = 30;
+            }
         }
     }
-    match std.file.remove_directory(folder) { Result.Ok => {} Result.Err(failure) => { if code == 0 { code = 31; } } }
+    match std.file.remove_directory(folder) {
+        Result.Ok => {
+        }
+        Result.Err(failure) => {
+            if code == 0 {
+                code = 31;
+            }
+        }
+    }
     return code;
 }
 
@@ -102,7 +142,11 @@ fn check_entries(directory: &mut std.file.Directory) -> i32 {
         Result.Ok(entry) => { return 21; }
         Result.Err(failure) => {
             match failure.kind {
-                std.file.ErrorKind.InsufficientCapacity => { if failure.transferred != 9 { return 22; } }
+                std.file.ErrorKind.InsufficientCapacity => {
+                    if failure.transferred != 9 {
+                        return 22;
+                    }
+                }
                 _ => { return 23; }
             }
         }
@@ -116,7 +160,9 @@ fn check_entries(directory: &mut std.file.Directory) -> i32 {
         Result.Ok(entry) => {
             match entry {
                 Option.Some(name) => {
-                    if !std.bytes.equal(std.text.bytes(name), std.text.bytes("after.txt")) { return 24; }
+                    if !std.bytes.equal(std.text.bytes(name), std.text.bytes("after.txt")) {
+                        return 24;
+                    }
                 }
                 Option.None => { return 25; }
             }
@@ -124,7 +170,13 @@ fn check_entries(directory: &mut std.file.Directory) -> i32 {
         Result.Err(failure) => { return 26; }
     }
     match std.file.next_entry(&mut *directory, &mut large) {
-        Result.Ok(entry) => { match entry { Option.None => {} Option.Some(name) => { return 27; } } }
+        Result.Ok(entry) => {
+            match entry {
+                Option.None => {
+                }
+                Option.Some(name) => { return 27; }
+            }
+        }
         Result.Err(failure) => { return 28; }
     }
     return 0;

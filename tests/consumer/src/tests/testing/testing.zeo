@@ -7,11 +7,14 @@ test "external consumer uses hosted assertions" {
     var expected: i32 = 13;
     var actual: i32 = 13;
     try std.testing.expect_equal::<i32>(&expected, &actual);
-    try std.testing.expect_error::<i32, i32>(Result.Err(13), &expected);
+    try std.testing.expect_error::<i32,
+    i32>(Result.Err(13), &expected);
 }
 
 fn create_fixture(file: bool) -> Result<std.testing.Fixture, std.testing.FixtureError> {
-    if file { return std.testing.temp_file(); }
+    if file {
+        return std.testing.temp_file();
+    }
     return std.testing.temp_directory();
 }
 
@@ -35,7 +38,9 @@ fn check_open_fixture(owner: std.testing.Fixture, file: bool) -> i32 {
         Result.Err(failure) => {
             match failure.kind {
                 std.testing.FixtureErrorKind.InsufficientCapacity => {
-                    if failure.required < 2 { code = 4; }
+                    if failure.required < 2 {
+                        code = 4;
+                    }
                 }
                 _ => { code = 5; }
             }
@@ -55,9 +60,17 @@ fn check_open_fixture(owner: std.testing.Fixture, file: bool) -> i32 {
             match std.file.metadata(name) {
                 Result.Ok(info) => {
                     if file {
-                        match info.kind { std.file.EntryKind.File => {} _ => { code = 6; } }
+                        match info.kind {
+                            std.file.EntryKind.File => {
+                            }
+                            _ => { code = 6; }
+                        }
                     } else {
-                        match info.kind { std.file.EntryKind.Directory => {} _ => { code = 7; } }
+                        match info.kind {
+                            std.file.EntryKind.Directory => {
+                            }
+                            _ => { code = 7; }
+                        }
                     }
                 }
                 Result.Err(failure) => { code = 8; }
@@ -66,24 +79,42 @@ fn check_open_fixture(owner: std.testing.Fixture, file: bool) -> i32 {
         Result.Err(failure) => { code = 12; }
     }
     match std.testing.release_fixture(move fixture) {
-        Result.Ok => {}
-        Result.Err(failure) => { if code == 0 { code = 9; } }
+        Result.Ok => {
+        }
+        Result.Err(failure) => {
+            if code == 0 {
+                code = 9;
+            }
+        }
     }
     if length > 0 {
         const view = std.mem.slice(&storage);
         match std.text.validate(std.mem.subslice(view, 0, length)) {
             Result.Ok(path) => {
                 match std.file.metadata(path) {
-                    Result.Ok(info) => { if code == 0 { code = 10; } }
+                    Result.Ok(info) => {
+                        if code == 0 {
+                            code = 10;
+                        }
+                    }
                     Result.Err(failure) => {
                         match failure.kind {
-                            std.file.ErrorKind.Native => {}
-                            _ => { if code == 0 { code = 11; } }
+                            std.file.ErrorKind.Native => {
+                            }
+                            _ => {
+                                if code == 0 {
+                                    code = 11;
+                                }
+                            }
                         }
                     }
                 }
             }
-            Result.Err(failure) => { if code == 0 { code = 13; } }
+            Result.Err(failure) => {
+                if code == 0 {
+                    code = 13;
+                }
+            }
         }
     }
     return code;

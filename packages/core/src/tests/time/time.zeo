@@ -10,13 +10,21 @@ test "duration arithmetic is checked" {
     match time.add(time.nanos(18446744073709551615), time.nanos(1)) {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { time.TimeError.Overflow => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                time.TimeError.Overflow => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     match time.subtract(time.nanos(0), time.nanos(1)) {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { time.TimeError.Overflow => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                time.TimeError.Overflow => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
 }
@@ -36,8 +44,7 @@ test "UTC leap day parses and formats in caller storage" {
                 Result.Err(failure) => { try core.testing.expect(false); }
                 Result.Ok(length) => {
                     try core.testing.expect(length == 30);
-                    try core.testing.expect(byte_ops.equal(core.mem.slice(&output),
-                        core.text.bytes("2024-02-29T12:34:56.123000000Z")));
+                    try core.testing.expect(byte_ops.equal(core.mem.slice(&output), core.text.bytes("2024-02-29T12:34:56.123000000Z")));
                 }
             }
         }
@@ -55,16 +62,30 @@ test "UTC epoch conversion covers negative time and rejects malformed dates" {
         }
     }
     match time.from_unix_seconds(-1, 0) {
-        Result.Ok(value) => { try core.testing.expect(value.year == 1969 && value.day == 31 && value.second == 59); }
+        Result.Ok(value) => {
+            try core.testing.expect(value.year == 1969 && value.day == 31 && value.second == 59);
+        }
         Result.Err(failure) => { try core.testing.expect(false); }
     }
     match time.parse_utc("2023-02-29T00:00:00Z") {
         Result.Ok(value) => { try core.testing.expect(false); }
-        Result.Err(failure) => { match failure { time.TimeError.Invalid => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(failure) => {
+            match failure {
+                time.TimeError.Invalid => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match time.parse_utc("2024-02-29T00:00:00Zx") {
         Result.Ok(value) => { try core.testing.expect(false); }
-        Result.Err(failure) => { match failure { time.TimeError.Invalid => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(failure) => {
+            match failure {
+                time.TimeError.Invalid => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
 }
 
@@ -86,25 +107,34 @@ test "UTC calendar boundaries and output capacity are checked" {
     }
     match time.parse_utc("1900-02-29T00:00:00Z") {
         Result.Ok(value) => { try core.testing.expect(false); }
-        Result.Err(failure) => {}
+        Result.Err(failure) => {
+        }
     }
     match time.parse_utc("2024-01-01T00:00:00.1234567890Z") {
         Result.Ok(value) => { try core.testing.expect(false); }
-        Result.Err(failure) => {}
+        Result.Err(failure) => {
+        }
     }
     var backing: [u8; 1] = [b'X'];
     var allocator = core.mem.fixed(&mut backing);
     defer core.mem.end(move allocator);
     var output = core.mem.allocate_or_panic(&mut allocator, 1, 0);
     defer core.mem.release(move output);
-    { const view = core.mem.slice_mut(&mut output); view[0] = b'X'; }
+    {
+        const view = core.mem.slice_mut(&mut output);
+        view[0] = b'X';
+    }
     match time.parse_utc("2024-01-01T00:00:00Z") {
         Result.Err(failure) => { try core.testing.expect(false); }
         Result.Ok(value) => {
             match time.format_utc(value, core.mem.slice_mut(&mut output)) {
                 Result.Ok(length) => { try core.testing.expect(false); }
                 Result.Err(failure) => {
-                    match failure { time.TimeError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } }
+                    match failure {
+                        time.TimeError.InsufficientCapacity => {
+                        }
+                        _ => { try core.testing.expect(false); }
+                    }
                 }
             }
         }

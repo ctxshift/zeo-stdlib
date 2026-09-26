@@ -10,37 +10,53 @@ export C fn http_service_main(native: RawPointer) -> i32 {
     var buffer = core.mem.allocate_or_panic(&mut allocator, 64, 0);
     defer core.mem.release(move buffer);
     match service.path(&exchange, &mut buffer) {
-        Result.Err(_) => { _ = service.finish(move exchange); return 10; }
+        Result.Err(_) => {
+            _ = service.finish(move exchange);
+            return 10;
+        }
         Result.Ok(count) => {
-            if count != 6 { _ = service.finish(move exchange); return 11; }
+            if count != 6 {
+                _ = service.finish(move exchange);
+                return 11;
+            }
             const path = core.mem.slice(&buffer);
-            if path[0] == b'/' && path[1] == b'l' && path[2] == b'a' &&
-                path[3] == b'r' && path[4] == b'g' && path[5] == b'e' {
+            if path[0] == b'/' && path[1] == b'l' && path[2] == b'a' && path[3] == b'r' && path[4] == b'g' && path[5] == b'e' {
                 large = true;
-            } else if path[0] != b'/' || path[1] != b'h' || path[2] != b'e' ||
-                path[3] != b'l' || path[4] != b'l' || path[5] != b'o' {
-                _ = service.finish(move exchange); return 12;
+            } else if path[0] != b'/' || path[1] != b'h' || path[2] != b'e' || path[3] != b'l' || path[4] != b'l' || path[5] != b'o' {
+                _ = service.finish(move exchange);
+                return 12;
             }
         }
     }
     var post = false;
     match service.method(&exchange) {
-        Result.Err(_) => { _ = service.finish(move exchange); return 17; }
+        Result.Err(_) => {
+            _ = service.finish(move exchange);
+            return 17;
+        }
         Result.Ok(method) => {
             match method {
-                service.Method.Get => {}
+                service.Method.Get => {
+                }
                 service.Method.Post => { post = true; }
-                _ => { _ = service.finish(move exchange); return 17; }
+                _ => {
+                    _ = service.finish(move exchange);
+                    return 17;
+                }
             }
         }
     }
     if post {
         match service.request_header(&exchange, "x-zeo-test", &mut buffer) {
-            Result.Err(_) => { _ = service.finish(move exchange); return 18; }
+            Result.Err(_) => {
+                _ = service.finish(move exchange);
+                return 18;
+            }
             Result.Ok(count) => {
                 const value = core.mem.slice(&buffer);
                 if count != 3 || value[0] != b'y' || value[1] != b'e' || value[2] != b's' {
-                    _ = service.finish(move exchange); return 19;
+                    _ = service.finish(move exchange);
+                    return 19;
                 }
             }
         }
@@ -48,43 +64,87 @@ export C fn http_service_main(native: RawPointer) -> i32 {
     var total: usize = 0;
     while true {
         match service.read_some(&mut exchange, &mut buffer) {
-            Result.Err(_) => { _ = service.finish(move exchange); return 20; }
+            Result.Err(_) => {
+                _ = service.finish(move exchange);
+                return 20;
+            }
             Result.Ok(count) => {
-                if count == 0 { break; }
+                if count == 0 {
+                    break;
+                }
                 total = total + count;
             }
         }
     }
-    if !post && total != 0 { _ = service.finish(move exchange); return 21; }
-    if post && total != 131072 { _ = service.finish(move exchange); return 22; }
+    if !post && total != 0 {
+        _ = service.finish(move exchange);
+        return 21;
+    }
+    if post && total != 131072 {
+        _ = service.finish(move exchange);
+        return 22;
+    }
     match service.header(&mut exchange, "Content-Type", "text/plain") {
-        Result.Err(_) => { _ = service.finish(move exchange); return 23; }
-        Result.Ok => {}
+        Result.Err(_) => {
+            _ = service.finish(move exchange);
+            return 23;
+        }
+        Result.Ok => {
+        }
     }
     match service.reply(&mut exchange, 200) {
-        Result.Err(_) => { _ = service.finish(move exchange); return 13; }
-        Result.Ok => {}
+        Result.Err(_) => {
+            _ = service.finish(move exchange);
+            return 13;
+        }
+        Result.Ok => {
+        }
     }
     var output_storage: [u8; 3] = [b'o', b'k', b'\n'];
     var output_allocator = core.mem.fixed(&mut output_storage);
     defer core.mem.end(move output_allocator);
     var output = core.mem.allocate_or_panic(&mut output_allocator, 3, 0);
     defer core.mem.release(move output);
-    { const bytes = core.mem.slice_mut(&mut output);
-      bytes[0] = b'o'; bytes[1] = b'k'; bytes[2] = b'\n'; }
+    {
+        const bytes = core.mem.slice_mut(&mut output);
+        bytes[0] = b'o';
+        bytes[1] = b'k';
+        bytes[2] = b'\n';
+    }
     match service.write_some(&mut exchange, &mut output) {
-        Result.Err(_) => { _ = service.finish(move exchange); return 14; }
-        Result.Ok(count) => { if count != 3 { _ = service.finish(move exchange); return 15; } }
+        Result.Err(_) => {
+            _ = service.finish(move exchange);
+            return 14;
+        }
+        Result.Ok(count) => {
+            if count != 3 {
+                _ = service.finish(move exchange);
+                return 15;
+            }
+        }
     }
     if large {
-        { const bytes = core.mem.slice_mut(&mut buffer);
-          var index: usize = 0;
-          while index < 64 { bytes[index] = b'z'; index = index + 1; } }
+        {
+            const bytes = core.mem.slice_mut(&mut buffer);
+            var index: usize = 0;
+            while index < 64 {
+                bytes[index] = b'z';
+                index = index + 1;
+            }
+        }
         var blocks: usize = 0;
         while blocks < 2048 {
             match service.write_some(&mut exchange, &mut buffer) {
-                Result.Err(_) => { _ = service.finish(move exchange); return 24; }
-                Result.Ok(count) => { if count != 64 { _ = service.finish(move exchange); return 25; } }
+                Result.Err(_) => {
+                    _ = service.finish(move exchange);
+                    return 24;
+                }
+                Result.Ok(count) => {
+                    if count != 64 {
+                        _ = service.finish(move exchange);
+                        return 25;
+                    }
+                }
             }
             blocks = blocks + 1;
         }

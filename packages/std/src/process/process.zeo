@@ -1,45 +1,84 @@
 use std;
-repr(C) struct NativeRead { pub count: usize, pub code: i32, pub native_code: i32 }
+
+repr(C) struct NativeRead {
+    pub count: usize,
+    pub code: i32,
+    pub native_code: i32,
+}
+
 extern C fn zstd_process_arg_count() -> NativeRead;
+
 extern C fn zstd_process_arg(index: usize, target: RawPointer, capacity: usize) -> NativeRead;
-extern C fn zstd_process_env(name: RawPointer, name_length: usize,
-    target: RawPointer, capacity: usize) -> NativeRead;
+
+extern C fn zstd_process_env(
+    name: RawPointer,
+    name_length: usize,
+    target: RawPointer,
+    capacity: usize,
+) -> NativeRead;
+
 extern C fn zstd_process_cwd(target: RawPointer, capacity: usize) -> NativeRead;
 
-pub enum ErrorKind { InsufficientCapacity, InvalidText, Unavailable, Native }
+pub enum ErrorKind {
+    InsufficientCapacity,
+    InvalidText,
+    Unavailable,
+    Native,
+}
+
 const READ_OK: i32 = 0;
+
 const READ_ABSENT: i32 = 1;
+
 const READ_SHORT_BUFFER: i32 = 2;
+
 const READ_FAILURE: i32 = 3;
-pub struct ProcessError { pub kind: ErrorKind, pub native_code: i32, pub required: usize }
+
+pub struct ProcessError {
+    pub kind: ErrorKind,
+    pub native_code: i32,
+    pub required: usize,
+}
 
 pub fn argument_count() -> Result<usize, ProcessError> {
     var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
-    unsafe { result = zstd_process_arg_count(); }
+    unsafe {
+        result = zstd_process_arg_count();
+    }
     if result.code != READ_OK {
-        return Result.Err(new ProcessError { kind: ErrorKind.Native,
-            native_code: result.native_code, required: 0 });
+        return Result.Err(new ProcessError {
+            kind: ErrorKind.Native,
+            native_code: result.native_code,
+            required: 0,
+        });
     }
     return Result.Ok(result.count);
 }
 
 fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>, ProcessError> {
-    if result.code == READ_ABSENT { return Result.Ok(Option.None); }
+    if result.code == READ_ABSENT {
+        return Result.Ok(Option.None);
+    }
     if result.code == READ_SHORT_BUFFER {
-        return Result.Err(new ProcessError { kind: ErrorKind.InsufficientCapacity,
-            native_code: 0, required: result.count });
+        return Result.Err(new ProcessError {
+            kind: ErrorKind.InsufficientCapacity,
+            native_code: 0,
+            required: result.count,
+        });
     }
     if result.code != READ_OK {
-        return Result.Err(new ProcessError { kind: ErrorKind.Native,
-            native_code: result.native_code, required: 0 });
+        return Result.Err(new ProcessError {
+            kind: ErrorKind.Native,
+            native_code: result.native_code,
+            required: 0,
+        });
     }
     const all = std.mem.slice(target);
     const view = std.mem.subslice(all, 0, result.count);
     match std.text.validate(view) {
         Result.Ok(value) => { return Result.Ok(Option.Some(value)); }
         Result.Err(error) => {
-            return Result.Err(new ProcessError { kind: ErrorKind.InvalidText,
-                native_code: 0, required: 0 });
+            return Result.Err(new ProcessError { kind: ErrorKind.InvalidText, native_code: 0, required: 0 });
         }
     }
 }
@@ -48,7 +87,9 @@ pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<
     const available = std.mem.slice(&*target);
     const capacity = std.mem.len(available);
     var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
-    unsafe { result = zstd_process_arg(index, std.mem.raw(&mut *target), capacity); }
+    unsafe {
+        result = zstd_process_arg(index, std.mem.raw(&mut *target), capacity);
+    }
     return decode(result, &*target);
 }
 
@@ -64,15 +105,28 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
     var input = std.mem.allocate_or_panic(&mut allocator, name_capacity, 0);
     defer std.mem.release(move input);
     if std.mem.len(source) > name_capacity {
-        return Result.Err(new ProcessError { kind: ErrorKind.InsufficientCapacity,
-            native_code: 0, required: std.mem.len(source) });
+        return Result.Err(new ProcessError {
+            kind: ErrorKind.InsufficientCapacity,
+            native_code: 0,
+            required: std.mem.len(source),
+        });
     }
-    { const bytes = std.mem.slice_mut(&mut input);
-      var i: usize = 0;
-      while i < std.mem.len(source) { bytes[i] = source[i]; i = i + 1; }
+    {
+        const bytes = std.mem.slice_mut(&mut input);
+        var i: usize = 0;
+        while i < std.mem.len(source) {
+            bytes[i] = source[i];
+            i = i + 1;
+        }
     }
-    unsafe { result = zstd_process_env(std.mem.raw(&mut input), std.mem.len(source),
-        std.mem.raw(&mut *target), capacity); }
+    unsafe {
+        result = zstd_process_env(
+            std.mem.raw(&mut input),
+            std.mem.len(source),
+            std.mem.raw(&mut *target),
+            capacity,
+        );
+    }
     return decode(result, &*target);
 }
 
@@ -80,14 +134,15 @@ pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, Process
     const available = std.mem.slice(&*target);
     const capacity = std.mem.len(available);
     var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
-    unsafe { result = zstd_process_cwd(std.mem.raw(&mut *target), capacity); }
+    unsafe {
+        result = zstd_process_cwd(std.mem.raw(&mut *target), capacity);
+    }
     match decode(result, &*target) {
         Result.Ok(value) => {
             match value {
                 Option.Some(path) => { return Result.Ok(path); }
                 Option.None => {
-                    return Result.Err(new ProcessError { kind: ErrorKind.Unavailable,
-                        native_code: 0, required: 0 });
+                    return Result.Err(new ProcessError { kind: ErrorKind.Unavailable, native_code: 0, required: 0 });
                 }
             }
         }

@@ -19,10 +19,12 @@ fn parse_boolean() -> Result<bool, AllocError> {
                 Option.Some(index) => {
                     match json.kind(&value, index) {
                         json.Kind.Boolean => { passed = json.boolean(&value, index); }
-                        _ => {}
+                        _ => {
+                        }
                     }
                 }
-                Option.None => {}
+                Option.None => {
+                }
             }
             json.release(move value);
             return Result.Ok(passed);
@@ -42,7 +44,9 @@ fn text_equals(actual: Result<Option<Text>, TextError>, expected: Text) -> bool 
     match actual {
         Result.Ok(found) => {
             match found {
-                Option.Some(value) => { return byte_ops.equal(core.text.bytes(value), core.text.bytes(expected)); }
+                Option.Some(value) => {
+                    return byte_ops.equal(core.text.bytes(value), core.text.bytes(expected));
+                }
                 Option.None => { return false; }
             }
         }
@@ -60,7 +64,10 @@ fn no_next(value: &json.Value, index: usize) -> bool {
 fn parsed_example(allocator: &HeapAllocator) -> Result<json.Value, AllocError> {
     var source = try bytes.heap(allocator, 0);
     defer bytes.release(move source);
-    try bytes.append(&mut source, core.text.bytes("{\"name\":\"A\\u00e9\\uD83D\\uDE00\",\"n\":-9007199254740993e+2,\"items\":[true,null]}"));
+    try bytes.append(
+        &mut source,
+        core.text.bytes("{\"name\":\"A\\u00e9\\uD83D\\uDE00\",\"n\":-9007199254740993e+2,\"items\":[true,null]}"),
+    );
     match core.text.validate(bytes.view(&source)) {
         Result.Err(failure) => { return Result.Err(AllocError.OutOfMemory); }
         Result.Ok(text) => {
@@ -90,30 +97,30 @@ fn check_owned_tree() -> Result<bool, AllocError> {
                                         Option.Some(item) => {
                                             match json.next(&value, item) {
                                                 Option.Some(last) => {
-                                                    return Result.Ok(text_equals(json.key(&value, name), "name")
-                                && text_equals(json.spelling(&value, name), "Aé😀")
-                                && text_equals(json.key(&value, number), "n")
-                                && text_equals(json.spelling(&value, number), "-9007199254740993e+2")
-                                && text_equals(json.key(&value, items), "items")
-                                && json.boolean(&value, item)
-                                && no_next(&value, last));
+                                                    return Result.Ok(text_equals(json.key(&value, name), "name") && text_equals(json.spelling(&value, name), "Aé😀") && text_equals(json.key(&value, number), "n") && text_equals(json.spelling(&value, number), "-9007199254740993e+2") && text_equals(json.key(&value, items), "items") && json.boolean(&value, item) && no_next(&value, last));
                                                 }
-                                                Option.None => {}
+                                                Option.None => {
+                                                }
                                             }
                                         }
-                                        Option.None => {}
+                                        Option.None => {
+                                        }
                                     }
                                 }
-                                Option.None => {}
+                                Option.None => {
+                                }
                             }
                         }
-                        Option.None => {}
+                        Option.None => {
+                        }
                     }
                 }
-                Option.None => {}
+                Option.None => {
+                }
             }
         }
-        Option.None => {}
+        Option.None => {
+        }
     }
     return Result.Ok(false);
 }
@@ -125,11 +132,21 @@ test "owned strings Unicode escapes and exact numbers outlive input" {
     }
 }
 
-fn rejects(allocator: &HeapAllocator, input: Text, maximum: json.Limits, expected: json.ErrorKind) -> Result<bool, AllocError> {
+fn rejects(
+    allocator: &HeapAllocator,
+    input: Text,
+    maximum: json.Limits,
+    expected: json.ErrorKind,
+) -> Result<bool, AllocError> {
     const storage = try json.heap(allocator, 0, 0);
     match json.parse(input, move storage, maximum) {
-        Result.Ok(value) => { json.release(move value); return Result.Ok(false); }
-        Result.Err(failure) => { return Result.Ok(error_code(failure.kind) == error_code(expected)); }
+        Result.Ok(value) => {
+            json.release(move value);
+            return Result.Ok(false);
+        }
+        Result.Err(failure) => {
+            return Result.Ok(error_code(failure.kind) == error_code(expected));
+        }
     }
 }
 
@@ -146,18 +163,47 @@ fn error_code(kind: json.ErrorKind) -> u8 {
 fn check_rejections() -> Result<bool, AllocError> {
     var allocator = core.mem.heap();
     defer core.mem.end(move allocator);
-    if !(try rejects(&allocator, "{\"a\":1,\"\\u0061\":2}", limits(), json.ErrorKind.DuplicateKey)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "[1,]", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "{\"a\":}", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "01", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "1e", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "\"\\uD800\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "\"\\uDC00\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "\"\\uD800\\u0041\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "\"\\x\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "\"a\tb\"", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "{\"outer\":{\"a\":1,\"a\":2}}", limits(), json.ErrorKind.DuplicateKey)) { return Result.Ok(false); }
-    if !(try rejects(&allocator, "true false", limits(), json.ErrorKind.Invalid)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "{\"a\":1,\"\\u0061\":2}", limits(), json.ErrorKind.DuplicateKey)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "[1,]", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "{\"a\":}", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "01", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "1e", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "\"\\uD800\"", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "\"\\uDC00\"", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "\"\\uD800\\u0041\"", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "\"\\x\"", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "\"a\tb\"", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(
+        &allocator,
+        "{\"outer\":{\"a\":1,\"a\":2}}",
+        limits(),
+        json.ErrorKind.DuplicateKey,
+    )) {
+        return Result.Ok(false);
+    }
+    if !(try rejects(&allocator, "true false", limits(), json.ErrorKind.Invalid)) {
+        return Result.Ok(false);
+    }
     return Result.Ok(true);
 }
 
@@ -173,16 +219,24 @@ fn check_limits() -> Result<bool, AllocError> {
     defer core.mem.end(move allocator);
     var maximum = limits();
     maximum.max_depth = 1;
-    if !(try rejects(&allocator, "[[]]", maximum, json.ErrorKind.DepthLimit)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "[[]]", maximum, json.ErrorKind.DepthLimit)) {
+        return Result.Ok(false);
+    }
     maximum = limits();
     maximum.max_nodes = 2;
-    if !(try rejects(&allocator, "[1,2]", maximum, json.ErrorKind.SizeLimit)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "[1,2]", maximum, json.ErrorKind.SizeLimit)) {
+        return Result.Ok(false);
+    }
     maximum = limits();
     maximum.max_text_bytes = 2;
-    if !(try rejects(&allocator, "\"abc\"", maximum, json.ErrorKind.SizeLimit)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "\"abc\"", maximum, json.ErrorKind.SizeLimit)) {
+        return Result.Ok(false);
+    }
     maximum = limits();
     maximum.max_input_bytes = 2;
-    if !(try rejects(&allocator, "true", maximum, json.ErrorKind.SizeLimit)) { return Result.Ok(false); }
+    if !(try rejects(&allocator, "true", maximum, json.ErrorKind.SizeLimit)) {
+        return Result.Ok(false);
+    }
     return Result.Ok(true);
 }
 
@@ -206,7 +260,10 @@ fn check_serialized_example() -> Result<bool, AllocError> {
         Result.Err(failure) => { return Result.Ok(false); }
     }
     const source = core.mem.subslice(core.mem.slice(&output), 0, length);
-    if !byte_ops.equal(source, core.text.bytes("{\"name\":\"Aé😀\",\"n\":-9007199254740993e+2,\"items\":[true,null]}")) {
+    if !byte_ops.equal(
+        source,
+        core.text.bytes("{\"name\":\"Aé😀\",\"n\":-9007199254740993e+2,\"items\":[true,null]}"),
+    ) {
         return Result.Ok(false);
     }
     match core.text.validate(source) {
@@ -219,10 +276,12 @@ fn check_serialized_example() -> Result<bool, AllocError> {
                         Option.Some(root) => {
                             match json.first(&copy, root) {
                                 Option.Some(name) => { passed = text_equals(json.spelling(&copy, name), "Aé😀"); }
-                                Option.None => {}
+                                Option.None => {
+                                }
                             }
                         }
-                        Option.None => {}
+                        Option.None => {
+                        }
                     }
                     json.release(move copy);
                     return Result.Ok(passed);
@@ -257,7 +316,11 @@ fn check_writer_capacity() -> Result<bool, AllocError> {
                 Result.Ok(written) => { return Result.Ok(false); }
                 Result.Err(failure) => {
                     match failure.kind {
-                        json.WriteErrorKind.InsufficientCapacity => { if failure.written != 3 { return Result.Ok(false); } }
+                        json.WriteErrorKind.InsufficientCapacity => {
+                            if failure.written != 3 {
+                                return Result.Ok(false);
+                            }
+                        }
                         _ => { return Result.Ok(false); }
                     }
                 }

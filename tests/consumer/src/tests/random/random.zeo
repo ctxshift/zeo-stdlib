@@ -7,17 +7,22 @@ fn check() -> Result<i32, AllocError> {
     var output = try std.mem.allocate(&mut allocator, 32, 165);
     defer std.mem.release(move output);
     match std.random.fill(&mut output) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { return Result.Ok(1); }
     }
     const bytes = std.mem.slice(&output);
     var all_sentinel = true;
     var i: usize = 0;
     while i < std.mem.len(bytes) {
-        if bytes[i] != 165 { all_sentinel = false; }
+        if bytes[i] != 165 {
+            all_sentinel = false;
+        }
         i = i + 1;
     }
-    if all_sentinel { return Result.Ok(2); }
+    if all_sentinel {
+        return Result.Ok(2);
+    }
     return Result.Ok(0);
 }
 

@@ -2,14 +2,17 @@ use std;
 use http.client as client;
 
 fn post_test() -> i32 {
-    match client.begin(client.open(), "https://postman-echo.com/post", 10000,
-        client.Method.Post) {
+    match client.begin(client.open(), "https://postman-echo.com/post", 10000, client.Method.Post) {
         Result.Err(_) => { return 40; }
         Result.Ok(request) => {
             var outbound = move request;
             match client.header(&mut outbound, "Content-Type", "text/plain") {
-                Result.Err(_) => { _ = client.close_request(move outbound); return 41; }
-                Result.Ok => {}
+                Result.Err(_) => {
+                    _ = client.close_request(move outbound);
+                    return 41;
+                }
+                Result.Ok => {
+                }
             }
             var storage: [u8; 16] = [0; 16];
             var allocator = std.mem.fixed(&mut storage);
@@ -20,17 +23,36 @@ fn post_test() -> i32 {
                 const bytes = std.mem.slice_mut(&mut buffer);
                 const source = std.text.bytes("zeo-wasi-upload!");
                 var index: usize = 0;
-                while index < 16 { bytes[index] = source[index]; index = index + 1; }
+                while index < 16 {
+                    bytes[index] = source[index];
+                    index = index + 1;
+                }
             }
             match client.write_some(&mut outbound, &mut buffer) {
-                Result.Err(_) => { _ = client.close_request(move outbound); return 42; }
-                Result.Ok(count) => { if count != 16 { _ = client.close_request(move outbound); return 43; } }
+                Result.Err(_) => {
+                    _ = client.close_request(move outbound);
+                    return 42;
+                }
+                Result.Ok(count) => {
+                    if count != 16 {
+                        _ = client.close_request(move outbound);
+                        return 43;
+                    }
+                }
             }
             var writes: usize = 1;
             while writes < 1024 {
                 match client.write_some(&mut outbound, &mut buffer) {
-                    Result.Err(_) => { _ = client.close_request(move outbound); return 48; }
-                    Result.Ok(count) => { if count != 16 { _ = client.close_request(move outbound); return 49; } }
+                    Result.Err(_) => {
+                        _ = client.close_request(move outbound);
+                        return 48;
+                    }
+                    Result.Ok(count) => {
+                        if count != 16 {
+                            _ = client.close_request(move outbound);
+                            return 49;
+                        }
+                    }
                 }
                 writes = writes + 1;
             }
@@ -38,15 +60,23 @@ fn post_test() -> i32 {
                 Result.Err(_) => { return 44; }
                 Result.Ok(incoming) => {
                     var response = move incoming;
-                    if response.status != 200 { _ = client.close(move response); return 45; }
+                    if response.status != 200 {
+                        _ = client.close(move response);
+                        return 45;
+                    }
                     const expected = std.text.bytes("zeo-wasi-upload!");
                     var matched: usize = 0;
                     var matches: usize = 0;
                     while true {
                         match client.read_some(&mut response, &mut buffer) {
-                            Result.Err(_) => { _ = client.close(move response); return 46; }
+                            Result.Err(_) => {
+                                _ = client.close(move response);
+                                return 46;
+                            }
                             Result.Ok(count) => {
-                                if count == 0 { break; }
+                                if count == 0 {
+                                    break;
+                                }
                                 const bytes = std.mem.slice(&buffer);
                                 var index: usize = 0;
                                 while index < count {
@@ -56,14 +86,18 @@ fn post_test() -> i32 {
                                             matches = matches + 1;
                                             matched = 0;
                                         }
-                                    } else { matched = 0; }
+                                    } else {
+                                        matched = 0;
+                                    }
                                     index = index + 1;
                                 }
                             }
                         }
                     }
                     _ = client.close(move response);
-                    if matches != 1024 { return 47; }
+                    if matches != 1024 {
+                        return 47;
+                    }
                     return 0;
                 }
             }
@@ -72,25 +106,30 @@ fn post_test() -> i32 {
 }
 
 export C fn http_command_main() -> i32 {
-    match client.begin(client.open(), "https://postman-echo.com/post", 5000,
-        client.Method.Post) {
+    match client.begin(client.open(), "https://postman-echo.com/post", 5000, client.Method.Post) {
         Result.Err(_) => { return 50; }
         Result.Ok(request) => {
             var outbound = move request;
             match client.header(&mut outbound, "X-Unsafe", "line\r\nInjected: yes") {
-                Result.Err(_) => {}
-                Result.Ok => { _ = client.close_request(move outbound); return 51; }
+                Result.Err(_) => {
+                }
+                Result.Ok => {
+                    _ = client.close_request(move outbound);
+                    return 51;
+                }
             }
             match client.close_request(move outbound) {
                 Result.Err(_) => { return 52; }
-                Result.Ok => {}
+                Result.Ok => {
+                }
             }
         }
     }
     const post_result = post_test();
-    if post_result != 0 { return post_result; }
-    match client.begin(client.open(), "https://postman-echo.com/post", 5000,
-        client.Method.Post) {
+    if post_result != 0 {
+        return post_result;
+    }
+    match client.begin(client.open(), "https://postman-echo.com/post", 5000, client.Method.Post) {
         Result.Err(_) => { return 53; }
         Result.Ok(request) => {
             var outbound = move request;
@@ -100,49 +139,101 @@ export C fn http_command_main() -> i32 {
             var buffer = std.mem.allocate_or_panic(&mut allocator, 1, 0);
             defer std.mem.release(move buffer);
             match client.write_some(&mut outbound, &mut buffer) {
-                Result.Err(_) => { _ = client.close_request(move outbound); return 54; }
-                Result.Ok(_) => {}
+                Result.Err(_) => {
+                    _ = client.close_request(move outbound);
+                    return 54;
+                }
+                Result.Ok(_) => {
+                }
             }
             match client.close_request(move outbound) {
                 Result.Err(_) => { return 55; }
-                Result.Ok => {}
+                Result.Ok => {
+                }
             }
         }
     }
-    match client.get_with_ca(client.open(), "https://example.com/", 5000,
-        "missing.pem", false) {
-        Result.Err(error) => { if error.native_code != -5 { return 30; } }
-        Result.Ok(incoming) => { _ = client.close(move incoming); return 31; }
+    match client.get_with_ca(client.open(), "https://example.com/", 5000, "missing.pem", false) {
+        Result.Err(error) => {
+            if error.native_code != -5 {
+                return 30;
+            }
+        }
+        Result.Ok(incoming) => {
+            _ = client.close(move incoming);
+            return 31;
+        }
     }
     match client.open_cookie_jar() {
-        Result.Err(error) => { if error.native_code != -5 { return 35; } }
-        Result.Ok(jar) => { _ = client.close_cookie_jar(move jar); return 36; }
+        Result.Err(error) => {
+            if error.native_code != -5 {
+                return 35;
+            }
+        }
+        Result.Ok(jar) => {
+            _ = client.close_cookie_jar(move jar);
+            return 36;
+        }
     }
-    match client.begin(client.open(), "https://example.com/", 5000,
-        client.Method.Get) {
+    match client.begin(client.open(), "https://example.com/", 5000, client.Method.Get) {
         Result.Err(_) => { return 32; }
         Result.Ok(outbound) => {
             var request = move outbound;
             match client.redirects(&mut request, 3) {
-                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 37; } }
-                Result.Ok => { _ = client.close_request(move request); return 38; }
+                Result.Err(error) => {
+                    if error.native_code != -5 {
+                        _ = client.close_request(move request);
+                        return 37;
+                    }
+                }
+                Result.Ok => {
+                    _ = client.close_request(move request);
+                    return 38;
+                }
             }
             match client.proxy_system(&mut request) {
-                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 39; } }
-                Result.Ok => { _ = client.close_request(move request); return 40; }
+                Result.Err(error) => {
+                    if error.native_code != -5 {
+                        _ = client.close_request(move request);
+                        return 39;
+                    }
+                }
+                Result.Ok => {
+                    _ = client.close_request(move request);
+                    return 40;
+                }
             }
             match client.decompress(&mut request, true) {
-                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 41; } }
-                Result.Ok => { _ = client.close_request(move request); return 42; }
+                Result.Err(error) => {
+                    if error.native_code != -5 {
+                        _ = client.close_request(move request);
+                        return 41;
+                    }
+                }
+                Result.Ok => {
+                    _ = client.close_request(move request);
+                    return 42;
+                }
             }
             match client.identity_store(&mut request, "missing") {
-                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 43; } }
-                Result.Ok => { _ = client.close_request(move request); return 44; }
+                Result.Err(error) => {
+                    if error.native_code != -5 {
+                        _ = client.close_request(move request);
+                        return 43;
+                    }
+                }
+                Result.Ok => {
+                    _ = client.close_request(move request);
+                    return 44;
+                }
             }
             match client.finish(move request) {
                 Result.Err(_) => { return 33; }
                 Result.Ok(incoming) => {
-                    if incoming.status != 200 { _ = client.close(move incoming); return 34; }
+                    if incoming.status != 200 {
+                        _ = client.close(move incoming);
+                        return 34;
+                    }
                     _ = client.close(move incoming);
                 }
             }
@@ -153,7 +244,8 @@ export C fn http_command_main() -> i32 {
         Result.Ok(incoming) => {
             match client.close(move incoming) {
                 Result.Err(_) => { return 21; }
-                Result.Ok => {}
+                Result.Ok => {
+                }
             }
         }
     }
@@ -173,18 +265,26 @@ export C fn http_command_main() -> i32 {
             var total: usize = 0;
             while true {
                 match client.read_some(&mut response, &mut buffer) {
-                    Result.Err(_) => { _ = client.close(move response); return 12; }
+                    Result.Err(_) => {
+                        _ = client.close(move response);
+                        return 12;
+                    }
                     Result.Ok(count) => {
-                        if count == 0 { break; }
+                        if count == 0 {
+                            break;
+                        }
                         total = total + count;
                     }
                 }
             }
             match client.close(move response) {
                 Result.Err(_) => { return 13; }
-                Result.Ok => {}
+                Result.Ok => {
+                }
             }
-            if total == 0 { return 14; }
+            if total == 0 {
+                return 14;
+            }
             return 0;
         }
     }

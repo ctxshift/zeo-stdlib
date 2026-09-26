@@ -3,8 +3,12 @@ use std.reactor as reactor;
 use std.timer as timer;
 use std.time as time;
 
-async fn worker(loop: &reactor.Loop, token: CancelToken,
-    marker: &mut u32, value: u32) -> Result<u32, timer.TimerError> {
+async fn worker(
+    loop: &reactor.Loop,
+    token: CancelToken,
+    marker: &mut u32,
+    value: u32,
+) -> Result<u32, timer.TimerError> {
     try await timer.sleep_for(loop, time.duration_nanos(30000000), token);
     *marker = value;
     return Result.Ok(value);
@@ -14,7 +18,9 @@ pub async fn run() -> u32 {
     match reactor.open() {
         Result.Err(_) => { return 0; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             const source = std.cancel.source();
             const token = std.cancel.token(&source);
             var first: u32 = 0;
@@ -24,12 +30,24 @@ pub async fn run() -> u32 {
                 worker(&loop, token, &mut first, 1),
                 worker(&loop, token, &mut second, 2),
                 worker(&loop, token, &mut third, 3),
-                &source);
+                &source,
+            );
             var passed = true;
-            match outcomes.0 { Result.Ok(value) => { passed = passed && value == 1; } Result.Err(_) => { passed = false; } }
-            match outcomes.1 { Result.Ok(value) => { passed = passed && value == 2; } Result.Err(_) => { passed = false; } }
-            match outcomes.2 { Result.Ok(value) => { passed = passed && value == 3; } Result.Err(_) => { passed = false; } }
-            if passed && first == 1 && second == 2 && third == 3 { return 42; }
+            match outcomes.0 {
+                Result.Ok(value) => { passed = passed && value == 1; }
+                Result.Err(_) => { passed = false; }
+            }
+            match outcomes.1 {
+                Result.Ok(value) => { passed = passed && value == 2; }
+                Result.Err(_) => { passed = false; }
+            }
+            match outcomes.2 {
+                Result.Ok(value) => { passed = passed && value == 3; }
+                Result.Err(_) => { passed = false; }
+            }
+            if passed && first == 1 && second == 2 && third == 3 {
+                return 42;
+            }
             return 0;
         }
     }
@@ -39,7 +57,9 @@ pub async fn cancel() -> u32 {
     match reactor.open() {
         Result.Err(_) => { return 0; }
         Result.Ok(loop) => {
-            defer { _ = reactor.close(move loop); }
+            defer {
+                _ = reactor.close(move loop);
+            }
             const source = std.cancel.source();
             const token = std.cancel.token(&source);
             std.cancel.request(&source);

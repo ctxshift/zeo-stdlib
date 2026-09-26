@@ -2,16 +2,22 @@ use std;
 
 fn main() -> i32 {
     match std.console.println("portable std ok") {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { return 1; }
     }
     match std.process.argument_count() {
-        Result.Ok(count) => { if count == 0 { return 2; } }
+        Result.Ok(count) => {
+            if count == 0 {
+                return 2;
+            }
+        }
         Result.Err(error) => { return 3; }
     }
     const now = std.time.now();
     match std.time.since(now, now) {
-        Result.Ok(elapsed) => {}
+        Result.Ok(elapsed) => {
+        }
         Result.Err(error) => { return 4; }
     }
     return 0;
@@ -19,7 +25,8 @@ fn main() -> i32 {
 
 test "portable std surface" {
     match std.time.utc_now() {
-        Result.Ok(value) => {}
+        Result.Ok(value) => {
+        }
         Result.Err(error) => { try std.testing.expect(false); }
     }
     match std.process.argument_count() {

@@ -1,24 +1,34 @@
 use std;
+
 extern C fn zstd_test_remove_fixture() -> i32;
+
 extern C fn zstd_test_close_error() -> i32;
 
 fn close_ignoring_error(file: std.file.File) -> void {
-    match std.file.close(move file) { Result.Ok => {} Result.Err(error) => {} }
+    match std.file.close(move file) {
+        Result.Ok => {
+        }
+        Result.Err(error) => {
+        }
+    }
 }
 
 fn write_open(input: std.file.File) -> i32 {
     var file = move input;
     var result: i32 = 0;
     match std.file.write_all(&mut file, std.text.bytes("abcde")) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { result = 2; }
     }
     match std.file.flush(&mut file) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { result = 3; }
     }
     match std.file.close(move file) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { result = 4; }
     }
     return result;
@@ -33,8 +43,17 @@ fn write_fixture() -> i32 {
 
 fn read_fixture() -> Result<i32, AllocError> {
     match std.file.open("zeo-file-missing-0947.tmp", std.file.Mode.Read) {
-        Result.Ok(file) => { close_ignoring_error(move file); return Result.Ok(5); }
-        Result.Err(error) => { match error.kind { std.file.ErrorKind.Native => {} _ => { return Result.Ok(6); } } }
+        Result.Ok(file) => {
+            close_ignoring_error(move file);
+            return Result.Ok(5);
+        }
+        Result.Err(error) => {
+            match error.kind {
+                std.file.ErrorKind.Native => {
+                }
+                _ => { return Result.Ok(6); }
+            }
+        }
     }
     match std.file.open("zeo-file-fixture.tmp", std.file.Mode.Read) {
         Result.Ok(file) => { return read_open(move file); }
@@ -50,32 +69,53 @@ fn read_open(input: std.file.File) -> Result<i32, AllocError> {
     var first = try std.mem.allocate_heap(&heap, 3, 0);
     defer std.mem.release(move first);
     match std.file.read_some(&mut file, &mut first) {
-        Result.Ok(part) => { if part.count != 3 || part.eof { return Result.Ok(8); } }
+        Result.Ok(part) => {
+            if part.count != 3 || part.eof {
+                return Result.Ok(8);
+            }
+        }
         Result.Err(error) => { return Result.Ok(9); }
     }
     match std.file.read_some(&mut file, &mut first) {
-        Result.Ok(part) => { if part.count != 2 || !part.eof { return Result.Ok(10); } }
+        Result.Ok(part) => {
+            if part.count != 2 || !part.eof {
+                return Result.Ok(10);
+            }
+        }
         Result.Err(error) => { return Result.Ok(11); }
     }
     match std.file.read_some(&mut file, &mut first) {
-        Result.Ok(part) => { if part.count != 0 || !part.eof { return Result.Ok(12); } }
+        Result.Ok(part) => {
+            if part.count != 0 || !part.eof {
+                return Result.Ok(12);
+            }
+        }
         Result.Err(error) => { return Result.Ok(13); }
     }
     match std.file.seek(&mut file, 0, std.file.SeekFrom.Start) {
-        Result.Ok(position) => { if position != 0 { return Result.Ok(14); } }
+        Result.Ok(position) => {
+            if position != 0 {
+                return Result.Ok(14);
+            }
+        }
         Result.Err(error) => { return Result.Ok(15); }
     }
     var exact = try std.mem.allocate_heap(&heap, 5, 0);
     defer std.mem.release(move exact);
     match std.file.read_exact(&mut file, &mut exact) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(error) => { return Result.Ok(16); }
     }
-    { const data = std.mem.slice(&exact);
-      if data[0] != 97 || data[4] != 101 { return Result.Ok(17); }
+    {
+        const data = std.mem.slice(&exact);
+        if data[0] != 97 || data[4] != 101 {
+            return Result.Ok(17);
+        }
     }
     match std.file.seek(&mut file, 0, std.file.SeekFrom.Start) {
-        Result.Ok(position) => {}
+        Result.Ok(position) => {
+        }
         Result.Err(error) => { return Result.Ok(18); }
     }
     var too_long = try std.mem.allocate_heap(&heap, 6, 0);
@@ -84,7 +124,11 @@ fn read_open(input: std.file.File) -> Result<i32, AllocError> {
         Result.Ok => { return Result.Ok(19); }
         Result.Err(error) => {
             match error.kind {
-                std.file.ErrorKind.UnexpectedEof => { if error.transferred != 5 { return Result.Ok(20); } }
+                std.file.ErrorKind.UnexpectedEof => {
+                    if error.transferred != 5 {
+                        return Result.Ok(20);
+                    }
+                }
                 _ => { return Result.Ok(21); }
             }
         }
@@ -97,10 +141,14 @@ fn check() -> Result<i32, AllocError> {
     match std.text.validate(&invalid) {
         Result.Ok(path) => {
             match std.file.open(path, std.file.Mode.Read) {
-                Result.Ok(file) => { close_ignoring_error(move file); return Result.Ok(27); }
+                Result.Ok(file) => {
+                    close_ignoring_error(move file);
+                    return Result.Ok(27);
+                }
                 Result.Err(error) => {
                     match error.kind {
-                        std.file.ErrorKind.InvalidPath => {}
+                        std.file.ErrorKind.InvalidPath => {
+                        }
                         _ => { return Result.Ok(28); }
                     }
                 }
@@ -109,24 +157,43 @@ fn check() -> Result<i32, AllocError> {
         Result.Err(error) => { return Result.Ok(29); }
     }
     var close_test: i32 = -1;
-    unsafe { close_test = zstd_test_close_error(); }
-    if close_test != 0 { return Result.Ok(30); }
+    unsafe {
+        close_test = zstd_test_close_error();
+    }
+    if close_test != 0 {
+        return Result.Ok(30);
+    }
     const written = write_fixture();
-    if written != 0 { return Result.Ok(written); }
+    if written != 0 {
+        return Result.Ok(written);
+    }
     const read = try read_fixture();
-    if read != 0 { return Result.Ok(read); }
+    if read != 0 {
+        return Result.Ok(read);
+    }
     var heap = std.mem.heap();
     defer std.mem.end(move heap);
     match std.file.read_whole("zeo-file-fixture.tmp", &heap, 3) {
-        Result.Ok(contents) => { std.file.release_contents(move contents); return Result.Ok(22); }
-        Result.Err(error) => { match error.kind { std.file.ErrorKind.TooLarge => {} _ => { return Result.Ok(23); } } }
+        Result.Ok(contents) => {
+            std.file.release_contents(move contents);
+            return Result.Ok(22);
+        }
+        Result.Err(error) => {
+            match error.kind {
+                std.file.ErrorKind.TooLarge => {
+                }
+                _ => { return Result.Ok(23); }
+            }
+        }
     }
     match std.file.read_whole("zeo-file-fixture.tmp", &heap, 5) {
         Result.Ok(contents) => {
-            { const data = std.file.contents_view(&contents);
-              if std.mem.len(data) != 5 || data[0] != 97 || data[4] != 101 {
-                  std.file.release_contents(move contents); return Result.Ok(24);
-              }
+            {
+                const data = std.file.contents_view(&contents);
+                if std.mem.len(data) != 5 || data[0] != 97 || data[4] != 101 {
+                    std.file.release_contents(move contents);
+                    return Result.Ok(24);
+                }
             }
             std.file.release_contents(move contents);
         }
@@ -138,12 +205,20 @@ fn check() -> Result<i32, AllocError> {
 fn run_fixture() -> i32 {
     const result = check();
     var removed: i32 = -1;
-    unsafe { removed = zstd_test_remove_fixture(); }
+    unsafe {
+        removed = zstd_test_remove_fixture();
+    }
     match result {
-        Result.Ok(code) => { if code != 0 { return code; } }
+        Result.Ok(code) => {
+            if code != 0 {
+                return code;
+            }
+        }
         Result.Err(error) => { return 99; }
     }
-    if removed != 0 { return 26; }
+    if removed != 0 {
+        return 26;
+    }
     return 0;
 }
 
@@ -159,15 +234,19 @@ async fn stream_file_native() -> bool {
             var file = move opened;
             match await std.file.write_stream_some(&mut file, std.text.bytes("abc")) {
                 Result.Ok(count) => { written = count == 3; }
-                Result.Err(_) => {}
+                Result.Err(_) => {
+                }
             }
             match await std.file.close_stream(move file) {
-                Result.Ok => {}
+                Result.Ok => {
+                }
                 Result.Err(_) => { return false; }
             }
         }
     }
-    if !written { return false; }
+    if !written {
+        return false;
+    }
     match std.file.open_stream("zeo-stream-file-fixture.tmp", std.file.Mode.Read) {
         Result.Err(_) => { return false; }
         Result.Ok(opened) => {
@@ -183,7 +262,8 @@ async fn stream_file_native() -> bool {
                     const bytes = std.mem.slice(&buffer);
                     passed = part.count == 3 && bytes[0] == b'a' && bytes[2] == b'c';
                 }
-                Result.Err(_) => {}
+                Result.Err(_) => {
+                }
             }
             match await std.file.close_stream(move file) {
                 Result.Ok => { return passed; }

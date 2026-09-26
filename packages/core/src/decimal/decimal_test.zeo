@@ -21,7 +21,9 @@ test "unsigned decimal parses and formats u128 max" {
             match core.text.validate(core.mem.subslice(core.mem.slice(&output), 0, length)) {
                 Result.Ok(formatted) => {
                     match parse_u128(formatted) {
-                        Result.Ok(number) => { try core.testing.expect(number == 340282366920938463463374607431768211455); }
+                        Result.Ok(number) => {
+                            try core.testing.expect(number == 340282366920938463463374607431768211455);
+                        }
                         Result.Err(error) => { try core.testing.expect(false); }
                     }
                 }
@@ -44,7 +46,9 @@ test "signed decimal formats and parses i128 min" {
             match core.text.validate(core.mem.slice(&output)) {
                 Result.Ok(formatted) => {
                     match parse_i128(formatted) {
-                        Result.Ok(number) => { try core.testing.expect(number == -170141183460469231731687303715884105728); }
+                        Result.Ok(number) => {
+                            try core.testing.expect(number == -170141183460469231731687303715884105728);
+                        }
                         Result.Err(error) => { try core.testing.expect(false); }
                     }
                 }
@@ -58,19 +62,43 @@ test "signed decimal formats and parses i128 min" {
 test "decimal parsing reports invalid and overflowing input" {
     match parse_u128("3402823669209384634633746074317682114560") {
         Result.Ok(number) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { ParseError.Overflow => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                ParseError.Overflow => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match parse_u128("12x") {
         Result.Ok(number) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                ParseError.InvalidDigit => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match parse_i128("") {
         Result.Ok(number) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { ParseError.Empty => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                ParseError.Empty => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     match parse_i128("170141183460469231731687303715884105728") {
         Result.Ok(number) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { ParseError.Overflow => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                ParseError.Overflow => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
 }
 
@@ -80,10 +108,19 @@ test "decimal formatting leaves insufficient output unchanged" {
     defer core.mem.end(move allocator);
     var output = core.mem.allocate_or_panic(&mut allocator, 1, 0);
     defer core.mem.release(move output);
-    { const view = core.mem.slice_mut(&mut output); view[0] = b'X'; }
+    {
+        const view = core.mem.slice_mut(&mut output);
+        view[0] = b'X';
+    }
     match format_u128(1234, core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
-        Result.Err(error) => { match error { FormatError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } } }
+        Result.Err(error) => {
+            match error {
+                FormatError.InsufficientCapacity => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
+        }
     }
     const view = core.mem.slice(&output);
     try core.testing.expect(view[0] == b'X');
@@ -105,7 +142,9 @@ fn round_trip_f64(value: f64) -> bool {
                     match parse_f64(text) {
                         Result.Err(failure) => { return false; }
                         Result.Ok(parsed) => {
-                            if value == 0.0 { return core.num.signbit(value) == core.num.signbit(parsed); }
+                            if value == 0.0 {
+                                return core.num.signbit(value) == core.num.signbit(parsed);
+                            }
                             return parsed == value;
                         }
                     }
@@ -158,37 +197,61 @@ test "decimal float parsing rejects malformed and out of range input" {
     match parse_f64("1.2x") {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                ParseError.InvalidDigit => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     match parse_f64("1e309") {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { ParseError.Overflow => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                ParseError.Overflow => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     match parse_f64("1e-400") {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { ParseError.Underflow => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                ParseError.Underflow => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     match parse_f64("") {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { ParseError.Empty => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                ParseError.Empty => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     match parse_f64("NaN") {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                ParseError.InvalidDigit => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     match parse_f64("1e+") {
         Result.Ok(value) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { ParseError.InvalidDigit => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                ParseError.InvalidDigit => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
 }
@@ -199,11 +262,18 @@ test "decimal float formatting checks capacity without changing storage" {
     defer core.mem.end(move allocator);
     var output = core.mem.allocate_or_panic(&mut allocator, 1, 0);
     defer core.mem.release(move output);
-    { const view = core.mem.slice_mut(&mut output); view[0] = b'X'; }
+    {
+        const view = core.mem.slice_mut(&mut output);
+        view[0] = b'X';
+    }
     match format_f64(12.5, core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { FormatError.InsufficientCapacity => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                FormatError.InsufficientCapacity => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
     const view = core.mem.slice(&output);
@@ -220,7 +290,11 @@ test "decimal float formatting rejects nonfinite values" {
     match format_f64(infinity, core.mem.slice_mut(&mut output)) {
         Result.Ok(length) => { try core.testing.expect(false); }
         Result.Err(failure) => {
-            match failure { FormatError.NonFinite => {} _ => { try core.testing.expect(false); } }
+            match failure {
+                FormatError.NonFinite => {
+                }
+                _ => { try core.testing.expect(false); }
+            }
         }
     }
 }

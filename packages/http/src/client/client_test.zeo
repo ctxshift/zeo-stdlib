@@ -1,6 +1,5 @@
 use std;
 
-
 test "HTTP methods map to native codes" {
     try std.testing.expect(method_code(Method.Get) == 0);
     try std.testing.expect(method_code(Method.Options) == 6);
@@ -9,7 +8,8 @@ test "HTTP methods map to native codes" {
 test "invalid HTTP URL fails" {
     const owner = open();
     match get(move owner, "http://example.invalid", 1000) {
-        Result.Err(_) => {}
+        Result.Err(_) => {
+        }
         Result.Ok(response) => {
             _ = close(move response);
             try std.testing.expect(false);

@@ -2,17 +2,38 @@ use core;
 use core.buffer as bytes;
 use core.vector as vectors;
 
-struct Span { start: usize, length: usize }
-enum Atom<T> { Null, Boolean(bool), Number(T), String(T), Array, Object }
-struct Node { atom: Atom<Span>, parent: Option<usize> }
-struct JsonValue { nodes: vectors.Vec<Node>, text: bytes.ByteBuffer }
+struct Span {
+    start: usize,
+    length: usize,
+}
+
+enum Atom<T> {
+    Null,
+    Boolean(bool),
+    Number(T),
+    String(T),
+    Array,
+    Object,
+}
+
+struct Node {
+    atom: Atom<Span>,
+    parent: Option<usize>,
+}
+
+struct JsonValue {
+    nodes: vectors.Vec<Node>,
+    text: bytes.ByteBuffer,
+}
 
 fn release(value: JsonValue) -> void {
     var owned = move value;
     while vectors.len::<Node>(&owned.nodes) > 0 {
         match vectors.pop::<Node>(&mut owned.nodes) {
-            Option.Some(node) => {}
-            Option.None => {}
+            Option.Some(node) => {
+            }
+            Option.None => {
+            }
         }
     }
     vectors.release::<Node>(move owned.nodes);
@@ -39,18 +60,27 @@ fn check_fixed_value() -> Result<bool, AllocError> {
         parent: Option.None,
     };
     match vectors.push::<Node>(&mut value.nodes, move number) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(item) => { return Result.Ok(false); }
     }
     match vectors.push::<Node>(&mut value.nodes, new Node { atom: Atom.Null, parent: Option.None }) {
         Result.Ok => { return Result.Ok(false); }
-        Result.Err(item) => {}
+        Result.Err(item) => {
+        }
     }
     match bytes.push(&mut value.text, b'0') {
         Result.Ok => { return Result.Ok(false); }
-        Result.Err(error) => { match error { AllocError.OutOfMemory => {} } }
+        Result.Err(error) => {
+            match error {
+                AllocError.OutOfMemory => {
+                }
+            }
+        }
     }
-    if vectors.len::<Node>(&value.nodes) != 1 || bytes.len(&value.text) != 5 { return Result.Ok(false); }
+    if vectors.len::<Node>(&value.nodes) != 1 || bytes.len(&value.text) != 5 {
+        return Result.Ok(false);
+    }
     match (*vectors.get::<Node>(&value.nodes, 0)).atom {
         Atom.Number(span) => {
             const stored = bytes.view(&value.text);
@@ -74,7 +104,10 @@ fn check_heap_value() -> Result<bool, AllocError> {
             defer release(move value);
             return check_heap_contents(&allocator, &mut value);
         }
-        Result.Err(error) => { core.storage.end(move node_storage); return Result.Err(error); }
+        Result.Err(error) => {
+            core.storage.end(move node_storage);
+            return Result.Err(error);
+        }
     }
 }
 
@@ -87,16 +120,24 @@ fn check_heap_contents(allocator: &HeapAllocator, value: &mut JsonValue) -> Resu
     }
 
     match vectors.push::<Node>(&mut (*value).nodes, new Node { atom: Atom.Array, parent: Option.None }) {
-        Result.Ok => {}
+        Result.Ok => {
+        }
         Result.Err(item) => { return Result.Ok(false); }
     }
-    match vectors.push::<Node>(&mut (*value).nodes, new Node {
-        atom: Atom.Number(new Span { start: 0, length: 16 }), parent: Option.Some(0),
-    }) {
-        Result.Ok => {}
+    match vectors.push::<Node>(
+        &mut (*value).nodes,
+        new Node {
+            atom: Atom.Number(new Span { start: 0, length: 16 }),
+            parent: Option.Some(0),
+        },
+    ) {
+        Result.Ok => {
+        }
         Result.Err(item) => { return Result.Ok(false); }
     }
-    if vectors.len::<Node>(&(*value).nodes) != 2 { return Result.Ok(false); }
+    if vectors.len::<Node>(&(*value).nodes) != 2 {
+        return Result.Ok(false);
+    }
     match (*vectors.get::<Node>(&(*value).nodes, 1)).atom {
         Atom.Number(span) => {
             const stored = bytes.view(&(*value).text);

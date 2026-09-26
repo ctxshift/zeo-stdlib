@@ -9,7 +9,9 @@ pub interface TestValue {
 }
 
 fn write_literal(output: SliceMut, source: Slice) -> usize {
-    if core.mem.len(output) < core.mem.len(source) { return 0; }
+    if core.mem.len(output) < core.mem.len(source) {
+        return 0;
+    }
     var index: usize = 0;
     while index < core.mem.len(source) {
         output[index] = source[index];
@@ -19,41 +21,62 @@ fn write_literal(output: SliceMut, source: Slice) -> usize {
 }
 
 impl TestValue for i32 {
-    fn same(left: &Self, right: &Self) -> bool { return *left == *right; }
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
     fn render(value: &Self, output: SliceMut) -> usize {
         const negative = *value < 0;
         var magnitude = core.num.assert_exact(i64, *value);
-        if negative { magnitude = -magnitude; }
+        if negative {
+            magnitude = -magnitude;
+        }
         var remaining = magnitude;
         var length: usize = 1;
-        while remaining >= 10 { remaining = remaining / 10; length = length + 1; }
-        if negative { length = length + 1; }
-        if core.mem.len(output) < length { return 0; }
+        while remaining >= 10 {
+            remaining = remaining / 10;
+            length = length + 1;
+        }
+        if negative {
+            length = length + 1;
+        }
+        if core.mem.len(output) < length {
+            return 0;
+        }
         remaining = magnitude;
         var index = length;
         while index > 0 {
-            if negative && index == 1 { break; }
+            if negative && index == 1 {
+                break;
+            }
             index = index - 1;
             output[index] = core.num.assert_exact(u8, remaining % 10) + b'0';
             remaining = remaining / 10;
         }
-        if negative { output[0] = b'-'; }
+        if negative {
+            output[0] = b'-';
+        }
         return length;
     }
     fn discard(value: Self) -> void {}
 }
 
 impl TestValue for bool {
-    fn same(left: &Self, right: &Self) -> bool { return *left == *right; }
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
     fn render(value: &Self, output: SliceMut) -> usize {
-        if *value { return write_literal(move output, core.text.bytes("true")); }
+        if *value {
+            return write_literal(move output, core.text.bytes("true"));
+        }
         return write_literal(move output, core.text.bytes("false"));
     }
     fn discard(value: Self) -> void {}
 }
 
 pub fn expect(condition: bool) -> Result<void, i32> {
-    if !condition { return Result.Err(EXPECTATION_FAILED); }
+    if !condition {
+        return Result.Err(EXPECTATION_FAILED);
+    }
     return Result.Ok;
 }
 
@@ -61,9 +84,16 @@ pub fn expect_equal<T: TestValue>(expected: &T, actual: &T) -> Result<void, i32>
     return expect(expected.same(actual));
 }
 
-pub fn expect_error<T: TestValue, E: TestValue>(actual: Result<T, E>, expected: &E) -> Result<void, i32> {
+pub fn expect_error<T: TestValue, E: TestValue>(
+    actual: Result<T,
+    E>,
+    expected: &E,
+) -> Result<void, i32> {
     match move actual {
-        Result.Ok(value) => { T.discard(move value); return Result.Err(EXPECTATION_FAILED); }
+        Result.Ok(value) => {
+            T.discard(move value);
+            return Result.Err(EXPECTATION_FAILED);
+        }
         Result.Err(value) => {
             const equal = (&value).same(expected);
             E.discard(move value);
