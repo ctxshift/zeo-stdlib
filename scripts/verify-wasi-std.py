@@ -38,6 +38,7 @@ def main() -> None:
         "WASI structured timer scope",
         "WASI timer deadline and invalid wait",
         "file stream rejects unsupported duplex mode",
+        "WASI DNS requires a network grant",
     ):
         output = run(
             zeo, "test", "package.toml", "--target", "app", "--locked",
@@ -76,6 +77,12 @@ def main() -> None:
         "--profile", "iteration",
     )
     assert "1 passed; 0 failed" in granted.stdout, granted.stdout
+    dns = run(
+        zeo, "test", "package.toml", "--target", "app", "--locked",
+        "--filter", "WASI DNS resolves", "--allow-net", "all",
+        "--profile", "iteration",
+    )
+    assert "1 passed; 0 failed" in dns.stdout, dns.stdout
     run(zeo, "build", "package.toml", "--target", "app", "--locked", "--profile", "shipping")
 
     with tempfile.TemporaryDirectory(prefix="zeo-wasi-http-backend-") as temporary:

@@ -1,8 +1,8 @@
 # WASI 0.3 library backend plan
 
 Status: Core and hosted std console/process/clock/random, structured timers,
-preopened files/directories, and file byte streams implemented; socket and HTTP
-backends planned. The
+preopened files/directories, file byte streams, and DNS implemented; TCP, UDP,
+and HTTP backends planned. The
 approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
 defines the build, WIT, host, and validation contract.
 
@@ -83,6 +83,11 @@ hosts. Command tests still use `task.poll` and `reactor.wait`; an independent
 async WIT export uses host callbacks to resume concurrent scoped timers and
 cancellation without an application pump. Timers do not provide network or
 file readiness yet.
+
+`std.dns.resolve` uses WASI name lookup and keeps the existing owned result
+iterator. The host must receive `--allow-net all`; without that grant, the
+lookup reports a native capability error. The independent command consumer
+checks both cases, buffer capacity, and result release on Windows and WSL.
 
 Keep Zeo ownership visible at the public API. WIT owned resources consume
 owners, borrowed handles stay within their scope, and streamed operations

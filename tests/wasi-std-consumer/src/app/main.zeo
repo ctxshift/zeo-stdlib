@@ -3,6 +3,68 @@ use std.reactor as reactor;
 use std.timer as timer;
 use std.time as time;
 
+async fn dns_lookup(granted: bool) -> bool {
+    match reactor.open() {
+        Result.Err(_) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            const source = std.cancel.source();
+            match await std.dns.resolve(&loop, "localhost", 0, std.cancel.token(&source)) {
+                Result.Err(failure) => { return !granted && failure.native_code != 0; }
+                Result.Ok(opened) => {
+                    var lookup = move opened;
+                    defer { _ = std.dns.release(move lookup); }
+                    if !granted { return false; }
+                    var small_backing: [u8; 2] = [0; 2];
+                    var small_allocator = std.mem.fixed(&mut small_backing);
+                    defer std.mem.end(move small_allocator);
+                    var small = std.mem.allocate_or_panic(&mut small_allocator, 2, 0);
+                    defer std.mem.release(move small);
+                    match std.dns.next(&mut lookup, &mut small) {
+                        Result.Err(failure) => {
+                            match failure.kind {
+                                std.dns.ErrorKind.InsufficientCapacity => {
+                                    if failure.required <= 2 { return false; }
+                                }
+                                _ => { return false; }
+                            }
+                        }
+                        Result.Ok(_) => { return false; }
+                    }
+                    var backing: [u8; 64] = [0; 64];
+                    var allocator = std.mem.fixed(&mut backing);
+                    defer std.mem.end(move allocator);
+                    var output = std.mem.allocate_or_panic(&mut allocator, 64, 0);
+                    defer std.mem.release(move output);
+                    match std.dns.next(&mut lookup, &mut output) {
+                        Result.Ok(address) => {
+                            match address {
+                                Option.Some(text) => { return std.text.len(text) >= 3; }
+                                Option.None => { return false; }
+                            }
+                        }
+                        Result.Err(_) => { return false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "WASI DNS requires a network grant" {
+    var slot = std.task.storage(dns_lookup);
+    const running = std.task.start(&mut slot, dns_lookup(false));
+    while !std.task.poll(&running) {}
+    try std.testing.expect(std.task.run(move running));
+}
+
+test "WASI DNS resolves and iterates addresses" {
+    var slot = std.task.storage(dns_lookup);
+    const running = std.task.start(&mut slot, dns_lookup(true));
+    while !std.task.poll(&running) {}
+    try std.testing.expect(std.task.run(move running));
+}
+
 fn preopened_file_reads() -> bool {
     match std.file.open("/input/fixture.txt", std.file.Mode.Read) {
         Result.Err(_) => { return false; }
