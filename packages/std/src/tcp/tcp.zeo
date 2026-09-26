@@ -154,14 +154,12 @@ pub async fn read_some(stream: &mut Stream, loop: &reactor.Loop,
         if std.cancel.requested(token) || expired(loop, start, timeout_ms) {
             const was_cancelled = std.cancel.requested(token);
             unsafe { code = zstd_tcp_read_cancel((*stream).native); }
-            if code != 0 {
-                var pending = read_status((*stream).native);
-                while pending.code == PENDING {
-                    await std.task.suspend();
-                    pending = read_status((*stream).native);
-                }
-                return Result.Err(error(code));
+            var pending = read_status((*stream).native);
+            while pending.code == PENDING {
+                await std.task.suspend();
+                pending = read_status((*stream).native);
             }
+            if code != 0 { return Result.Err(error(code)); }
             if was_cancelled { return Result.Err(cancelled()); }
             return Result.Err(timed_out());
         }

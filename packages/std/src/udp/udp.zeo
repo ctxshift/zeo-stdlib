@@ -147,14 +147,12 @@ pub async fn receive_from(socket: &mut Socket, loop: &reactor.Loop,
         if std.cancel.requested(token) || expired(loop, start, timeout_ms) {
             const was_cancelled = std.cancel.requested(token);
             unsafe { code = zstd_udp_receive_cancel((*socket).native); }
-            if code != 0 {
-                var pending = receive_status((*socket).native, &mut *sender, sender_capacity);
-                while pending.code == PENDING {
-                    await std.task.suspend();
-                    pending = receive_status((*socket).native, &mut *sender, sender_capacity);
-                }
-                return Result.Err(error(code));
+            var pending = receive_status((*socket).native, &mut *sender, sender_capacity);
+            while pending.code == PENDING {
+                await std.task.suspend();
+                pending = receive_status((*socket).native, &mut *sender, sender_capacity);
             }
+            if code != 0 { return Result.Err(error(code)); }
             if was_cancelled { return Result.Err(cancelled()); }
             return Result.Err(timed_out());
         }

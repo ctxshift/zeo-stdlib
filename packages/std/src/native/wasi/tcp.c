@@ -261,7 +261,7 @@ int32_t zstd_tcp_read_cancel(ZTcp *socket) {
     uint32_t status = sockets_stream_u8_cancel_read(socket->reader);
     if (status == WASIP3_WAITABLE_STATUS_BLOCKED) {
         zstd_wasi_waitable_rejoin(socket->read_wait);
-        return EBUSY;
+        return 0;
     }
     else read_done(socket, status);
     return 0;

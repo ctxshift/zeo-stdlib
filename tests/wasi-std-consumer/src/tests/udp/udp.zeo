@@ -1,0 +1,183 @@
+use std;
+use std.reactor as reactor;
+use std.udp as udp;
+
+fn receive(loop: &reactor.Loop, socket: &mut udp.Socket,
+    sender_port: u16, timeout_ms: u64, token: CancelToken) -> bool {
+    var data_backing: [u8; 8] = [0; 8];
+    var data_allocator = std.mem.fixed(&mut data_backing);
+    defer std.mem.end(move data_allocator);
+    var data = std.mem.allocate_or_panic(&mut data_allocator, 8, 0);
+    defer std.mem.release(move data);
+    var host_backing: [u8; 64] = [0; 64];
+    var host_allocator = std.mem.fixed(&mut host_backing);
+    defer std.mem.end(move host_allocator);
+    var host = std.mem.allocate_or_panic(&mut host_allocator, 64, 0);
+    defer std.mem.release(move host);
+    var slot = std.task.storage(udp.receive_from);
+    const waiting = std.task.start(&mut slot,
+        udp.receive_from(&mut *socket, loop, &mut data, &mut host, timeout_ms, token));
+    while !std.task.poll(&waiting) { _ = reactor.wait(loop, 25); }
+    match std.task.run(move waiting) {
+        Result.Ok(packet) => {
+            const bytes = std.mem.slice(&data);
+            const sender = std.mem.slice(&host);
+            return packet.count == 4 && bytes[0] == b'p' && bytes[1] == b'i' &&
+                bytes[2] == b'n' && bytes[3] == b'g' && packet.sender_port == sender_port &&
+                packet.sender_length == 9 && sender[0] == b'1' && sender[1] == b'2' &&
+                sender[2] == b'7' && sender[3] == b'.' && sender[4] == b'0' &&
+                sender[5] == b'.' && sender[6] == b'0' && sender[7] == b'.' && sender[8] == b'1';
+        }
+        Result.Err(failure) => { return false; }
+    }
+}
+
+fn exchange() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            match udp.bind(&loop, "127.0.0.1", 0) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(receiver) => {
+                    var server = move receiver;
+                    defer { _ = udp.close(move server); }
+                    match udp.bind(&loop, "127.0.0.1", 0) {
+                        Result.Err(failure) => { return false; }
+                        Result.Ok(sender) => {
+                            var client = move sender;
+                            defer { _ = udp.close(move client); }
+                            const source = std.cancel.source();
+                            const token = std.cancel.token(&source);
+                            var slot = std.task.storage(udp.send_to);
+                            const sending = std.task.start(&mut slot,
+                                udp.send_to(&mut client, &loop, "127.0.0.1",
+                                    udp.local_port(&server), std.text.bytes("ping"), 1000, token));
+                            while !std.task.poll(&sending) { _ = reactor.wait(&loop, 25); }
+                            match std.task.run(move sending) {
+                                Result.Err(failure) => { return false; }
+                                Result.Ok(count) => {
+                                    if count != 4 { return false; }
+                                    return receive(&loop, &mut server, udp.local_port(&client), 1000, token);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn receive_error(cancel: bool) -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            match udp.bind(&loop, "127.0.0.1", 0) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(opened) => {
+                    var socket = move opened;
+                    defer { _ = udp.close(move socket); }
+                    var data_backing: [u8; 8] = [0; 8];
+                    var data_allocator = std.mem.fixed(&mut data_backing);
+                    defer std.mem.end(move data_allocator);
+                    var data = std.mem.allocate_or_panic(&mut data_allocator, 8, 0);
+                    defer std.mem.release(move data);
+                    var host_backing: [u8; 64] = [0; 64];
+                    var host_allocator = std.mem.fixed(&mut host_backing);
+                    defer std.mem.end(move host_allocator);
+                    var host = std.mem.allocate_or_panic(&mut host_allocator, 64, 0);
+                    defer std.mem.release(move host);
+                    const source = std.cancel.source();
+                    const token = std.cancel.token(&source);
+                    var slot = std.task.storage(udp.receive_from);
+                    const waiting = std.task.start(&mut slot,
+                        udp.receive_from(&mut socket, &loop, &mut data, &mut host, 20, token));
+                    var ready = std.task.poll(&waiting);
+                    if cancel { std.cancel.request(&source); }
+                    while !ready {
+                        _ = reactor.wait(&loop, 25);
+                        ready = std.task.poll(&waiting);
+                    }
+                    match std.task.run(move waiting) {
+                        Result.Ok(packet) => { return false; }
+                        Result.Err(failure) => {
+                            match failure.kind {
+                                udp.ErrorKind.Cancelled => { return cancel; }
+                                udp.ErrorKind.Timeout => { return !cancel; }
+                                _ => { return false; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn invalid_address() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            match udp.bind(&loop, "invalid", 0) {
+                Result.Ok(socket) => { _ = udp.close(move socket); return false; }
+                Result.Err(failure) => {
+                    match failure.kind {
+                        udp.ErrorKind.InvalidAddress => { return true; }
+                        _ => { return false; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn insufficient_sender_storage() -> bool {
+    match reactor.open() {
+        Result.Err(failure) => { return false; }
+        Result.Ok(loop) => {
+            defer { _ = reactor.close(move loop); }
+            match udp.bind(&loop, "127.0.0.1", 0) {
+                Result.Err(failure) => { return false; }
+                Result.Ok(opened) => {
+                    var socket = move opened;
+                    defer { _ = udp.close(move socket); }
+                    var data_backing: [u8; 1] = [0; 1];
+                    var data_allocator = std.mem.fixed(&mut data_backing);
+                    defer std.mem.end(move data_allocator);
+                    var data = std.mem.allocate_or_panic(&mut data_allocator, 1, 0);
+                    defer std.mem.release(move data);
+                    var host_backing: [u8; 1] = [0; 1];
+                    var host_allocator = std.mem.fixed(&mut host_backing);
+                    defer std.mem.end(move host_allocator);
+                    var host = std.mem.allocate_or_panic(&mut host_allocator, 1, 0);
+                    defer std.mem.release(move host);
+                    const source = std.cancel.source();
+                    const token = std.cancel.token(&source);
+                    var slot = std.task.storage(udp.receive_from);
+                    const waiting = std.task.start(&mut slot,
+                        udp.receive_from(&mut socket, &loop, &mut data, &mut host, 10, token));
+                    match std.task.run(move waiting) {
+                        Result.Ok(packet) => { return false; }
+                        Result.Err(failure) => {
+                            match failure.kind {
+                                udp.ErrorKind.InsufficientCapacity => { return true; }
+                                _ => { return false; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "UDP sends a datagram to a bound local socket" { try std.testing.expect(exchange()); }
+test "UDP receive timeout is typed" { try std.testing.expect(receive_error(false)); }
+test "UDP cancellation releases borrowed buffers" { try std.testing.expect(receive_error(true)); }
+test "UDP rejects invalid numeric addresses" { try std.testing.expect(invalid_address()); }
+test "UDP checks sender storage before consuming a datagram" {
+    try std.testing.expect(insufficient_sender_storage());
+}

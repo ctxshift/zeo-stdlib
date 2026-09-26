@@ -94,6 +94,17 @@ def main() -> None:
         success=False,
     )
     assert "FAIL test_tcp::TCP listener binds an ephemeral port" in denied_tcp.stdout
+    udp = run(
+        zeo, "test", "package.toml", "--target", "test_udp", "--locked",
+        "--allow-net", "all", "--profile", "iteration",
+    )
+    assert "5 passed; 0 failed" in udp.stdout, udp.stdout
+    denied_udp = run(
+        zeo, "test", "package.toml", "--target", "test_udp", "--locked",
+        "--filter", "UDP sends a datagram", "--profile", "iteration",
+        success=False,
+    )
+    assert "FAIL test_udp::UDP sends a datagram" in denied_udp.stdout
     run(zeo, "build", "package.toml", "--target", "app", "--locked", "--profile", "shipping")
 
     with tempfile.TemporaryDirectory(prefix="zeo-wasi-http-backend-") as temporary:

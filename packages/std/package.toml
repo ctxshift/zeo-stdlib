@@ -1,7 +1,7 @@
 manifest-version = 1
 common-sources = ["src/native/console.c"]
 native-sources = ["src/native/process.c", "src/native/random.c", "src/native/file.c", "src/native/file_stream.c", "src/native/filesystem.c", "src/native/testing.c", "src/native/reactor.c"]
-wasi-sources = ["src/native/file.c", "src/native/wasi/file_stream.c", "src/native/wasi/filesystem.c", "src/native/wasi/process.c", "src/native/wasi/random.c", "src/native/wasi/time.c", "src/native/wasi/reactor.c", "src/native/wasi/dns.c", "src/native/wasi/tcp.c"]
+wasi-sources = ["src/native/file.c", "src/native/wasi/file_stream.c", "src/native/wasi/filesystem.c", "src/native/wasi/process.c", "src/native/wasi/random.c", "src/native/wasi/time.c", "src/native/wasi/reactor.c", "src/native/wasi/dns.c", "src/native/wasi/tcp.c", "src/native/wasi/udp.c"]
 
 [native-assets.windows-x64]
 link-inputs = ["src/native/assets/windows-x64/libuv.lib"]
