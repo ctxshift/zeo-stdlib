@@ -1,16 +1,19 @@
 # Independent WASI consumer acceptance
 
 On Windows x64 and WSL Linux x64, a fresh `zeo init --template wasi-command`
-project fetched the private Core and std 0.2.1 archives through the default
+project fetched the private Core and std 0.2.2 archives through the default
 GitHub Releases path. Both hosts then passed `zeo run --locked`, `zeo test
 --locked` (one named guest test), and `zeo build --profile shipping --locked`.
 The package versions, source identities, and content hashes are pinned in each
 fresh project's `package.lock`; the release archive hashes are in the
-[preview release record](releases/0.2.1-std-preview.md).
+[preview release record](releases/0.2.2-wasi-preview.md).
 
 The independent [std consumer](../tests/wasi-std-consumer/package.toml) passed
 its guest checks, iteration and shipping builds, and explicit grant/denial
-checks on both hosts using the same Zeo 0.2.0 compiler and wasi-sdk 34.0,
+checks on both hosts before the version-only move from Core/std 0.2.1 to
+0.2.2. The refreshed locked 0.2.2 consumer then ran on both hosts; the full
+grant/denial suite has not been repeated against the renamed version. The
+checks used Zeo 0.2.0, wasi-sdk 34.0,
 Wasmtime 49.0.1, wasm-tools 1.259.0, and wit-bindgen 0.62.0. It exercises
 process inputs, clocks, random bytes, timers and cancellation, preopened files,
 file streams and terminal errors, DNS, TCP, and UDP. Its `package.lock` fixes

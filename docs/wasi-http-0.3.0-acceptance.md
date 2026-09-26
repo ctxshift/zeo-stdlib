@@ -41,3 +41,7 @@ The service package depends on Core and imports no filesystem or outbound HTTP
 client interface. The outbound package uses WASI HTTP rather than linked
 libcurl. This record certifies 0.3.0 HTTP behavior; the broader WASI library
 epic also tracks the separate 0.3.1 gate.
+
+The linked path lockfiles were subsequently refreshed for the version-only
+Core/std 0.2.2 preview. The full HTTP runs above used 0.2.1; both refreshed
+HTTP consumer lockfiles typechecked on Windows and WSL after the version move.
