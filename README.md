@@ -7,6 +7,8 @@ HTTPS client backed by pinned native assets. The [Core API](docs/core-api.md)
 covers portable text, bytes, numbers, paths, and URLs.
 The [library code and test review](docs/library-code-quality.md) records the
 current cleanup and compiler features needed for clearer source and tests.
+The [import guide](docs/imports.md) maps portable Core, hosted std, and HTTP
+names to their manifest dependencies.
 
 For a new application, run `zeo init DIRECTORY`, enter the directory, then run
 `zeo fetch package.toml`. While this repository is private, install GitHub CLI
