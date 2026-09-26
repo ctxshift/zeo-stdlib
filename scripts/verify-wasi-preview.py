@@ -25,7 +25,6 @@ def main() -> None:
         base = Path(directory)
         registry = base / "registry"
         project = base / "project"
-        (project / "src/app").mkdir(parents=True)
         for name, version, archive in (
             ("zeo-core", "0.2.1", args.core_archive),
             ("zeo-std", "0.2.1", args.std_archive),
@@ -33,23 +32,9 @@ def main() -> None:
             destination = registry / "zeo" / name / f"{version}.tar.gz"
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(archive, destination)
-        (project / "package.toml").write_text(
-            'manifest-version = 1\n[package]\nname = "wasi-preview"\n'
-            'version = "0.1.0"\nsource-root = "src"\n'
-            '[dependencies]\nstd = { registry = "zeo", '
-            'package = "zeo-std", version = "0.2.1" }\n'
-            '[targets.app]\nkind = "component"\nroot-module = "app"\n'
-            'world = "wasi:cli/command@0.3.0"\n', encoding="utf-8",
-        )
-        (project / "src/app/main.zeo").write_text(
-            'use std;\nfn main() -> i32 {\n'
-            '    match std.console.println("WASI preview works") {\n'
-            '        Result.Ok => { return 0; }\n'
-            '        Result.Err(_) => { return 1; }\n'
-            '    }\n}\n'
-            'test "std preview" { try std.testing.expect(true); }\n',
-            encoding="utf-8",
-        )
+        subprocess.run([str(args.zeo), "init", str(project), "--template",
+                        "wasi-command"], check=True)
+        assert 'version = "0.2.1"' in (project / "package.toml").read_text()
 
         class Handler(SimpleHTTPRequestHandler):
             def __init__(self, *positional, **keywords):
@@ -74,7 +59,7 @@ def main() -> None:
             finally:
                 server.shutdown()
                 worker.join()
-        assert "WASI preview works" in run("run", "--locked")
+        assert "Hello from Zeo WASI!" in run("run", "--locked")
         assert "1 passed; 0 failed" in run("test", "--locked")
         run("build", "--profile", "shipping", "--locked")
         print("WASI std preview fetch, run, test, and shipping build passed")
