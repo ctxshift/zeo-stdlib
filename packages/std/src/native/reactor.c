@@ -319,6 +319,10 @@ ZOpen zstd_tcp_connect(ZLoop *loop, const uint8_t *host, uintptr_t length, uint1
 }
 
 int32_t zstd_tcp_connect_status(ZSocket *socket) { return socket->connect_status; }
+int32_t zstd_tcp_connect_cancel(ZSocket *socket) {
+    if (socket->connect_status == ZSTD_PENDING) (void)uv_cancel((uv_req_t *)&socket->connect);
+    return 0;
+}
 
 static void read_alloc(uv_handle_t *handle, size_t suggested, uv_buf_t *result) {
     ZSocket *socket = handle->data;

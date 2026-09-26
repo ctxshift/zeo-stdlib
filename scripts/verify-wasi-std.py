@@ -83,6 +83,17 @@ def main() -> None:
         "--profile", "iteration",
     )
     assert "1 passed; 0 failed" in dns.stdout, dns.stdout
+    tcp = run(
+        zeo, "test", "package.toml", "--target", "test_tcp", "--locked",
+        "--allow-net", "all", "--profile", "iteration",
+    )
+    assert "4 passed; 0 failed" in tcp.stdout, tcp.stdout
+    denied_tcp = run(
+        zeo, "test", "package.toml", "--target", "test_tcp", "--locked",
+        "--filter", "TCP listener binds an ephemeral port", "--profile", "iteration",
+        success=False,
+    )
+    assert "FAIL test_tcp::TCP listener binds an ephemeral port" in denied_tcp.stdout
     run(zeo, "build", "package.toml", "--target", "app", "--locked", "--profile", "shipping")
 
     with tempfile.TemporaryDirectory(prefix="zeo-wasi-http-backend-") as temporary:

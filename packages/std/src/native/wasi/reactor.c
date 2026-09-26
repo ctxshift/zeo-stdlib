@@ -9,10 +9,15 @@ extern bool zeo_wit_register_subtask(uint32_t, void (*)(void *, uint32_t), void 
 extern void zeo_wit_unregister_subtask(uint32_t) __attribute__((weak));
 extern void zeo_wit_detach_subtask(uint32_t) __attribute__((weak));
 extern void zeo_wit_rejoin_subtask(uint32_t) __attribute__((weak));
+extern bool zeo_wit_register_waitable(uint32_t, uint32_t, void (*)(void *, uint32_t), void (*)(void *), void *) __attribute__((weak));
+extern void zeo_wit_unregister_waitable(uint32_t) __attribute__((weak));
+extern void zeo_wit_detach_waitable(uint32_t) __attribute__((weak));
+extern void zeo_wit_rejoin_waitable(uint32_t) __attribute__((weak));
 
 enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000 };
 typedef struct ZLoop ZLoop;
 typedef struct ZTimer ZTimer;
+typedef struct ZWait ZWait;
 typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
 
 struct ZTimer {
@@ -26,7 +31,59 @@ struct ZTimer {
 struct ZLoop {
     wasip3_waitable_set_t set;
     ZTimer *timers;
+    ZWait *waits;
 };
+
+struct ZWait {
+    ZWait *next;
+    ZLoop *loop;
+    uint32_t handle;
+    uint32_t event;
+    void (*complete)(void *, uint32_t);
+    void *context;
+    bool registered;
+};
+
+void *zstd_wasi_waitable_register(ZLoop *loop, uint32_t handle, uint32_t event,
+                                  void (*complete)(void *, uint32_t),
+                                  void (*cancel)(void *), void *context) {
+    ZWait *wait = calloc(1, sizeof(*wait));
+    if (!wait) return NULL;
+    wait->loop = loop;
+    wait->handle = handle;
+    wait->event = event;
+    wait->complete = complete;
+    wait->context = context;
+    wait->registered = zeo_wit_register_waitable &&
+        zeo_wit_register_waitable(handle, event, complete, cancel, context);
+    if (!wait->registered) wasip3_waitable_join(handle, loop->set);
+    wait->next = loop->waits;
+    loop->waits = wait;
+    return wait;
+}
+
+void zstd_wasi_waitable_unregister(ZWait *wait) {
+    if (!wait) return;
+    ZWait **slot = &wait->loop->waits;
+    while (*slot && *slot != wait) slot = &(*slot)->next;
+    if (!*slot) abort();
+    *slot = wait->next;
+    wasip3_waitable_join(wait->handle, 0);
+    if (wait->registered) zeo_wit_unregister_waitable(wait->handle);
+    free(wait);
+}
+
+void zstd_wasi_waitable_detach(ZWait *wait) {
+    if (!wait) return;
+    if (wait->registered) zeo_wit_detach_waitable(wait->handle);
+    else wasip3_waitable_join(wait->handle, 0);
+}
+
+void zstd_wasi_waitable_rejoin(ZWait *wait) {
+    if (!wait) return;
+    if (wait->registered) zeo_wit_rejoin_waitable(wait->handle);
+    else wasip3_waitable_join(wait->handle, wait->loop->set);
+}
 
 static uint64_t milliseconds(void) {
     return monotonic_clock_now() / 1000000;
@@ -50,6 +107,12 @@ uint64_t zstd_loop_poll_time(ZLoop *loop) {
 }
 
 static void complete(ZLoop *loop, wasip3_event_t event) {
+    for (ZWait *wait = loop->waits; wait; wait = wait->next) {
+        if (wait->handle == event.waitable && wait->event == event.event) {
+            wait->complete(wait->context, event.code);
+            return;
+        }
+    }
     if (event.event != WASIP3_EVENT_SUBTASK) return;
     for (ZTimer *timer = loop->timers; timer; timer = timer->next) {
         if (timer->task == event.waitable && timer->status == ZSTD_PENDING) {
@@ -102,7 +165,7 @@ int32_t zstd_loop_wait(ZLoop *loop, uint64_t maximum_ms) {
 }
 
 int32_t zstd_loop_close(ZLoop *loop) {
-    if (loop->timers) return EBUSY;
+    if (loop->timers || loop->waits) return EBUSY;
     wasip3_waitable_set_drop(loop->set);
     free(loop);
     return 0;

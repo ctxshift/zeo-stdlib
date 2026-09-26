@@ -9,6 +9,7 @@ extern C fn zstd_tcp_accept(listener: RawPointer) -> NativeOpen;
 extern C fn zstd_tcp_connect(loop: RawPointer, host: RawPointer,
     length: usize, port: u16) -> NativeOpen;
 extern C fn zstd_tcp_connect_status(handle: RawPointer) -> i32;
+extern C fn zstd_tcp_connect_cancel(handle: RawPointer) -> i32;
 extern C fn zstd_tcp_read_begin(handle: RawPointer, target: RawPointer, length: usize) -> i32;
 extern C fn zstd_tcp_read_status(handle: RawPointer) -> NativeIo;
 extern C fn zstd_tcp_read_cancel(handle: RawPointer) -> i32;
@@ -123,6 +124,8 @@ pub async fn connect(loop: &reactor.Loop, host: Text, port: u16,
         }
         if std.cancel.requested(token) || expired(loop, start, timeout_ms) {
             const was_cancelled = std.cancel.requested(token);
+            unsafe { _ = zstd_tcp_connect_cancel(opened.handle); }
+            while connect_status(opened.handle) == PENDING { await std.task.suspend(); }
             const close_code = close_native(opened.handle);
             if was_cancelled { return Result.Err(cancelled()); }
             return Result.Err(timed_out());

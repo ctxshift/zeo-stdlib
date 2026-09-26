@@ -12,3 +12,9 @@ std = { path = "../../packages/std" }
 kind = "component"
 root-module = "app"
 world = "wasi:cli/command@0.3.0"
+
+[targets.test_tcp]
+kind = "component"
+root-module = "tests.tcp"
+world = "wasi:cli/command@0.3.0"
+integration-test = true
