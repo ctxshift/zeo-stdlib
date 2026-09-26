@@ -26,8 +26,10 @@ disconnects, cancellation, and the outbound capability gate. Those consumers
 use local path packages. The published HTTP 0.2.0 archive does not contain the
 WASI backend; publication needs a new package version.
 
-The 0.3.1 consumer gate remains open. The pinned wasi-sdk 34 command startup
-object exports `wasi:cli/run@0.3.0`, so an exact 0.3.1 command cannot yet pass.
-The compiler's official 0.3.1 WIT packages resolve offline, but they do not
-change that startup export. A compatible SDK/sysroot and two-host command and
-service runs are required before this document can certify 0.3.1.
+The independent std consumer now selects `wasi:cli/command@0.3.1` for its app,
+TCP, and UDP targets. Its complete `verify-wasi-std.py` run passed on Windows
+x64 and WSL Linux x64: guest tests, explicit grant and denial checks, and a
+shipping build. The run used Zeo's hash-checked SDK 34 command startup patch;
+the inspected std component imports and exports exact 0.3.1 interfaces.
+An unchanged `wasi:cli/command@0.3.0` command also builds and runs on both
+hosts. The WASI HTTP service has a separate acceptance gate.

@@ -94,7 +94,7 @@ grant denial, concurrent timers, cancellation, and a shipping build. File
 streams and terminal errors are covered there and by
 `python scripts/verify-wasi-file-export.py --zeo PATH_TO_ZEO`.
 The [consumer acceptance record](docs/wasi-consumer-acceptance.md) covers the
-0.3.0 two-host checks and the remaining 0.3.1 gate; see the
+0.3.0 compatibility checks and the 0.3.1 two-host std consumer gate; see the
 [backend plan](docs/wasi-backends.md) for the target boundary.
 The [portable std consumer](tests/portable-std-consumer/package.toml) uses one
 Zeo source for a host executable and a WASI component. Run
