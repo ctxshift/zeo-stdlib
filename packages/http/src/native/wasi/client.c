@@ -66,18 +66,26 @@ static int finish_future_write(command_waitable_set_t set, uint32_t writer,
     return COMMAND_WAITABLE_STATE(status) == COMMAND_WAITABLE_COMPLETED ? 0 : CANCELLED;
 }
 
-static int https_url(const uint8_t *url, uintptr_t length,
-                     command_string_t *authority, command_string_t *path,
-                     uint8_t **owned_path) {
+static int http_url(const uint8_t *url, uintptr_t length,
+                    command_string_t *authority, command_string_t *path,
+                    wasi_http_types_scheme_t *scheme, uint8_t **owned_path) {
     *owned_path = NULL;
-    if (url == NULL || length < 9 || memcmp(url, "https://", 8) != 0 ||
-        memchr(url, 0, length) != NULL) return INVALID_INPUT;
-    size_t end = 8;
+    if (url == NULL || length < 8 || memchr(url, 0, length) != NULL)
+        return INVALID_INPUT;
+    size_t prefix;
+    if (memcmp(url, "https://", 8) == 0) {
+        prefix = 8;
+        scheme->tag = WASI_HTTP_TYPES_SCHEME_HTTPS;
+    } else if (memcmp(url, "http://", 7) == 0) {
+        prefix = 7;
+        scheme->tag = WASI_HTTP_TYPES_SCHEME_HTTP;
+    } else return INVALID_INPUT;
+    size_t end = prefix;
     while (end < length && url[end] != '/' && url[end] != '?' && url[end] != '#') end++;
-    if (end == 8 || (end < length && url[end] == '#')) return INVALID_INPUT;
-    for (size_t i = 8; i < end; i++) if (url[i] == '@') return INVALID_INPUT;
-    authority->ptr = (uint8_t *)url + 8;
-    authority->len = end - 8;
+    if (end == prefix || (end < length && url[end] == '#')) return INVALID_INPUT;
+    for (size_t i = prefix; i < end; i++) if (url[i] == '@') return INVALID_INPUT;
+    authority->ptr = (uint8_t *)url + prefix;
+    authority->len = end - prefix;
     static uint8_t slash[] = "/";
     path->ptr = end == length ? slash : (uint8_t *)url + end;
     path->len = end == length ? 1 : length - end;
@@ -184,7 +192,9 @@ static int request_start(Request *request) {
     if (request->sent) return 0;
     command_string_t authority, path;
     uint8_t *owned_path;
-    int code = https_url(request->url, request->url_length, &authority, &path, &owned_path);
+    wasi_http_types_scheme_t scheme = {0};
+    int code = http_url(request->url, request->url_length,
+                        &authority, &path, &scheme, &owned_path);
     if (code != 0) return code;
     wasi_http_types_own_request_options_t options =
         wasi_http_types_constructor_request_options();
@@ -210,7 +220,6 @@ static int request_start(Request *request) {
     request->completion = outgoing.f1;
     request->completion_open = 1;
     wasi_http_types_borrow_request_t borrowed = wasi_http_types_borrow_request(outgoing.f0);
-    wasi_http_types_scheme_t scheme = {.tag = WASI_HTTP_TYPES_SCHEME_HTTPS};
     static const uint8_t methods[] = {
         WASI_HTTP_TYPES_METHOD_GET, WASI_HTTP_TYPES_METHOD_HEAD,
         WASI_HTTP_TYPES_METHOD_POST, WASI_HTTP_TYPES_METHOD_PUT,
@@ -259,7 +268,8 @@ HttpOpen zstd_http_begin(const uint8_t *url, uintptr_t length, int32_t timeout_m
         return (HttpOpen){NULL, INVALID_INPUT, 0, 0};
     command_string_t authority, path;
     uint8_t *owned_path;
-    int code = https_url(url, length, &authority, &path, &owned_path);
+    wasi_http_types_scheme_t scheme = {0};
+    int code = http_url(url, length, &authority, &path, &scheme, &owned_path);
     free(owned_path);
     if (code != 0) return (HttpOpen){NULL, code, 0, 0};
     Request *request = calloc(1, sizeof(*request));

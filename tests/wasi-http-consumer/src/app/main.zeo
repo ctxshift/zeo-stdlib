@@ -114,11 +114,32 @@ export C fn http_command_main() -> i32 {
         Result.Err(error) => { if error.native_code != -5 { return 30; } }
         Result.Ok(incoming) => { _ = client.close(move incoming); return 31; }
     }
+    match client.open_cookie_jar() {
+        Result.Err(error) => { if error.native_code != -5 { return 35; } }
+        Result.Ok(jar) => { _ = client.close_cookie_jar(move jar); return 36; }
+    }
     match client.begin(client.open(), "https://example.com/", 5000,
         client.Method.Get) {
         Result.Err(_) => { return 32; }
         Result.Ok(outbound) => {
-            match client.finish(move outbound) {
+            var request = move outbound;
+            match client.redirects(&mut request, 3) {
+                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 37; } }
+                Result.Ok => { _ = client.close_request(move request); return 38; }
+            }
+            match client.proxy_system(&mut request) {
+                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 39; } }
+                Result.Ok => { _ = client.close_request(move request); return 40; }
+            }
+            match client.decompress(&mut request, true) {
+                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 41; } }
+                Result.Ok => { _ = client.close_request(move request); return 42; }
+            }
+            match client.identity_store(&mut request, "missing") {
+                Result.Err(error) => { if error.native_code != -5 { _ = client.close_request(move request); return 43; } }
+                Result.Ok => { _ = client.close_request(move request); return 44; }
+            }
+            match client.finish(move request) {
                 Result.Err(_) => { return 33; }
                 Result.Ok(incoming) => {
                     if incoming.status != 200 { _ = client.close(move incoming); return 34; }

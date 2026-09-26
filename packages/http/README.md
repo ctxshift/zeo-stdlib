@@ -86,7 +86,8 @@ The WASI Preview 3 backend uses `wasi:http/client@0.3.0` through the
 `wit-bindings = "native"` in the target, then provide a WIT C command entry
 point through `wasi-sources`; [the independent consumer](../../tests/wasi-http-consumer/package.toml)
 shows the full manifest. Run it with `zeo run --allow-net all` to grant outbound
-HTTP. The backend supports verified HTTPS GET and standard methods through
+HTTP. The backend supports verified HTTPS and explicit HTTP URLs with standard
+methods through
 `begin`/`header`/`write_some`/`finish`, with streamed upload and download,
 stage timeouts, and early close. The request completion future remains owned
 through response EOF so a successful partial write cannot silently truncate
@@ -102,3 +103,7 @@ python scripts/verify-wasi-http.py --zeo PATH_TO_ZEO
 
 This verification reaches `https://example.com/`, so it requires internet
 access. The WASI path links no libcurl or other host HTTP archives.
+`python scripts/verify-wasi-http-error.py --zeo PATH_TO_ZEO` starts a local
+HTTP fixture that sends five bytes and breaks its declared body length. It
+checks that the guest reports a terminal body error after those bytes rather
+than treating the truncated response as clean EOF.

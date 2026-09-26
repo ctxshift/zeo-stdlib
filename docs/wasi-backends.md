@@ -97,6 +97,10 @@ dropping that future early can truncate a streamed upload. Early close reports
 an incomplete body to the host. Native-only client policy controls return the
 explicit unsupported code. The independent consumer and grant check run with
 `python scripts/verify-wasi-http.py --zeo PATH`.
+Explicit `http://` URLs are also supported for local services. A separate
+two-host fixture deliberately truncates an HTTP body and verifies that the
+guest sees the terminal error after its first bytes;
+run `python scripts/verify-wasi-http-error.py --zeo PATH`.
 
 The separate `zeo-http-service` package holds the WASI 0.3 handler adapter.
 It depends on portable Core, so a service component does not inherit hosted

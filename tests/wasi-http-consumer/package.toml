@@ -15,3 +15,9 @@ kind = "component"
 root-module = "app"
 world = "zeo:http/command@0.3.0"
 wit-bindings = "native"
+
+[targets.error]
+kind = "component"
+root-module = "error"
+world = "zeo:http/command@0.3.0"
+wit-bindings = "native"

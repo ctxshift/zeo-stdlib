@@ -32,7 +32,7 @@ const INVALID_INPUT_CODE: i32 = -1;
 const SCRATCH_CAPACITY: usize = 4096;
 const MAX_TEXT_BYTES: usize = SCRATCH_CAPACITY - 1;
 const HEADER_CAPACITY: usize = 8192;
-const HTTPS_URL_MIN_LENGTH: usize = 9;
+const HTTP_URL_MIN_LENGTH: usize = 8;
 pub enum Method { Get, Head, Post, Put, Patch, Delete, Options }
 pub resource struct Client { marker: i32 }
 pub resource struct CookieJar { native: RawPointer }
@@ -85,7 +85,7 @@ fn prepare(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     unsafe { std.ownership.assume_released(move client); }
     const source = std.text.bytes(url);
     const ca_source = std.text.bytes(ca_file);
-    if std.mem.len(source) < HTTPS_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
+    if std.mem.len(source) < HTTP_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
         return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var url_storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
@@ -325,7 +325,7 @@ fn start(client: Client, url: Text, timeout_ms: i32, ca_file: Text,
     unsafe { std.ownership.assume_released(move client); }
     const source = std.text.bytes(url);
     const ca_source = std.text.bytes(ca_file);
-    if std.mem.len(source) < HTTPS_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
+    if std.mem.len(source) < HTTP_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
         return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
     }
     var url_storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
