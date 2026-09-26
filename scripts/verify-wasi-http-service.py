@@ -42,14 +42,18 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", default="zeo")
     parser.add_argument("--profile", choices=("iteration", "shipping"), default="iteration")
+    parser.add_argument("--version", choices=("0.3.0", "0.3.1"), default="0.3.0")
     args = parser.parse_args()
     zeo = args.zeo
+    global PROJECT
+    if args.version == "0.3.1":
+        PROJECT = PROJECT.with_name("wasi-http-service-consumer-031")
     run(zeo, "check", "package.toml", "--target", "app", "--locked")
     run(zeo, "build", "package.toml", "--target", "app", "--profile",
         args.profile, "--locked")
     imports = run(zeo, "component", "inspect", "package.toml", "--target", "app")
-    assert "wasi:http/handler@0.3.0" in imports, imports
-    assert "wasi:http/client@0.3.0" not in imports, imports
+    assert f"wasi:http/handler@{args.version}" in imports, imports
+    assert f"wasi:http/client@{args.version}" not in imports, imports
     port, stop_port = free_port(), free_port()
     server = subprocess.Popen(
         [zeo, "serve", "build/app.wasm", "--addr", f"127.0.0.1:{port}",

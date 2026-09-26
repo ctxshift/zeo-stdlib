@@ -32,4 +32,22 @@ x64 and WSL Linux x64: guest tests, explicit grant and denial checks, and a
 shipping build. The run used Zeo's hash-checked SDK 34 command startup patch;
 the inspected std component imports and exports exact 0.3.1 interfaces.
 An unchanged `wasi:cli/command@0.3.0` command also builds and runs on both
-hosts. The WASI HTTP service has a separate acceptance gate.
+hosts.
+
+The locked [HTTP client](../tests/wasi-http-consumer-031/package.toml) and
+[HTTP service](../tests/wasi-http-service-consumer-031/package.toml) consumers
+select exact 0.3.1 worlds. On 2026-09-26, Windows x64 and WSL Linux x64 passed
+`verify-wasi-http.py`, `verify-wasi-http-error.py`, and
+`verify-wasi-http-service.py` with `--version 0.3.1` in both `iteration` and
+`shipping` profiles. The same client and service checks passed with
+`--version 0.3.0`. They cover locked check/build, outbound grant denial,
+streamed upload/download, terminal body errors, 24 concurrent service
+requests, disconnects, and cancellation. Run each script from the Chalk
+toolchain task (`mise run toolchain -- python PATH_TO_SCRIPT ...`).
+The local Core/std/HTTP identities are pinned in the four consumer lockfiles.
+The 0.3.1 WIT archive SHA-256 is
+`319d0eacc2d7abb8d5ccc44ac0e5c0d1ea0ebd8098ec83569aced46dbf9eb3e8`;
+the 0.3.0 identity is in the linked HTTP record. The runs used Zeo 0.2.0,
+wasi-sdk 34.0 with Zeo's pinned 0.3.1 startup patch, Wasmtime 49.0.1,
+wasm-tools 1.259.0, and wit-bindgen 0.62.0. The client echo check needs
+internet; the service and terminal-error checks run locally.

@@ -37,8 +37,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", default="zeo")
     parser.add_argument("--profile", choices=("iteration", "shipping"), default="iteration")
+    parser.add_argument("--version", choices=("0.3.0", "0.3.1"), default="0.3.0")
     args = parser.parse_args()
     zeo = args.zeo
+    global PROJECT
+    if args.version == "0.3.1":
+        PROJECT = PROJECT.with_name("wasi-http-consumer-031")
     for args in (("check", "package.toml", "--target", "error", "--locked"),
                  ("build", "package.toml", "--target", "error", "--profile",
                   args.profile, "--locked")):

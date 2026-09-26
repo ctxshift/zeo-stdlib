@@ -25,14 +25,18 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", default="zeo")
     parser.add_argument("--profile", choices=("iteration", "shipping"), default="iteration")
+    parser.add_argument("--version", choices=("0.3.0", "0.3.1"), default="0.3.0")
     args = parser.parse_args()
     zeo = args.zeo
+    global PROJECT
+    if args.version == "0.3.1":
+        PROJECT = PROJECT.with_name("wasi-http-consumer-031")
 
     run(zeo, "check", "package.toml", "--target", "app", "--locked")
     run(zeo, "build", "package.toml", "--target", "app", "--profile",
         args.profile, "--locked")
     inspected = run(zeo, "component", "inspect", "package.toml", "--target", "app")
-    assert "wasi:http/client@0.3.0" in inspected, inspected
+    assert f"wasi:http/client@{args.version}" in inspected, inspected
     denied = run(zeo, "run", "build/app.wasm", success=False)
     assert "wasi:http/client" in denied or "http" in denied, denied
     run(zeo, "run", "build/app.wasm", "--allow-net", "all")
