@@ -16,9 +16,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", type=Path, required=True)
     parser.add_argument("--core-archive", type=Path,
-                        default=ROOT / "build/releases/zeo-core-0.2.1.tar.gz")
+                        default=ROOT / "build/releases/zeo-core-0.2.2.tar.gz")
     parser.add_argument("--std-archive", type=Path,
-                        default=ROOT / "build/releases/zeo-std-0.2.1.tar.gz")
+                        default=ROOT / "build/releases/zeo-std-0.2.2.tar.gz")
     args = parser.parse_args()
 
     with tempfile.TemporaryDirectory(prefix="zeo-wasi-preview-") as directory:
@@ -26,15 +26,15 @@ def main() -> None:
         registry = base / "registry"
         project = base / "project"
         for name, version, archive in (
-            ("zeo-core", "0.2.1", args.core_archive),
-            ("zeo-std", "0.2.1", args.std_archive),
+            ("zeo-core", "0.2.2", args.core_archive),
+            ("zeo-std", "0.2.2", args.std_archive),
         ):
             destination = registry / "zeo" / name / f"{version}.tar.gz"
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(archive, destination)
         subprocess.run([str(args.zeo), "init", str(project), "--template",
                         "wasi-command"], check=True)
-        assert 'version = "0.2.1"' in (project / "package.toml").read_text()
+        assert 'version = "0.2.2"' in (project / "package.toml").read_text()
 
         class Handler(SimpleHTTPRequestHandler):
             def __init__(self, *positional, **keywords):

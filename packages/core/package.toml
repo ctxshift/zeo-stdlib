@@ -3,7 +3,7 @@ common-sources = ["src/native/float.c", "src/native/ryu/d2s.c", "src/native/ryu/
 
 [package]
 name = "zeo-core"
-version = "0.2.1"
+version = "0.2.2"
 source-root = "src"
 namespace = "core"
 minimum-compiler-version = "0.2.0"
