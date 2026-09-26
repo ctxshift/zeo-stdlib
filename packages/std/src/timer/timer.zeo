@@ -33,7 +33,7 @@ async fn sleep_for_ms(loop: &reactor.Loop, milliseconds: u64,
         if std.cancel.requested(token) && cancel_error == 0 {
             cancel_error = cancel(opened.handle);
         }
-        await std.task.suspend();
+        if status(opened.handle) == PENDING { await std.task.suspend(); }
     }
     const completed = status(opened.handle);
     const release_code = release(opened.handle);
@@ -42,6 +42,7 @@ async fn sleep_for_ms(loop: &reactor.Loop, milliseconds: u64,
     if completed == CANCELLED {
         return Result.Err(new TimerError { kind: ErrorKind.Cancelled, native_code: 0 });
     }
+    if completed != 0 { return Result.Err(native_error(completed)); }
     return Result.Ok();
 }
 

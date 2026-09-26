@@ -1,0 +1,14 @@
+manifest-version = 1
+
+[package]
+name = "wasi-async-timer-export"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+std = { path = "../../packages/std" }
+
+[targets.app]
+kind = "component"
+root-module = "app"
+world = "demo:timer/hello@0.1.0"

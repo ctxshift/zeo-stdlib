@@ -1,7 +1,14 @@
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <wasi/__generated_wasip3.h>
+
+// Command components have no async WIT adapter; they use this backend's loop.
+extern bool zeo_wit_register_subtask(uint32_t, void (*)(void *, uint32_t), void *) __attribute__((weak));
+extern void zeo_wit_unregister_subtask(uint32_t) __attribute__((weak));
+extern void zeo_wit_detach_subtask(uint32_t) __attribute__((weak));
+extern void zeo_wit_rejoin_subtask(uint32_t) __attribute__((weak));
 
 enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000 };
 typedef struct ZLoop ZLoop;
@@ -13,6 +20,7 @@ struct ZTimer {
     ZLoop *loop;
     wasip3_subtask_t task;
     int32_t status;
+    bool registered;
 };
 
 struct ZLoop {
@@ -46,10 +54,16 @@ static void complete(ZLoop *loop, wasip3_event_t event) {
     for (ZTimer *timer = loop->timers; timer; timer = timer->next) {
         if (timer->task == event.waitable && timer->status == ZSTD_PENDING) {
             timer->status = event.code == WASIP3_SUBTASK_RETURNED_CANCELLED
-                ? ZSTD_CANCELLED : 0;
+                ? ZSTD_CANCELLED : event.code == WASIP3_SUBTASK_RETURNED ? 0 : EIO;
             return;
         }
     }
+}
+
+static void complete_registered(void *context, uint32_t code) {
+    ZTimer *timer = context;
+    timer->status = code == WASIP3_SUBTASK_RETURNED_CANCELLED
+        ? ZSTD_CANCELLED : code == WASIP3_SUBTASK_RETURNED ? 0 : EIO;
 }
 
 int32_t zstd_loop_wait(ZLoop *loop, uint64_t maximum_ms) {
@@ -107,7 +121,9 @@ ZOpen zstd_timer_start(ZLoop *loop, uint64_t duration_ms) {
             break;
         case WASIP3_SUBTASK_STARTED:
             timer->task = WASIP3_SUBTASK_HANDLE(wait);
-            wasip3_waitable_join(timer->task, loop->set);
+            timer->registered = zeo_wit_register_subtask && zeo_wit_register_subtask(
+                timer->task, complete_registered, timer);
+            if (!timer->registered) wasip3_waitable_join(timer->task, loop->set);
             break;
         default:
             free(timer);
@@ -124,7 +140,8 @@ int32_t zstd_timer_status(ZTimer *timer) {
 
 int32_t zstd_timer_cancel(ZTimer *timer) {
     if (timer->status != ZSTD_PENDING) return 0;
-    wasip3_waitable_join(timer->task, 0);
+    if (timer->registered) zeo_wit_detach_subtask(timer->task);
+    else wasip3_waitable_join(timer->task, 0);
     wasip3_subtask_status_t status = wasip3_subtask_cancel(timer->task);
     switch (WASIP3_SUBTASK_STATE(status)) {
         case WASIP3_SUBTASK_RETURNED:
@@ -134,7 +151,8 @@ int32_t zstd_timer_cancel(ZTimer *timer) {
             timer->status = ZSTD_CANCELLED;
             return 0;
         case WASIP3_SUBTASK_STARTED_CANCELLED:
-            wasip3_waitable_join(timer->task, timer->loop->set);
+            if (timer->registered) zeo_wit_rejoin_subtask(timer->task);
+            else wasip3_waitable_join(timer->task, timer->loop->set);
             return 0;
         default:
             return EIO;
@@ -148,6 +166,7 @@ int32_t zstd_timer_release(ZTimer *timer) {
     while (*slot && *slot != timer) slot = &(*slot)->next;
     if (!*slot) return EINVAL;
     *slot = timer->next;
+    if (timer->registered) zeo_wit_unregister_subtask(timer->task);
     if (timer->task) wasip3_subtask_drop(timer->task);
     free(timer);
     return 0;
