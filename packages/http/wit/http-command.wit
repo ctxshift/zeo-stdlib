@@ -1,0 +1,6 @@
+package zeo:http@0.3.0;
+
+world command {
+    include wasi:cli/command@0.3.0;
+    import wasi:http/client@0.3.0;
+}

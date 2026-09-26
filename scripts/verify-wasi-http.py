@@ -1,0 +1,40 @@
+"""Exercise the locked WASI HTTPS client from an independent Zeo package."""
+
+import argparse
+import pathlib
+import subprocess
+
+
+PROJECT = pathlib.Path(__file__).resolve().parents[1] / "tests" / "wasi-http-consumer"
+
+
+def run(zeo: str, *args: str, success: bool = True) -> str:
+    result = subprocess.run(
+        [zeo, *args], cwd=PROJECT, text=True, encoding="utf-8",
+        capture_output=True, check=False,
+    )
+    if (result.returncode == 0) != success:
+        raise AssertionError(
+            f"zeo {' '.join(args)} exited {result.returncode}\n"
+            f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    return result.stdout + result.stderr
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--zeo", default="zeo")
+    zeo = parser.parse_args().zeo
+
+    run(zeo, "check", "package.toml", "--target", "app", "--locked")
+    run(zeo, "build", "package.toml", "--target", "app", "--locked")
+    inspected = run(zeo, "component", "inspect", "package.toml", "--target", "app")
+    assert "wasi:http/client@0.3.0" in inspected, inspected
+    denied = run(zeo, "run", "build/app.wasm", success=False)
+    assert "wasi:http/client" in denied or "http" in denied, denied
+    run(zeo, "run", "build/app.wasm", "--allow-net", "all")
+    print("WASI HTTPS GET, streamed reads, early close, and grant gate passed")
+
+
+if __name__ == "__main__":
+    main()

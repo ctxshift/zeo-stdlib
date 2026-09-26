@@ -1,0 +1,17 @@
+manifest-version = 1
+wasi-sources = ["src/native/entry.c"]
+
+[package]
+name = "wasi-http-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+http = { path = "../../packages/http" }
+std = { path = "../../packages/std" }
+
+[targets.app]
+kind = "component"
+root-module = "app"
+world = "zeo:http/command@0.3.0"
+wit-bindings = "native"

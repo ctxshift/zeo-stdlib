@@ -80,3 +80,21 @@ uses `h2==4.3.0` only for the local test server:
 ```text
 uv run --with h2==4.3.0 python tests/http-fixture/serve.py zeo run tests/http-client-consumer/package.toml --target app --profile iteration --locked
 ```
+
+The WASI Preview 3 backend uses `wasi:http/client@0.3.0` through the
+`zeo:http/command@0.3.0` world. Select `kind = "component"`, that world, and
+`wit-bindings = "native"` in the target, then provide a WIT C command entry
+point through `wasi-sources`; [the independent consumer](../../tests/wasi-http-consumer/package.toml)
+shows the full manifest. Run it with `zeo run --allow-net all` to grant outbound
+HTTP. Its current slice supports verified HTTPS GET, stage timeouts, caller
+buffer streaming reads, and early close. Native-only controls and request
+building return `HttpError.native_code == -5` on WASI while their backend is
+pending. The local verification command also checks the denied host grant and
+component imports on Windows or WSL:
+
+```text
+python scripts/verify-wasi-http.py --zeo PATH_TO_ZEO
+```
+
+This verification reaches `https://example.com/`, so it requires internet
+access. The WASI path links no libcurl or other host HTTP archives.
