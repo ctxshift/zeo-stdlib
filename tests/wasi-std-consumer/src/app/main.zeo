@@ -3,6 +3,87 @@ use std.reactor as reactor;
 use std.timer as timer;
 use std.time as time;
 
+fn preopened_file_reads() -> bool {
+    match std.file.open("/input/fixture.txt", std.file.Mode.Read) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            defer { _ = std.file.close(move file); }
+            var backing: [u8; 5] = [0; 5];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 5, 0);
+            defer std.mem.release(move buffer);
+            match std.file.read_exact(&mut file, &mut buffer) {
+                Result.Ok => {}
+                Result.Err(_) => { return false; }
+            }
+            { const bytes = std.mem.slice(&buffer);
+              if bytes[0] != b'a' || bytes[4] != b'e' { return false; }
+            }
+            match std.file.seek(&mut file, 0, std.file.SeekFrom.Start) {
+                Result.Ok(position) => { return position == 0; }
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+}
+
+test "preopened file supports exact read and seek" {
+    try std.testing.expect(preopened_file_reads());
+}
+
+fn preopened_file_writes() -> bool {
+    match std.file.open("/input/output.txt", std.file.Mode.Write) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            defer { _ = std.file.close(move file); }
+            match std.file.write_all(&mut file, std.text.bytes("abcde")) {
+                Result.Ok => {}
+                Result.Err(_) => { return false; }
+            }
+            match std.file.flush(&mut file) {
+                Result.Ok => {}
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+    var heap = std.mem.heap();
+    defer std.mem.end(move heap);
+    match std.file.read_whole("/input/output.txt", &heap, 3) {
+        Result.Ok(contents) => { std.file.release_contents(move contents); return false; }
+        Result.Err(error) => {
+            match error.kind {
+                std.file.ErrorKind.TooLarge => {}
+                _ => { return false; }
+            }
+        }
+    }
+    match std.file.read_whole("/input/output.txt", &heap, 5) {
+        Result.Err(_) => { return false; }
+        Result.Ok(contents) => {
+            var passed = false;
+            { const data = std.file.contents_view(&contents);
+              passed = std.mem.len(data) == 5 && data[0] == b'a' && data[4] == b'e';
+            }
+            std.file.release_contents(move contents);
+            return passed;
+        }
+    }
+}
+
+test "preopened file supports write and bounded whole read" {
+    try std.testing.expect(preopened_file_writes());
+}
+
+test "ungranted file path reports a native error" {
+    match std.file.open("/input/fixture.txt", std.file.Mode.Read) {
+        Result.Ok(file) => { _ = std.file.close(move file); try std.testing.expect(false); }
+        Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
+    }
+}
+
 fn main() -> i32 {
     match std.console.println("Zeo WASI std ✓") {
         Result.Ok => {}

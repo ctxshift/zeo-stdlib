@@ -44,6 +44,21 @@ def main() -> None:
         )
         assert "1 passed; 0 failed" in output.stdout, output.stdout
 
+    denied_file = run(
+        zeo, "test", "package.toml", "--target", "app", "--locked",
+        "--filter", "ungranted file path", "--profile", "iteration",
+    )
+    assert "1 passed; 0 failed" in denied_file.stdout, denied_file.stdout
+    with tempfile.TemporaryDirectory(prefix="zeo-wasi-preopen-") as temporary:
+        (pathlib.Path(temporary) / "fixture.txt").write_bytes(b"abcde")
+        for name in ("preopened file supports exact read", "preopened file supports write"):
+            opened = run(
+                zeo, "test", "package.toml", "--target", "app", "--locked",
+                "--filter", name, "--allow-dir", f"{temporary}::/input",
+                "--profile", "iteration",
+            )
+            assert "1 passed; 0 failed" in opened.stdout, opened.stdout
+
     denied = run(
         zeo, "test", "package.toml", "--target", "app", "--locked",
         "--filter", "environment grant", "--profile", "iteration", success=False,
