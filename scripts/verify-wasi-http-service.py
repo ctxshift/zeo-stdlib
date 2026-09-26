@@ -21,10 +21,11 @@ def run(zeo: str, *args: str) -> str:
     return result.stdout + result.stderr
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+def free_ports() -> tuple[int, int]:
+    with socket.socket() as service, socket.socket() as shutdown:
+        service.bind(("127.0.0.1", 0))
+        shutdown.bind(("127.0.0.1", 0))
+        return service.getsockname()[1], shutdown.getsockname()[1]
 
 
 def check_request(port: int, post: bool = False) -> None:
@@ -54,7 +55,7 @@ def main() -> None:
     imports = run(zeo, "component", "inspect", "package.toml", "--target", "app")
     assert f"wasi:http/handler@{args.version}" in imports, imports
     assert f"wasi:http/client@{args.version}" not in imports, imports
-    port, stop_port = free_port(), free_port()
+    port, stop_port = free_ports()
     server = subprocess.Popen(
         [zeo, "serve", "build/app.wasm", "--addr", f"127.0.0.1:{port}",
          "--shutdown-addr", f"127.0.0.1:{stop_port}"],
