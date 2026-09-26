@@ -1,8 +1,9 @@
 # WASI 0.3 library backend plan
 
-Status: Core and hosted std console/process/clock/random, structured timers,
-preopened files/directories, file byte streams, and DNS implemented; TCP, UDP,
-and HTTP backends planned. The
+Status: Core, hosted std console/process/clock/random, structured timers,
+preopened files/directories, file byte streams, DNS, TCP, UDP, and HTTP
+backends are implemented for WASI 0.3.0. Independent 0.3.1 consumers await a
+matching pinned SDK/sysroot and compiler command gate. The
 approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
 defines the build, WIT, host, and validation contract.
 
