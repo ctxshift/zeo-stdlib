@@ -98,6 +98,13 @@ an incomplete body to the host. Native-only client policy controls return the
 explicit unsupported code. The independent consumer and grant check run with
 `python scripts/verify-wasi-http.py --zeo PATH`.
 
+The separate `zeo-http-service` package holds the WASI 0.3 handler adapter.
+It depends on portable Core, so a service component does not inherit hosted
+`std` filesystem imports or the outbound HTTP client backend. A Zeo handler
+owns one exchange and explicitly reads the request stream, selects response
+headers/status, writes the response stream, and finishes it. The two-host
+service gate runs with `python scripts/verify-wasi-http-service.py --zeo PATH`.
+
 Keep Zeo ownership visible at the public API. WIT owned resources consume
 owners, borrowed handles stay within their scope, and streamed operations
 expose both partial data and their terminal result. Cancellation must complete

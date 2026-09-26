@@ -1,0 +1,32 @@
+lock-version = 1
+root = "wasi-http-service-consumer@editable:f98b15e3eedcb1ad3dd4937d61ae5da91ba4485bdf021d2d459d665e13291c0b"
+
+[[packages]]
+id = "wasi-http-service-consumer@editable:f98b15e3eedcb1ad3dd4937d61ae5da91ba4485bdf021d2d459d665e13291c0b"
+name = "wasi-http-service-consumer"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+http_service = "zeo-http-service@editable:300059d44c061c5924a3f63f86d275f77d8d828e802ae15fc0f4f6c801d15b73"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.2.1"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]
+
+[[packages]]
+id = "zeo-http-service@editable:300059d44c061c5924a3f63f86d275f77d8d828e802ae15fc0f4f6c801d15b73"
+name = "zeo-http-service"
+version = "0.1.0"
+source = "path"
+path = "../../packages/http-service"
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"

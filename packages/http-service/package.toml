@@ -1,0 +1,11 @@
+manifest-version = 1
+wasi-sources = ["src/native/wasi/service.c"]
+
+[package]
+name = "zeo-http-service"
+version = "0.1.0"
+source-root = "src"
+minimum-compiler-version = "0.2.0"
+
+[dependencies]
+core = { path = "../core" }

@@ -1,0 +1,17 @@
+manifest-version = 1
+wasi-sources = ["src/native/entry.c"]
+
+[package]
+name = "wasi-http-service-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+http_service = { path = "../../packages/http-service" }
+core = { path = "../../packages/core" }
+
+[targets.app]
+kind = "component"
+root-module = "app"
+world = "wasi:http/service@0.3.0"
+wit-bindings = "native"
