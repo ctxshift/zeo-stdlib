@@ -36,9 +36,12 @@ def broken_response(ready: threading.Event, failures: list[Exception]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", default="zeo")
-    zeo = parser.parse_args().zeo
+    parser.add_argument("--profile", choices=("iteration", "shipping"), default="iteration")
+    args = parser.parse_args()
+    zeo = args.zeo
     for args in (("check", "package.toml", "--target", "error", "--locked"),
-                 ("build", "package.toml", "--target", "error", "--locked")):
+                 ("build", "package.toml", "--target", "error", "--profile",
+                  args.profile, "--locked")):
         result = subprocess.run([zeo, *args], cwd=PROJECT, text=True,
                                 capture_output=True, check=False)
         assert result.returncode == 0, result.stderr

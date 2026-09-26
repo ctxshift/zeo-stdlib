@@ -41,9 +41,12 @@ def check_request(port: int, post: bool = False) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", default="zeo")
-    zeo = parser.parse_args().zeo
+    parser.add_argument("--profile", choices=("iteration", "shipping"), default="iteration")
+    args = parser.parse_args()
+    zeo = args.zeo
     run(zeo, "check", "package.toml", "--target", "app", "--locked")
-    run(zeo, "build", "package.toml", "--target", "app", "--locked")
+    run(zeo, "build", "package.toml", "--target", "app", "--profile",
+        args.profile, "--locked")
     imports = run(zeo, "component", "inspect", "package.toml", "--target", "app")
     assert "wasi:http/handler@0.3.0" in imports, imports
     assert "wasi:http/client@0.3.0" not in imports, imports

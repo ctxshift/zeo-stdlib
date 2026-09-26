@@ -24,10 +24,13 @@ def run(zeo: str, *args: str, success: bool = True) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--zeo", default="zeo")
-    zeo = parser.parse_args().zeo
+    parser.add_argument("--profile", choices=("iteration", "shipping"), default="iteration")
+    args = parser.parse_args()
+    zeo = args.zeo
 
     run(zeo, "check", "package.toml", "--target", "app", "--locked")
-    run(zeo, "build", "package.toml", "--target", "app", "--locked")
+    run(zeo, "build", "package.toml", "--target", "app", "--profile",
+        args.profile, "--locked")
     inspected = run(zeo, "component", "inspect", "package.toml", "--target", "app")
     assert "wasi:http/client@0.3.0" in inspected, inspected
     denied = run(zeo, "run", "build/app.wasm", success=False)
