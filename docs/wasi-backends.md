@@ -1,8 +1,8 @@
 # WASI 0.3 library backend plan
 
 Status: Core and hosted std console/process/clock/random, structured timers,
-and preopened streaming file handles implemented; directory management,
-streamed async I/O, networking, and HTTP backends planned. The
+and preopened files and directories implemented; streamed async I/O,
+networking, and HTTP backends planned. The
 approved [Zeo component developer-experience plan](https://github.com/ctxshift/zeo/blob/main/docs/wasi-components-plan.md)
 defines the build, WIT, host, and validation contract.
 
@@ -57,12 +57,13 @@ check UTF-8 console output, process inputs, clocks, random bytes, a shipping
 build, and an environment test that fails at its Zeo source line without
 `--allow-env` and passes with the grant.
 
-The file handle backend uses the WASI SDK libc over host-preopened directories.
+The filesystem backend uses the WASI SDK libc over host-preopened directories.
 Existing `std.file` ownership, partial reads and writes, seek, flush, close,
-and bounded whole-file reads keep their public Zeo contract. A guest test
-denies `/input` without a grant and reads and writes through `/input` only
-when `--allow-dir HOST::/input` is supplied. Directory operations and
-asynchronous file stream completion remain separate work.
+bounded whole-file reads, metadata, listing, create/remove, and rename keep
+their public Zeo contract. Guest tests deny `/input` without a grant and
+exercise files and directories through `/input` only when
+`--allow-dir HOST::/input` is supplied. Asynchronous file stream completion
+remains separate work.
 
 The initial WASI reactor uses Preview 3 monotonic-clock subtasks and a
 persistent waitable set. `std.reactor.wait` suspends the guest until a timer or

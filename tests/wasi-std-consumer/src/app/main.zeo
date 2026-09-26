@@ -82,6 +82,114 @@ test "ungranted file path reports a native error" {
         Result.Ok(file) => { _ = std.file.close(move file); try std.testing.expect(false); }
         Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
     }
+    match std.file.create_directory("/input/blocked") {
+        Result.Ok => { try std.testing.expect(false); }
+        Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
+    }
+}
+
+fn directory_contains(path: Text, expected: Text) -> bool {
+    match std.file.open_directory(path) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var directory = move opened;
+            defer { std.file.close_directory(move directory); }
+            var small_backing: [u8; 2] = [0; 2];
+            var small_allocator = std.mem.fixed(&mut small_backing);
+            defer std.mem.end(move small_allocator);
+            var small = std.mem.allocate_or_panic(&mut small_allocator, 2, 0);
+            defer std.mem.release(move small);
+            match std.file.next_entry(&mut directory, &mut small) {
+                Result.Ok(_) => { return false; }
+                Result.Err(error) => {
+                    match error.kind {
+                        std.file.ErrorKind.InsufficientCapacity => {
+                            if error.transferred != 9 { return false; }
+                        }
+                        _ => { return false; }
+                    }
+                }
+            }
+            var backing: [u8; 64] = [0; 64];
+            var allocator = std.mem.fixed(&mut backing);
+            defer std.mem.end(move allocator);
+            var buffer = std.mem.allocate_or_panic(&mut allocator, 64, 0);
+            defer std.mem.release(move buffer);
+            match std.file.next_entry(&mut directory, &mut buffer) {
+                Result.Err(_) => { return false; }
+                Result.Ok(entry) => {
+                    match entry {
+                        Option.None => { return false; }
+                        Option.Some(name) => {
+                            if !std.bytes.equal(std.text.bytes(name), std.text.bytes(expected)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            match std.file.next_entry(&mut directory, &mut buffer) {
+                Result.Err(_) => { return false; }
+                Result.Ok(entry) => {
+                    match entry { Option.None => { return true; } Option.Some(_) => { return false; } }
+                }
+            }
+        }
+    }
+}
+
+fn preopened_directory_manages_files() -> bool {
+    const folder = "/input/zeo-dir";
+    const original = "/input/zeo-dir/before.txt";
+    const renamed = "/input/zeo-dir/after.txt";
+    match std.file.create_directory(folder) {
+        Result.Ok => {}
+        Result.Err(_) => { return false; }
+    }
+    match std.file.metadata(folder) {
+        Result.Ok(info) => {
+            match info.kind { std.file.EntryKind.Directory => {} _ => { return false; } }
+        }
+        Result.Err(_) => { return false; }
+    }
+    match std.file.open(original, std.file.Mode.Write) {
+        Result.Err(_) => { return false; }
+        Result.Ok(opened) => {
+            var file = move opened;
+            match std.file.write_all(&mut file, std.text.bytes("abc")) {
+                Result.Ok => {}
+                Result.Err(_) => { _ = std.file.close(move file); return false; }
+            }
+            match std.file.close(move file) {
+                Result.Ok => {}
+                Result.Err(_) => { return false; }
+            }
+        }
+    }
+    match std.file.metadata(original) {
+        Result.Ok(info) => {
+            if info.size != 3 { return false; }
+            match info.kind { std.file.EntryKind.File => {} _ => { return false; } }
+        }
+        Result.Err(_) => { return false; }
+    }
+    match std.file.rename(original, renamed) {
+        Result.Ok => {}
+        Result.Err(_) => { return false; }
+    }
+    if !directory_contains(folder, "after.txt") { return false; }
+    match std.file.remove_file(renamed) {
+        Result.Ok => {}
+        Result.Err(_) => { return false; }
+    }
+    match std.file.remove_directory(folder) {
+        Result.Ok => { return true; }
+        Result.Err(_) => { return false; }
+    }
+}
+
+test "preopened directory supports metadata listing and changes" {
+    try std.testing.expect(preopened_directory_manages_files());
 }
 
 fn main() -> i32 {
