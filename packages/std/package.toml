@@ -11,7 +11,7 @@ link-inputs = ["src/native/assets/linux-x64/libuv.a"]
 
 [package]
 name = "zeo-std"
-version = "0.2.3"
+version = "0.2.4"
 source-root = "src"
 namespace = "std"
 minimum-compiler-version = "0.2.0"

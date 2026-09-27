@@ -8,6 +8,56 @@ async fn root(loop: &reactor.Loop, token: CancelToken) -> Result<i32, i32> {
     }
 }
 
+struct Paths {
+    input: Text,
+    output: Text,
+}
+
+async fn borrowed_root(loop: &reactor.Loop, token: CancelToken, paths: &Paths) -> i32 {
+    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
+        Result.Err(_) => { return 1; }
+        Result.Ok => {
+            if std.text.len((*paths).input) == 1 && std.text.len((*paths).output) == 2 {
+                return 42;
+            }
+            return 2;
+        }
+    }
+}
+
+test "WASI generic reactor runner accepts borrowed context fields" {
+    const input_bytes: [u8; 1] = [65];
+    const output_bytes: [u8; 2] = [66, 67];
+    match std.text.validate(&input_bytes) {
+        Result.Err(_) => { try std.testing.expect(false); }
+        Result.Ok(input) => {
+            match std.text.validate(&output_bytes) {
+                Result.Err(_) => { try std.testing.expect(false); }
+                Result.Ok(output) => {
+                    const paths = new Paths { input: input, output: output };
+                    match reactor.run_with::<Task<borrowed_root>,
+                    Paths>(&paths) {
+                        RunResult.OpenError(_) => { try std.testing.expect(false); }
+                        RunResult.Completed(value, report) => {
+                            try std.testing.expect(value == 42);
+                            match report.wait_error {
+                                Option.None => {
+                                }
+                                Option.Some(_) => { try std.testing.expect(false); }
+                            }
+                            match report.close_error {
+                                Option.None => {
+                                }
+                                Option.Some(_) => { try std.testing.expect(false); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 test "WASI generic reactor runner preserves a typed result" {
     match reactor.run::<Task<root>>() {
         RunResult.OpenError(error) => { try std.testing.expect(false); }

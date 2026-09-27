@@ -3,6 +3,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,6 +11,12 @@ from threading import Thread
 
 
 PROJECT = Path(__file__).resolve().parents[1] / "tests" / "wasi-http-command-consumer"
+VERSIONS = {
+    name: re.search(r'^version = "([^"]+)"$',
+                    (PROJECT.parents[1] / "packages" / name / "package.toml").read_text(),
+                    re.MULTILINE).group(1)
+    for name in ("core", "std", "http")
+}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -78,8 +85,8 @@ def main() -> None:
         (project / "package.toml").write_text(
             'manifest-version = 1\n[package]\nname = "http-command-preview"\n'
             'version = "0.1.0"\nsource-root = "src"\n[dependencies]\n'
-            'http = { registry = "zeo", package = "zeo-http", version = "0.2.3" }\n'
-            'std = { registry = "zeo", package = "zeo-std", version = "0.2.3" }\n'
+            f'http = {{ registry = "zeo", package = "zeo-http", version = "{VERSIONS["http"]}" }}\n'
+            f'std = {{ registry = "zeo", package = "zeo-std", version = "{VERSIONS["std"]}" }}\n'
             '[targets.app]\nkind = "component"\nroot-module = "app"\n'
             'world = "zeo:http/command@0.3.1"\nwit-bindings = "native"\n'
         )
@@ -88,8 +95,9 @@ def main() -> None:
         else:
             registry = base / "registry"
             for name in ("core", "std", "http"):
-                archive = args.archives / f"zeo-{name}-0.2.3.tar.gz"
-                destination = registry / "zeo" / f"zeo-{name}" / "0.2.3.tar.gz"
+                version = VERSIONS[name]
+                archive = args.archives / f"zeo-{name}-{version}.tar.gz"
+                destination = registry / "zeo" / f"zeo-{name}" / f"{version}.tar.gz"
                 destination.parent.mkdir(parents=True)
                 shutil.copyfile(archive, destination)
 
