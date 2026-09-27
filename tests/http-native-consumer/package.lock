@@ -23,7 +23,7 @@ path = "../../packages/core"
 [[packages]]
 id = "zeo-http@editable:cea19aa28d917feef7b344ed911810b32153c8c01971b1cbb6846728c31ca003"
 name = "zeo-http"
-version = "0.2.4"
+version = "0.2.5"
 source = "path"
 path = "../../packages/http"
 

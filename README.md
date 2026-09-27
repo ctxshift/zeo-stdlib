@@ -20,11 +20,11 @@ fetch writes `package.lock` with exact source hashes. Commit the lockfile and us
 when needed:
 
 ```toml
-http = { registry = "zeo", package = "zeo-http", version = "0.2.3" }
+http = { registry = "zeo", package = "zeo-http", version = "0.2.5" }
 ```
 
-The [0.2.3 preview record](docs/releases/0.2.3-wasi-http-preview.md) covers
-the current WASI HTTP releases and verification. The [0.2.0 preview notes](docs/releases/0.2.0-preview.md)
+The [0.2.5 HTTP preview record](docs/releases/0.2.5-http-command-exit.md) covers
+the current WASI HTTP release and verification. The [0.2.0 preview notes](docs/releases/0.2.0-preview.md)
 describe the earlier native API and migration. The [archive smoke test](scripts/smoke-preview.py)
 and [MVP gate](scripts/run-mvp-gate.py) check fresh installs on Windows x64 and
 Linux x64.

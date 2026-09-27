@@ -11,15 +11,15 @@ when using its modules. Core itself has no hosted `std` dependency.
 | Files | `std = { registry = "zeo", package = "zeo-std", version = "0.2.4" }` | `use std; std.file.open(path, std.file.Mode.Read)` |
 | Clocks | same `std` dependency | `use std; std.time.utc_now()` |
 | Tasks | same `std` dependency | `use std; std.reactor.run::<Task<root>>()` |
-| HTTP client | `http = { registry = "zeo", package = "zeo-http", version = "0.2.4" }` | `use http.client as client; client.begin(...)` |
+| HTTP client | `http = { registry = "zeo", package = "zeo-http", version = "0.2.5" }` | `use http.client as client; client.begin(...)` |
 
 These calls are exercised by locked, independent consumers:
 [Core decimal](../tests/wasi-core-consumer/src/app/main.zeo),
 [hosted file/time/task](../tests/wasi-std-consumer/src/app/main.zeo), and
 [HTTP client](../tests/wasi-http-command-consumer/src/app/main.zeo).
 The relative HTTP path above is specific to the linked consumer; adjust it for
-your project. HTTP 0.2.4 can be fetched for native and WASI projects with
-`http = { registry = "zeo", package = "zeo-http", version = "0.2.4" }`.
+your project. HTTP 0.2.5 can be fetched for native and WASI projects with
+`http = { registry = "zeo", package = "zeo-http", version = "0.2.5" }`.
 The WASI HTTP consumer selects the
 `zeo:http/command@0.3.1` world with `wit-bindings = "native"` and provides
 `export C fn http_command_main() -> i32` in Zeo. The HTTP package supplies the

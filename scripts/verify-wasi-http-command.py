@@ -51,13 +51,21 @@ def verify(zeo: str, project: Path) -> None:
     run(zeo, project, "build", "--locked", "--target", "app")
     inspected = run(zeo, project, "component", "inspect", "build/app.wasm")
     assert "wasi:http/client@0.3.1" in inspected, inspected
+    missing_url = subprocess.run(
+        [zeo, "run", "build/app.wasm", "--allow-net", "all"],
+        cwd=project, text=True, capture_output=True, timeout=45,
+    )
+    assert missing_url.returncode == 9, missing_url.stderr
+    assert "HTTP command failed" not in missing_url.stderr, missing_url.stderr
+    assert "backtrace" not in missing_url.stderr, missing_url.stderr
 
     with HTTPServer(("127.0.0.1", 0), Handler) as server:
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         url = f"ZEO_HTTP_PROBE_URL=http://127.0.0.1:{server.server_port}/probe"
         try:
-            run(zeo, project, "run", "build/app.wasm", "--allow-env", url, success=False)
+            denied = run(zeo, project, "run", "build/app.wasm", "--allow-env", url, success=False)
+            assert "pass --allow-net all to grant outbound HTTP" in denied, denied
             run(zeo, project, "run", "build/app.wasm", "--allow-env", url, "--allow-net", "all")
         finally:
             server.shutdown()
