@@ -77,6 +77,11 @@ kind = "executable"
 root-module = "tests.timer"
 integration-test = true
 
+[targets.test_runner]
+kind = "executable"
+root-module = "tests.runner"
+integration-test = true
+
 [targets.test_time]
 kind = "executable"
 root-module = "tests.time"

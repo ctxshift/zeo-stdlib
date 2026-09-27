@@ -20,6 +20,18 @@ pub struct LoopError {
     pub native_code: i32,
 }
 
+pub struct RunReport {
+    pub wait_error: Option<LoopError>,
+    pub close_error: Option<LoopError>,
+}
+
+pub enum RunResult<T> {
+    OpenError(LoopError),
+    Completed(T, RunReport),
+}
+
+enum Driven<T> { Finished(T, Option<LoopError>), }
+
 pub resource struct Loop {
     native: RawPointer,
 }
@@ -79,4 +91,88 @@ pub fn close(loop: Loop) -> Result<void, LoopError> {
 
 pub fn native(loop: &Loop) -> RawPointer {
     return (*loop).native;
+}
+
+fn drive<T: AsyncTask>(loop: &Loop, source: &CancelSource, pending: T) -> Driven<T.Output> {
+    var storage = std.task.storage_for(&pending);
+    const running = std.task.start(&mut storage, move pending);
+    var wait_error: Option<LoopError> = Option.None;
+    while !std.task.poll(&running) {
+        match wait(loop, 1000) {
+            Result.Ok => {
+            }
+            Result.Err(error) => {
+                match wait_error {
+                    Option.None => {
+                        wait_error = Option.Some(error);
+                        std.cancel.request(source);
+                    }
+                    Option.Some(_) => {
+                    }
+                }
+            }
+        }
+    }
+    const output = std.task.run(move running);
+    return Driven.Finished(move output, wait_error);
+}
+
+fn close_report(loop: Loop) -> Option<LoopError> {
+    var close_error: Option<LoopError> = Option.None;
+    match close(move loop) {
+        Result.Ok => {
+        }
+        Result.Err(error) => { close_error = Option.Some(error); }
+    }
+    return close_error;
+}
+
+// The root must take (&Loop, CancelToken) and finish after cancellation.
+fn run_opened<T: AsyncTask>(loop: Loop) -> RunResult<T.Output> {
+    const source = std.cancel.source();
+    const pending: T = std.task.create(&loop, std.cancel.token(&source));
+    match drive::<T>(&loop, &source, move pending) {
+        Driven.Finished(output, wait_error) => {
+            const close_error = close_report(move loop);
+            return RunResult.Completed(
+                move output,
+                new RunReport {
+                    wait_error: wait_error,
+                    close_error: close_error,
+                },
+            );
+        }
+    }
+}
+
+// The root must take (&Loop, CancelToken, &A).
+fn run_opened_with<T: AsyncTask, A>(loop: Loop, context: &A) -> RunResult<T.Output> {
+    const source = std.cancel.source();
+    const pending: T = std.task.create(&loop, std.cancel.token(&source), context);
+    match drive::<T>(&loop, &source, move pending) {
+        Driven.Finished(output, wait_error) => {
+            const close_error = close_report(move loop);
+            return RunResult.Completed(
+                move output,
+                new RunReport {
+                    wait_error: wait_error,
+                    close_error: close_error,
+                },
+            );
+        }
+    }
+}
+
+pub fn run<T: AsyncTask>() -> RunResult<T.Output> {
+    match open() {
+        Result.Ok(loop) => { return run_opened::<T>(move loop); }
+        Result.Err(error) => { return RunResult.OpenError(error); }
+    }
+}
+
+pub fn run_with<T: AsyncTask, A>(context: &A) -> RunResult<T.Output> {
+    match open() {
+        Result.Ok(loop) => { return run_opened_with::<T, A>(move loop, context); }
+        Result.Err(error) => { return RunResult.OpenError(error); }
+    }
 }

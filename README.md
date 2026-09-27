@@ -76,6 +76,18 @@ receive result includes the sender address length and port. A short payload
 buffer reports a typed truncation error, and sender-address storage is checked
 before receiving a datagram.
 
+For async commands, `std.reactor.run::<Task<root>>()` opens and drives a
+caller-defined root with signature `async fn root(&std.reactor.Loop, CancelToken)
+-> T`. `std.reactor.run_with::<Task<root>, Config>(&config)` also passes borrowed
+application context as a third argument. Both return `RunResult<T>`: an open
+error or the root output plus a `RunReport` containing any wait and close
+errors. The [runner consumer](tests/consumer/src/tests/runner/runner.zeo)
+exercises typed results and root errors; the WASI consumer runs the same public
+API as a command component. A reactor wait failure requests the root's
+`CancelToken`, then waits for its cleanup to finish before closing the loop.
+Roots must observe cancellation and finish their pending operations for this
+shutdown path to complete.
+
 The [MVP specification](docs/mvp-spec.md) defines the developer stories,
 implementation decisions, and release tests. The [scope and release proof](docs/mvp-scope.md)
 summarize the planned Core, hosted, and HTTP packages and staged preview path.

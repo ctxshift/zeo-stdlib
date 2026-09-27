@@ -1,0 +1,125 @@
+use std;
+use std.reactor as reactor;
+
+async fn root(loop: &std.reactor.Loop, token: CancelToken) -> i32 {
+    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
+        Result.Ok => { return 42; }
+        Result.Err(error) => { return 1; }
+    }
+}
+
+async fn failing_root(loop: &std.reactor.Loop, token: CancelToken) -> Result<i32, i32> {
+    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
+        Result.Ok => { return Result.Err(7); }
+        Result.Err(error) => { return Result.Err(8); }
+    }
+}
+
+struct Config {
+    value: i32,
+}
+
+async fn with_context(loop: &reactor.Loop, token: CancelToken, config: &Config) -> i32 {
+    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
+        Result.Ok => { return (*config).value; }
+        Result.Err(error) => { return 1; }
+    }
+}
+
+async fn cancelled_root(loop: &reactor.Loop, token: CancelToken) -> Result<i32, std.timer.TimerError> {
+    const source = std.cancel.source();
+    std.cancel.request(&source);
+    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000000), std.cancel.token(&source)) {
+        Result.Ok => { return Result.Ok(1); }
+        Result.Err(error) => {
+            match error.kind {
+                ErrorKind.Cancelled => { return Result.Ok(42); }
+                _ => { return Result.Err(error); }
+            }
+        }
+    }
+}
+
+test "generic reactor runner completes a typed root" {
+    match reactor.run::<Task<root>>() {
+        RunResult.OpenError(error) => { try std.testing.expect(false); }
+        RunResult.Completed(output, report) => {
+            match report.wait_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+            match report.close_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+            try std.testing.expect(output == 42);
+        }
+    }
+}
+
+test "generic reactor runner preserves a root error" {
+    match reactor.run::<Task<failing_root>>() {
+        RunResult.OpenError(error) => { try std.testing.expect(false); }
+        RunResult.Completed(output, report) => {
+            match output {
+                Result.Ok(value) => { try std.testing.expect(false); }
+                Result.Err(error) => { try std.testing.expect(error == 7); }
+            }
+            match report.wait_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+            match report.close_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+        }
+    }
+}
+
+test "generic reactor runner borrows application context" {
+    const config = new Config { value: 42 };
+    match reactor.run_with::<Task<with_context>,
+    Config>(&config) {
+        RunResult.OpenError(error) => { try std.testing.expect(false); }
+        RunResult.Completed(output, report) => {
+            try std.testing.expect(output == 42);
+            match report.wait_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+            match report.close_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+        }
+    }
+}
+
+test "generic reactor runner drains a cancelled root" {
+    match reactor.run::<Task<cancelled_root>>() {
+        RunResult.OpenError(error) => { try std.testing.expect(false); }
+        RunResult.Completed(output, report) => {
+            match output {
+                Result.Ok(value) => { try std.testing.expect(value == 42); }
+                Result.Err(error) => { try std.testing.expect(false); }
+            }
+            match report.wait_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+            match report.close_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+        }
+    }
+}

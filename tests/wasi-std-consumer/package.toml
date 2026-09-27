@@ -24,3 +24,9 @@ kind = "component"
 root-module = "tests.udp"
 world = "wasi:cli/command@0.3.1"
 integration-test = true
+
+[targets.test_runner]
+kind = "component"
+root-module = "tests.runner"
+world = "wasi:cli/command@0.3.1"
+integration-test = true

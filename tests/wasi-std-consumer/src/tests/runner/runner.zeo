@@ -1,0 +1,31 @@
+use std;
+use std.reactor as reactor;
+
+async fn root(loop: &reactor.Loop, token: CancelToken) -> Result<i32, i32> {
+    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
+        Result.Ok => { return Result.Ok(42); }
+        Result.Err(error) => { return Result.Err(1); }
+    }
+}
+
+test "WASI generic reactor runner preserves a typed result" {
+    match reactor.run::<Task<root>>() {
+        RunResult.OpenError(error) => { try std.testing.expect(false); }
+        RunResult.Completed(output, report) => {
+            match output {
+                Result.Ok(value) => { try std.testing.expect(value == 42); }
+                Result.Err(error) => { try std.testing.expect(false); }
+            }
+            match report.wait_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+            match report.close_error {
+                Option.None => {
+                }
+                Option.Some(error) => { try std.testing.expect(false); }
+            }
+        }
+    }
+}
