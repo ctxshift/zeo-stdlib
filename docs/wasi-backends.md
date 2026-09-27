@@ -102,6 +102,13 @@ Explicit `http://` URLs are also supported for local services. A separate
 two-host fixture deliberately truncates an HTTP body and verifies that the
 guest sees the terminal error after its first bytes;
 run `python scripts/verify-wasi-http-error.py --zeo PATH`.
+For a 0.3.1 command, the HTTP package now owns the WIT run callback. Set
+`world = "zeo:http/command@0.3.1"` and `wit-bindings = "native"` in the target,
+depend on `http`, and write `export C fn http_command_main() -> i32` in Zeo.
+The application needs no C source. The
+[standalone command](../tests/wasi-http-command-consumer/package.toml) calls a
+local server, checks response bytes and cleanup, and verifies the network grant
+on Windows and WSL with `python scripts/verify-wasi-http-command.py --zeo PATH`.
 
 The separate `zeo-http-service` package holds the WASI 0.3 handler adapter.
 It depends on portable Core, so a service component does not inherit hosted

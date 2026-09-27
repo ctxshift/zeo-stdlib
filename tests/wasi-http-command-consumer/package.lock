@@ -1,0 +1,42 @@
+lock-version = 1
+root = "wasi-http-command-consumer@editable:e3040595af114e4d98d815511c2d682adc7c1e30c3f805c0e20f20a6053f2f08"
+
+[[packages]]
+id = "wasi-http-command-consumer@editable:e3040595af114e4d98d815511c2d682adc7c1e30c3f805c0e20f20a6053f2f08"
+name = "wasi-http-command-consumer"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+http = "zeo-http@editable:cea19aa28d917feef7b344ed911810b32153c8c01971b1cbb6846728c31ca003"
+std = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.2.2"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]
+
+[[packages]]
+id = "zeo-http@editable:cea19aa28d917feef7b344ed911810b32153c8c01971b1cbb6846728c31ca003"
+name = "zeo-http"
+version = "0.2.0"
+source = "path"
+path = "../../packages/http"
+
+[packages.dependencies]
+std = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+
+[[packages]]
+id = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
+name = "zeo-std"
+version = "0.2.2"
+source = "path"
+path = "../../packages/std"
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"

@@ -1,0 +1,16 @@
+manifest-version = 1
+
+[package]
+name = "wasi-http-command-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+http = { path = "../../packages/http" }
+std = { path = "../../packages/std" }
+
+[targets.app]
+kind = "component"
+root-module = "app"
+world = "zeo:http/command@0.3.1"
+wit-bindings = "native"

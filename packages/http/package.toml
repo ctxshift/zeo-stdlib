@@ -1,6 +1,6 @@
 manifest-version = 1
 native-sources = ["src/native/features.c", "src/native/client.c"]
-wasi-sources = ["src/native/wasi/client.c"]
+wasi-sources = ["src/native/wasi/client.c", "src/native/wasi/command.c"]
 
 [native-assets.windows-x64]
 link-inputs = ["src/native/assets/windows-x64/libcurl.lib", "src/native/assets/windows-x64/nghttp2.lib", "src/native/assets/windows-x64/libuv.lib", "src/native/assets/windows-x64/zs.lib"]
