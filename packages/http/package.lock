@@ -4,7 +4,7 @@ root = "zeo-http@editable:e8c423972f09df868f5f96977ab6cfe84cf0a04070b7f3f798076e
 [[packages]]
 id = "zeo-core@editable:e8b2d6fbb70a2b7c82b5f168b9f13de52061d363e827fad5cf5a8dadf75aae4d"
 name = "zeo-core"
-version = "0.2.2"
+version = "0.2.3"
 source = "path"
 path = "../core"
 
@@ -13,7 +13,7 @@ path = "../core"
 [[packages]]
 id = "zeo-http@editable:e8c423972f09df868f5f96977ab6cfe84cf0a04070b7f3f798076e35fc537e38"
 name = "zeo-http"
-version = "0.2.0"
+version = "0.2.3"
 source = "path"
 path = "."
 
@@ -23,7 +23,7 @@ std = "zeo-std@editable:82a178fe29b712359b8e1e9108df88eb8a217b04b78ce943b0112a33
 [[packages]]
 id = "zeo-std@editable:82a178fe29b712359b8e1e9108df88eb8a217b04b78ce943b0112a33f5a5b10b"
 name = "zeo-std"
-version = "0.2.2"
+version = "0.2.3"
 source = "path"
 path = "../std"
 

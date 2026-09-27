@@ -22,8 +22,8 @@ def git(*args: str) -> str:
 
 
 def source_files(package: Path) -> list[Path]:
-    prefix = package.relative_to(ROOT).as_posix() + "/src/"
-    names = git("ls-files", "--", prefix).splitlines()
+    prefix = package.relative_to(ROOT).as_posix()
+    names = git("ls-files", "--", prefix + "/src/", prefix + "/wit/").splitlines()
     files = [ROOT / name for name in names]
     if not files or any(not file.is_file() for file in files):
         raise SystemExit(f"Missing tracked source in {package}")

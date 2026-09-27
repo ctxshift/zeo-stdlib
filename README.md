@@ -20,11 +20,11 @@ fetch writes `package.lock` with exact source hashes. Commit the lockfile and us
 when needed:
 
 ```toml
-http = { registry = "zeo", package = "zeo-http", version = "0.2.0" }
+http = { registry = "zeo", package = "zeo-http", version = "0.2.3" }
 ```
 
-The [0.2.0 preview notes](docs/releases/0.2.0-preview.md) describe the current
-API, native dependencies, and migration. The [archive smoke test](scripts/smoke-preview.py)
+The [0.2.0 preview notes](docs/releases/0.2.0-preview.md) describe the earlier
+native API and migration. The [archive smoke test](scripts/smoke-preview.py)
 and [MVP gate](scripts/run-mvp-gate.py) check fresh installs on Windows x64 and
 Linux x64.
 
