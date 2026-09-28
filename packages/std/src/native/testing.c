@@ -3,79 +3,62 @@
 #endif
 #include "uv.h"
 #include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-typedef struct { void *handle; int32_t code; } NativeFixtureOpen;
-typedef struct { uintptr_t count; int32_t code; } NativeFixturePath;
-typedef struct { char path[4096]; int kind; } Fixture;
+typedef struct { uintptr_t count; int32_t code; } NativeFixtureCreate;
 
-static int remove_fixture(const Fixture *fixture) {
+static int remove_fixture(const char *path, int kind) {
     uv_fs_t request;
-    int code = fixture->kind == 1
-        ? uv_fs_unlink(NULL, &request, fixture->path, NULL)
-        : uv_fs_rmdir(NULL, &request, fixture->path, NULL);
+    int code = kind == 1
+        ? uv_fs_unlink(NULL, &request, path, NULL)
+        : uv_fs_rmdir(NULL, &request, path, NULL);
     uv_fs_req_cleanup(&request);
     return code;
 }
 
-NativeFixtureOpen zstd_testing_create(int32_t kind) {
-    if (kind != 1 && kind != 2) return (NativeFixtureOpen){NULL, UV_EINVAL};
-    Fixture *fixture = calloc(1, sizeof(*fixture));
-    if (!fixture) return (NativeFixtureOpen){NULL, UV_ENOMEM};
-    fixture->kind = kind;
-    size_t length = sizeof(fixture->path) - sizeof("/zeo-XXXXXX");
-    int code = uv_os_tmpdir(fixture->path, &length);
-    if (code < 0 || length + sizeof("/zeo-XXXXXX") > sizeof(fixture->path)) {
-        free(fixture);
-        return (NativeFixtureOpen){NULL, code < 0 ? code : UV_ENOBUFS};
-    }
-    memcpy(fixture->path + length, "/zeo-XXXXXX", sizeof("/zeo-XXXXXX"));
+NativeFixtureCreate zstd_testing_create(int32_t kind, uint8_t *target, uintptr_t capacity) {
+    if ((kind != 1 && kind != 2) || !target) return (NativeFixtureCreate){0, UV_EINVAL};
+    char path[4096];
+    size_t length = sizeof(path) - sizeof("/zeo-XXXXXX");
+    int code = uv_os_tmpdir(path, &length);
+    if (code < 0) return (NativeFixtureCreate){0, code};
+    size_t required = length + sizeof("/zeo-XXXXXX") - 1;
+    if (required >= sizeof(path) || required > capacity)
+        return (NativeFixtureCreate){(uintptr_t)required, UV_ENOBUFS};
+    memcpy(path + length, "/zeo-XXXXXX", sizeof("/zeo-XXXXXX"));
     uv_fs_t request;
-    code = kind == 1 ? uv_fs_mkstemp(NULL, &request, fixture->path, NULL)
-                     : uv_fs_mkdtemp(NULL, &request, fixture->path, NULL);
+    code = kind == 1 ? uv_fs_mkstemp(NULL, &request, path, NULL)
+                     : uv_fs_mkdtemp(NULL, &request, path, NULL);
     if (code < 0) {
         uv_fs_req_cleanup(&request);
-        free(fixture);
-        return (NativeFixtureOpen){NULL, code};
+        return (NativeFixtureCreate){0, code};
     }
     const char *created = uv_fs_get_path(&request);
-    size_t created_length = created ? strlen(created) : sizeof(fixture->path);
-    if (created_length >= sizeof(fixture->path)) {
-        uv_fs_req_cleanup(&request);
-        free(fixture);
-        return (NativeFixtureOpen){NULL, UV_ENOBUFS};
-    }
-    memmove(fixture->path, created, created_length + 1);
+    size_t created_length = created ? strlen(created) : sizeof(path);
     if (kind == 1) {
         uv_fs_t close_request;
         int close_code = uv_fs_close(NULL, &close_request, code, NULL);
         uv_fs_req_cleanup(&close_request);
         if (close_code < 0) {
+            if (created) remove_fixture(created, kind);
             uv_fs_req_cleanup(&request);
-            remove_fixture(fixture);
-            free(fixture);
-            return (NativeFixtureOpen){NULL, close_code};
+            return (NativeFixtureCreate){0, close_code};
         }
     }
+    if (created_length >= sizeof(path) || created_length > capacity) {
+        if (created) remove_fixture(created, kind);
+        uv_fs_req_cleanup(&request);
+        return (NativeFixtureCreate){(uintptr_t)created_length, UV_ENOBUFS};
+    }
+    memcpy(target, created, created_length);
     uv_fs_req_cleanup(&request);
-    return (NativeFixtureOpen){fixture, 0};
+    return (NativeFixtureCreate){(uintptr_t)created_length, 0};
 }
 
-NativeFixturePath zstd_testing_path(void *handle, uint8_t *target, uintptr_t capacity) {
-    if (!handle || !target) return (NativeFixturePath){0, UV_EINVAL};
-    Fixture *fixture = handle;
-    size_t length = strlen(fixture->path);
-    if (length > capacity) return (NativeFixturePath){(uintptr_t)length, 1};
-    memcpy(target, fixture->path, length);
-    return (NativeFixturePath){(uintptr_t)length, 0};
-}
-
-int32_t zstd_testing_release(void *handle) {
-    if (!handle) return UV_EINVAL;
-    Fixture *fixture = handle;
-    int code = remove_fixture(fixture);
-    free(fixture);
-    return code;
+int32_t zstd_testing_release(const uint8_t *source, uintptr_t length, int32_t kind) {
+    if (!source || length == 0 || length >= 4096 || (kind != 1 && kind != 2)) return UV_EINVAL;
+    char path[4096];
+    memcpy(path, source, length);
+    path[length] = 0;
+    return remove_fixture(path, kind);
 }

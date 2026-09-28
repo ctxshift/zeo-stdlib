@@ -2,28 +2,22 @@ use core;
 use core.testing as core_testing;
 use std;
 
-repr(C) struct NativeFixtureOpen {
-    pub handle: RawPointer,
-    pub code: i32,
-}
-
-repr(C) struct NativeFixturePath {
+repr(C) struct NativeFixtureCreate {
     pub count: usize,
     pub code: i32,
 }
 
-extern C fn zstd_testing_create(kind: i32) -> NativeFixtureOpen;
-
-extern C fn zstd_testing_path(
-    handle: RawPointer,
+extern C fn zstd_testing_create(
+    kind: i32,
     target: RawPointer,
     capacity: usize,
-) -> NativeFixturePath;
+) -> NativeFixtureCreate;
 
-extern C fn zstd_testing_release(handle: RawPointer) -> i32;
+extern C fn zstd_testing_release(source: RawPointer, length: usize, kind: i32) -> i32;
 
 pub enum FixtureErrorKind {
     Native,
+    Allocation,
     InsufficientCapacity,
     InvalidText,
 }
@@ -34,26 +28,44 @@ pub struct FixtureError {
     pub required: usize,
 }
 
-pub resource struct Fixture {
-    native: RawPointer,
+pub struct Fixture {
+    path: Buffer,
+    length: usize,
+    kind: i32,
 }
 
 fn fixture_error(kind: FixtureErrorKind, code: i32, required: usize) -> FixtureError {
     return new FixtureError { kind: kind, native_code: code, required: required };
 }
 
-fn create_native(kind: i32) -> NativeFixtureOpen {
+fn create_native(kind: i32, target: &mut Buffer) -> NativeFixtureCreate {
+    var capacity: usize = 0;
+    {
+        const view = std.mem.slice(&*target);
+        capacity = std.mem.len(view);
+    }
     unsafe {
-        return zstd_testing_create(kind);
+        return zstd_testing_create(kind, std.mem.raw(&mut *target), capacity);
     }
 }
 
 fn create_fixture(kind: i32) -> Result<Fixture, FixtureError> {
-    const result = create_native(kind);
-    if result.code != 0 {
-        return Result.Err(fixture_error(FixtureErrorKind.Native, result.code, 0));
+    var heap = std.mem.heap();
+    defer std.mem.end(move heap);
+    match std.mem.allocate_heap(&heap, 4096, 0) {
+        Result.Ok(owner) => {
+            var path = move owner;
+            const result = create_native(kind, &mut path);
+            if result.code != 0 {
+                std.mem.release(move path);
+                return Result.Err(fixture_error(FixtureErrorKind.Native, result.code, result.count));
+            }
+            return Result.Ok(new Fixture { path: move path, length: result.count, kind: kind });
+        }
+        Result.Err(failure) => {
+            return Result.Err(fixture_error(FixtureErrorKind.Allocation, 0, 0));
+        }
     }
-    return Result.Ok(new Fixture { native: result.handle });
 }
 
 pub fn temp_file() -> Result<Fixture, FixtureError> {
@@ -65,23 +77,23 @@ pub fn temp_directory() -> Result<Fixture, FixtureError> {
 }
 
 pub fn fixture_path<'a>(fixture: &Fixture, target: &'a mut Buffer) -> Result<Text<'a>, FixtureError> {
+    const length = (*fixture).length;
     var capacity: usize = 0;
     {
         const view = std.mem.slice(&*target);
         capacity = std.mem.len(view);
     }
-    var result = new NativeFixturePath { count: 0, code: 0 };
-    unsafe {
-        result = zstd_testing_path((*fixture).native, std.mem.raw(&mut *target), capacity);
+    if capacity < length {
+        return Result.Err(fixture_error(FixtureErrorKind.InsufficientCapacity, 0, length));
     }
-    if result.code == 1 {
-        return Result.Err(fixture_error(FixtureErrorKind.InsufficientCapacity, 0, result.count));
+    const source = std.mem.slice(&(*fixture).path);
+    const destination = std.mem.slice_mut(&mut *target);
+    var index: usize = 0;
+    while index < length {
+        destination[index] = source[index];
+        index = index + 1;
     }
-    if result.code != 0 {
-        return Result.Err(fixture_error(FixtureErrorKind.Native, result.code, 0));
-    }
-    const view = std.mem.slice(&*target);
-    match std.text.validate(std.mem.subslice(view, 0, result.count)) {
+    match std.text.validate(std.mem.subslice(std.mem.slice(&*target), 0, length)) {
         Result.Ok(path) => { return Result.Ok(path); }
         Result.Err(failure) => {
             return Result.Err(fixture_error(FixtureErrorKind.InvalidText, 0, 0));
@@ -90,14 +102,14 @@ pub fn fixture_path<'a>(fixture: &Fixture, target: &'a mut Buffer) -> Result<Tex
 }
 
 pub fn release_fixture(fixture: Fixture) -> Result<void, FixtureError> {
-    const native = fixture.native;
-    unsafe {
-        std.ownership.assume_released(move fixture);
-    }
+    const length = fixture.length;
+    const kind = fixture.kind;
+    var path = move fixture.path;
     var code: i32 = 0;
     unsafe {
-        code = zstd_testing_release(native);
+        code = zstd_testing_release(std.mem.raw(&mut path), length, kind);
     }
+    std.mem.release(move path);
     if code != 0 {
         return Result.Err(fixture_error(FixtureErrorKind.Native, code, 0));
     }

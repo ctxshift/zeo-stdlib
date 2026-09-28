@@ -82,4 +82,6 @@ capacity if it is too small. `release_fixture(move fixture)` consumes the
 resource and removes the empty directory or file, including when removal
 fails. Tests can inspect the path after release using their copied bytes to
 confirm cleanup. A directory must be emptied before release; a native removal
-error is returned if it is not.
+error is returned if it is not. Zeo owns the fixture path buffer and its
+cleanup; the native seam only creates and removes the OS object. Allocation
+failure is reported as `FixtureErrorKind.Allocation`.
