@@ -22,13 +22,6 @@ extern C fn zstd_testing_path(
 
 extern C fn zstd_testing_release(handle: RawPointer) -> i32;
 
-extern C fn zstd_testing_report(
-    label: RawPointer,
-    label_length: usize,
-    value: RawPointer,
-    value_length: usize,
-) -> void;
-
 pub enum FixtureErrorKind {
     Native,
     InsufficientCapacity,
@@ -118,14 +111,10 @@ pub fn expect(condition: bool) -> Result<void, i32> {
 fn report_line(label: Text, value: Text) -> void {
     const left = std.text.bytes(label);
     const right = std.text.bytes(value);
-    unsafe {
-        zstd_testing_report(
-            std.mem.raw_slice(left),
-            std.mem.len(left),
-            std.mem.raw_slice(right),
-            std.mem.len(right),
-        );
-    }
+    const newline = std.text.bytes("\n");
+    std.console_native.write(left, 2);
+    std.console_native.write(right, 2);
+    std.console_native.write(newline, 2);
 }
 
 fn report<T: core.testing.TestValue>(label: Text, value: &T) -> void {

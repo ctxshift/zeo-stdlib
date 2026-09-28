@@ -1,0 +1,14 @@
+use std;
+
+pub repr(C) struct NativeWrite {
+    pub written: usize,
+    pub code: i32,
+}
+
+extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) -> NativeWrite;
+
+pub fn write(source: Slice, stream: i32) -> NativeWrite {
+    unsafe {
+        return zstd_console_write(std.mem.raw_slice(source), std.mem.len(source), stream);
+    }
+}

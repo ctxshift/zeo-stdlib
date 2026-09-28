@@ -59,7 +59,7 @@ extern C fn zstd_fs_remove_directory(path: RawPointer, length: usize) -> i32;
 extern C fn zstd_fs_remove_file(path: RawPointer, length: usize) -> i32;
 
 extern C fn zstd_fs_rename(
-    from: RawPointer,
+    source: RawPointer,
     from_length: usize,
     to: RawPointer,
     to_length: usize,
@@ -213,8 +213,8 @@ pub fn remove_file(path: Text) -> Result<void, FileError> {
     return Result.Ok();
 }
 
-pub fn rename(from: Text, to: Text) -> Result<void, FileError> {
-    const old_path = try path_view(from);
+pub fn rename(source: Text, to: Text) -> Result<void, FileError> {
+    const old_path = try path_view(source);
     const new_path = try path_view(to);
     var code: i32 = 0;
     unsafe {
@@ -427,15 +427,15 @@ pub fn write_all(file: &mut File, source: Slice) -> Result<void, FileError> {
 }
 
 pub fn seek(file: &mut File, offset: i64, origin: SeekFrom) -> Result<i64, FileError> {
-    var from: i32 = 0;
+    var origin_code: i32 = 0;
     match origin {
-        SeekFrom.Start => { from = 0; }
-        SeekFrom.Current => { from = 1; }
-        SeekFrom.End => { from = 2; }
+        SeekFrom.Start => { origin_code = 0; }
+        SeekFrom.Current => { origin_code = 1; }
+        SeekFrom.End => { origin_code = 2; }
     }
     var result = new NativePosition { position: 0, code: -1 };
     unsafe {
-        result = zstd_file_seek((*file).native, offset, from);
+        result = zstd_file_seek((*file).native, offset, origin_code);
     }
     if result.code != 0 {
         return Result.Err(error(ErrorKind.Native, result.code, 0));

@@ -1,12 +1,5 @@
 use std;
 
-repr(C) struct NativeWrite {
-    pub written: usize,
-    pub code: i32,
-}
-
-extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) -> NativeWrite;
-
 pub struct WriteError {
     pub native_code: i32,
     pub written: usize,
@@ -35,10 +28,8 @@ private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
             }
         }
         // The native call writes synchronously and retains no pointer.
-        var outcome = new NativeWrite { written: 0, code: 0 };
-        unsafe {
-            outcome = zstd_console_write(std.mem.raw(&mut buffer), count, stream);
-        }
+        const view = std.mem.subslice(std.mem.slice(&buffer), 0, count);
+        const outcome = std.console_native.write(view, stream);
         if outcome.code != 0 {
             return Result.Err(new WriteError { native_code: outcome.code, written: offset + outcome.written });
         }
