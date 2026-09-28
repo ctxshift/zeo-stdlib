@@ -118,6 +118,8 @@ because `zeo test` treats a nonzero exit status as failure.
 `std.random.fill(&mut Buffer)` overwrites the whole caller-owned buffer with
 bytes from the operating system's cryptographic random provider. It makes no
 Zeo allocation. On Windows the provider is CNG; on Linux it is `getrandom`.
+Zeo repeats short native fills until the buffer is complete; the native seam
+performs one provider call at a time (at most 256 bytes for WASI `getentropy`).
 `RandomError` identifies a provider failure and retains its native code.
 The caller can retry or report the failure; the operation never promises
 useful bytes on error.

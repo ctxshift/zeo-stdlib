@@ -1,6 +1,11 @@
 use std;
 
-extern C fn zstd_random_fill(target: RawPointer, length: usize) -> i32;
+repr(C) struct NativeFill {
+    pub count: usize,
+    pub code: i32,
+}
+
+extern C fn zstd_random_fill_once(target: RawPointer, length: usize) -> NativeFill;
 
 pub enum ErrorKind { ProviderFailure }
 
@@ -12,12 +17,20 @@ pub struct RandomError {
 pub fn fill(target: &mut Buffer) -> Result<void, RandomError> {
     const view = std.mem.slice(&*target);
     const length = std.mem.len(view);
-    var code: i32 = 0;
-    unsafe {
-        code = zstd_random_fill(std.mem.raw(&mut *target), length);
-    }
-    if code != 0 {
-        return Result.Err(new RandomError { kind: ErrorKind.ProviderFailure, native_code: code });
+    var offset: usize = 0;
+    while offset < length {
+        var result = new NativeFill { count: 0, code: 0 };
+        {
+            const all = std.mem.slice_mut(&mut *target);
+            const remaining = std.mem.subslice_mut(move all, offset, length - offset);
+            unsafe {
+                result = zstd_random_fill_once(std.mem.raw_slice_mut(&remaining), std.mem.len(remaining));
+            }
+        }
+        if result.code != 0 || result.count > length - offset {
+            return Result.Err(new RandomError { kind: ErrorKind.ProviderFailure, native_code: result.code });
+        }
+        offset = offset + result.count;
     }
     return Result.Ok();
 }
