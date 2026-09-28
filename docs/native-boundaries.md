@@ -25,3 +25,26 @@ cases. The existing paired server benchmark in
 measured median Zeo/C throughput of 63,953/64,652 requests per second on
 Windows and 65,613/67,416 on WSL. That is a baseline for a future migration,
 not a measurement of a new backend: this review leaves the reactor unchanged.
+
+## Hosted HTTP client
+
+`packages/http/src/client/client.zeo` owns the public request and response
+resources, methods, policy choices, and error mapping. The native adapter owns
+libcurl's multi handle, libuv socket polls, and the upload/download queues.
+libcurl retains socket, timer, header, body, and upload callbacks; a paused
+transfer can resume after the caller's current Zeo function returns. Cleanup
+must remove the easy handle, close every libuv poll, and wipe the copied client
+certificate password before freeing callback state.
+
+Direct Zeo binding cannot yet prove the lifetime of this retained callback
+state or its buffers. In addition, `curl_easy_setopt` and `curl_multi_setopt`
+are variadic, so each option would still need a typed native adapter. Keep the
+existing C implementation until a retained-callback proof and typed option
+boundary can replace a meaningful portion without weakening TLS verification,
+streaming, cancellation, or cleanup. Moving just one callback would add an ABI
+crossing while leaving the same C-owned client state in place.
+
+The package's four tests and its local TLS client fixture passed on Windows x64
+and WSL Linux x64 after this review. The fixture covers HTTP/1.1 and HTTP/2,
+verified TLS, redirects, cookies, proxies, uploads, downloads, and error paths.
+No native HTTP code changed, so no new throughput comparison is claimed.
