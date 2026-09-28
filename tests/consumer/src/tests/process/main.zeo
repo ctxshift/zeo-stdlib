@@ -59,6 +59,16 @@ fn check() -> Result<i32, AllocError> {
         }
         Result.Err(error) => { return Result.Ok(12); }
     }
+    match std.process.environment("", &mut output) {
+        Result.Err(error) => {
+            match error.kind {
+                std.process.ErrorKind.InvalidName => {
+                }
+                _ => { return Result.Ok(18); }
+            }
+        }
+        Result.Ok(_) => { return Result.Ok(19); }
+    }
     match std.process.current_directory(&mut output) {
         Result.Ok(path) => {
             if std.text.len(path) == 0 {
@@ -69,6 +79,19 @@ fn check() -> Result<i32, AllocError> {
     }
     var small = try std.mem.allocate_heap(&heap, 1, 0);
     defer std.mem.release(move small);
+    match std.process.environment("ZSTD_PROCESS_TEST", &mut small) {
+        Result.Err(error) => {
+            match error.kind {
+                std.process.ErrorKind.InsufficientCapacity => {
+                    if error.required <= 1 {
+                        return Result.Ok(20);
+                    }
+                }
+                _ => { return Result.Ok(21); }
+            }
+        }
+        Result.Ok(_) => { return Result.Ok(22); }
+    }
     match std.process.current_directory(&mut small) {
         Result.Ok(path) => { return Result.Ok(15); }
         Result.Err(error) => {

@@ -95,7 +95,9 @@ package prerequisites are proved.
 `std.process.argument_count` includes the executable path at index zero.
 `argument(index, buffer)` returns `None` beyond the final argument.
 `environment(name, buffer)` returns `None` for an unset variable; an empty
-value returns empty `Text`. Names can contain up to 1024 UTF-8 bytes.
+value returns empty `Text`. An empty name or one containing a zero byte
+returns `InvalidName`. The name's validated UTF-8 bytes are borrowed only
+for the native call; there is no fixed 1024-byte staging buffer.
 `current_directory(buffer)` returns a path.
 All three return borrowed validated UTF-8 `Text` from the caller-owned
 `Buffer`. Keep the buffer live and do not reuse or resize it until the text
