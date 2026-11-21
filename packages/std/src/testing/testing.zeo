@@ -28,14 +28,14 @@ pub struct FixtureError {
     pub required: usize,
 }
 
-pub struct Fixture {
-    path: Buffer,
+pub resource struct Fixture {
+    path: [u8; 4096],
     length: usize,
     kind: i32,
 }
 
 fn fixture_error(kind: FixtureErrorKind, code: i32, required: usize) -> FixtureError {
-    return new FixtureError { kind: kind, native_code: code, required: required };
+    return FixtureError { kind: kind, native_code: code, required: required };
 }
 
 fn create_native(kind: i32, target: &mut Buffer) -> NativeFixtureCreate {
@@ -50,22 +50,19 @@ fn create_native(kind: i32, target: &mut Buffer) -> NativeFixtureCreate {
 }
 
 fn create_fixture(kind: i32) -> Result<Fixture, FixtureError> {
-    var heap = std.mem.heap();
-    defer std.mem.end(move heap);
-    match std.mem.allocate_heap(&heap, 4096, 0) {
-        Result.Ok(owner) => {
-            var path = move owner;
-            const result = create_native(kind, &mut path);
-            if result.code != 0 {
-                std.mem.release(move path);
-                return Result.Err(fixture_error(FixtureErrorKind.Native, result.code, result.count));
-            }
-            return Result.Ok(new Fixture { path: move path, length: result.count, kind: kind });
-        }
-        Result.Err(failure) => {
-            return Result.Err(fixture_error(FixtureErrorKind.Allocation, 0, 0));
-        }
+    var path: [u8; 4096] = [0; 4096];
+    var result: NativeFixtureCreate;
+    {
+        var allocator = std.mem.fixed(&mut path);
+        defer std.mem.end(move allocator);
+        var storage = std.mem.allocate_or_panic(&mut allocator, 4096, 0);
+        defer std.mem.release(move storage);
+        result = create_native(kind, &mut storage);
     }
+    if result.code != 0 {
+        return Result.Err(fixture_error(FixtureErrorKind.Native, result.code, result.count));
+    }
+    return Result.Ok(Fixture { path: path, length: result.count, kind: kind });
 }
 
 pub fn temp_file() -> Result<Fixture, FixtureError> {
@@ -86,11 +83,10 @@ pub fn fixture_path<'a>(fixture: &Fixture, target: &'a mut Buffer) -> Result<Tex
     if capacity < length {
         return Result.Err(fixture_error(FixtureErrorKind.InsufficientCapacity, 0, length));
     }
-    const source = std.mem.slice(&(*fixture).path);
     const destination = std.mem.slice_mut(&mut *target);
     var index: usize = 0;
     while index < length {
-        destination[index] = source[index];
+        destination[index] = (*fixture).path[index];
         index = index + 1;
     }
     match std.text.validate(std.mem.subslice(std.mem.slice(&*target), 0, length)) {
@@ -104,12 +100,24 @@ pub fn fixture_path<'a>(fixture: &Fixture, target: &'a mut Buffer) -> Result<Tex
 pub fn release_fixture(fixture: Fixture) -> Result<void, FixtureError> {
     const length = fixture.length;
     const kind = fixture.kind;
-    var path = move fixture.path;
-    var code: i32 = 0;
-    unsafe {
-        code = zstd_testing_release(std.mem.raw(&mut path), length, kind);
+    var backing: [u8; 4096] = [0; 4096];
+    var allocator = std.mem.fixed(&mut backing);
+    defer std.mem.end(move allocator);
+    var buffer = std.mem.allocate_or_panic(&mut allocator, length, 0);
+    defer std.mem.release(move buffer);
+    {
+        const destination = std.mem.slice_mut(&mut buffer);
+        var index: usize = 0;
+        while index < length {
+            destination[index] = fixture.path[index];
+            index = index + 1;
+        }
     }
-    std.mem.release(move path);
+    var code: i32;
+    unsafe {
+        code = zstd_testing_release(std.mem.raw(&mut buffer), length, kind);
+        std.ownership.assume_released(move fixture);
+    }
     if code != 0 {
         return Result.Err(fixture_error(FixtureErrorKind.Native, code, 0));
     }

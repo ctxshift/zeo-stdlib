@@ -8,30 +8,16 @@ pub struct WriteError {
 private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
     const source = std.text.bytes(value);
-    var storage: [u8; chunk_capacity] = [0; chunk_capacity];
-    var allocator = std.mem.fixed(&mut storage);
-    defer std.mem.end(move allocator);
-    var buffer = std.mem.allocate_or_panic(&mut allocator, chunk_capacity, 0);
-    defer std.mem.release(move buffer);
     var offset: usize = 0;
     while offset < std.mem.len(source) {
         var count = std.mem.len(source) - offset;
         if count > chunk_capacity {
             count = chunk_capacity;
         }
-        {
-            const chunk = std.mem.slice_mut(&mut buffer);
-            var index: usize = 0;
-            while index < count {
-                chunk[index] = source[offset + index];
-                index = index + 1;
-            }
-        }
-        // The native call writes synchronously and retains no pointer.
-        const view = std.mem.subslice(std.mem.slice(&buffer), 0, count);
+        const view = std.mem.subslice(source, offset, count);
         const outcome = std.console_native.write(view, stream);
         if outcome.code != 0 {
-            return Result.Err(new WriteError { native_code: outcome.code, written: offset + outcome.written });
+            return Result.Err(WriteError { native_code: outcome.code, written: offset + outcome.written });
         }
         offset = offset + count;
     }

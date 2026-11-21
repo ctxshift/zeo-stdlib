@@ -35,15 +35,15 @@ impl core_testing.TestValue for Owned {
 }
 
 test "generic assertions explicitly dispose owned Result payloads" {
-    const expected = new Owned { value: 4 };
+    const expected = Owned { value: 4 };
     defer release_owned(move expected);
-    const actual = new Owned { value: 4 };
+    const actual = Owned { value: 4 };
     defer release_owned(move actual);
     try expect_equal::<Owned>(&expected, &actual);
     try expect_error::<Owned,
-    Owned>(Result.Err(new Owned { value: 4 }), &expected);
+    Owned>(Result.Err(Owned { value: 4 }), &expected);
     match expect_error::<Owned,
-    Owned>(Result.Ok(new Owned { value: 5 }), &expected) {
+    Owned>(Result.Ok(Owned { value: 5 }), &expected) {
         Result.Ok => { try expect(false); }
         Result.Err(code) => { try expect(code == 1); }
     }
