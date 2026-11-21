@@ -177,7 +177,7 @@ fn float_parse_error(code: i32) -> ParseError {
 
 pub fn parse_f64(value: Text) -> Result<f64, ParseError> {
     const bytes = core.text.bytes(value);
-    var result = new NativeParseF64 { value: 0.0, code: 2 };
+    var result: NativeParseF64;
     unsafe {
         result = zcore_parse_f64(core.mem.raw_slice(bytes), core.mem.len(bytes));
     }
@@ -189,7 +189,7 @@ pub fn parse_f64(value: Text) -> Result<f64, ParseError> {
 
 pub fn parse_f32(value: Text) -> Result<f32, ParseError> {
     const bytes = core.text.bytes(value);
-    var result = new NativeParseF32 { value: 0.0, code: 2 };
+    var result: NativeParseF32;
     unsafe {
         result = zcore_parse_f32(core.mem.raw_slice(bytes), core.mem.len(bytes));
     }
@@ -225,7 +225,7 @@ pub fn format_f64(value: f64, output: SliceMut) -> Result<usize, FormatError> {
     defer core.mem.end(move allocator);
     var buffer = core.mem.allocate_or_panic(&mut allocator, 32, 0);
     defer core.mem.release(move buffer);
-    var result = new NativeFloatFormat { length: 0, code: 5 };
+    var result: NativeFloatFormat;
     unsafe {
         result = zcore_format_f64(value, core.mem.raw(&mut buffer), 32);
     }
@@ -238,7 +238,7 @@ pub fn format_f32(value: f32, output: SliceMut) -> Result<usize, FormatError> {
     defer core.mem.end(move allocator);
     var buffer = core.mem.allocate_or_panic(&mut allocator, 32, 0);
     defer core.mem.release(move buffer);
-    var result = new NativeFloatFormat { length: 0, code: 5 };
+    var result: NativeFloatFormat;
     unsafe {
         result = zcore_format_f32(value, core.mem.raw(&mut buffer), 32);
     }
