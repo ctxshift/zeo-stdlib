@@ -23,7 +23,7 @@ path = "../../packages/core"
 [[packages]]
 id = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
 name = "zeo-std"
-version = "0.2.6"
+version = "0.2.7"
 source = "path"
 path = "../../packages/std"
 

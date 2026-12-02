@@ -11,6 +11,9 @@
 #else
 #include <stdio.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
 #endif
 
 typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
@@ -106,6 +109,17 @@ static ProcessRead copy_bytes(const char *source, size_t length,
     return ok((uintptr_t)length);
 }
 
+#ifdef __APPLE__
+ProcessRead zstd_process_arg_count(void) {
+    return ok((uintptr_t)*_NSGetArgc());
+}
+
+ProcessRead zstd_process_arg(uintptr_t index, uint8_t *target, uintptr_t capacity) {
+    if (index >= (uintptr_t)*_NSGetArgc()) return absent();
+    const char *arg = (*_NSGetArgv())[index];
+    return copy_bytes(arg, strlen(arg), target, capacity);
+}
+#else
 ProcessRead zstd_process_arg_count(void) {
     FILE *file = fopen("/proc/self/cmdline", "rb");
     if (!file) return failure(errno);
@@ -138,6 +152,7 @@ ProcessRead zstd_process_arg(uintptr_t index, uint8_t *target, uintptr_t capacit
     fclose(file);
     return result;
 }
+#endif
 
 ProcessRead zstd_process_env(uint8_t *name, uintptr_t length,
                              uint8_t *target, uintptr_t capacity) {

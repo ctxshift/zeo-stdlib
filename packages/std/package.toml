@@ -9,9 +9,12 @@ link-inputs = ["src/native/assets/windows-x64/libuv.lib"]
 [native-assets.linux-x64]
 link-inputs = ["src/native/assets/linux-x64/libuv.a"]
 
+[native-assets.macos-arm64]
+link-inputs = ["src/native/assets/macos-arm64/libuv.a"]
+
 [package]
 name = "zeo-std"
-version = "0.2.6"
+version = "0.2.7"
 source-root = "src"
 namespace = "std"
 minimum-compiler-version = "0.2.0"
