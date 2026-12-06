@@ -1,0 +1,88 @@
+name: Linux Arm64 libuv and verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Workflow action to run
+        required: true
+        default: build-libuv
+        type: choice
+        options:
+          - build-libuv
+          - verify-std
+
+permissions:
+  contents: read
+
+jobs:
+  build-libuv:
+    name: Build libuv.a (linux-arm64)
+    if: inputs.mode == 'build-libuv'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential binutils file
+
+      - name: Build pinned libuv archive
+        run: |
+          set -euo pipefail
+          python3 packages/std/src/native/build-libuv.py
+          archive="packages/std/src/native/assets/linux-arm64/libuv.a"
+          test -f "$archive"
+          file "$archive"
+          readelf -h "$archive" | grep -m1 'Machine:' | grep -q 'AArch64'
+          sha256sum "$archive"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: libuv-linux-arm64
+          path: packages/std/src/native/assets/linux-arm64/libuv.a
+          if-no-files-found: error
+
+  verify-std:
+    name: Verify zeo-std (linux-arm64)
+    if: inputs.mode == 'verify-std'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: zeo-stdlib
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ctxshift/zeo
+          ref: main
+          fetch-depth: 1
+          path: zeo
+          persist-credentials: false
+
+      - name: Install host C toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential
+
+      - name: Build zeo compiler
+        working-directory: zeo
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          rustc --version
+          cargo build --release --locked --bin zeo
+
+      - name: Run zeo-std and consumer test suites
+        working-directory: zeo-stdlib
+        run: |
+          set -euo pipefail
+          ../zeo/target/release/zeo --version
+          ../zeo/target/release/zeo test packages/std/package.toml --locked
+          ../zeo/target/release/zeo test tests/consumer/package.toml --locked

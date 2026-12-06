@@ -17,6 +17,8 @@ HOST = {
     ("Windows", "x86_64"): "windows-x64",
     ("Linux", "x86_64"): "linux-x64",
     ("Linux", "amd64"): "linux-x64",
+    ("Linux", "aarch64"): "linux-arm64",
+    ("Linux", "arm64"): "linux-arm64",
     ("Darwin", "arm64"): "macos-arm64",
 }.get((platform.system(), machine))
 if HOST is None:
