@@ -1,3 +1,4 @@
 6059b40dcbc571f826299fc313996e562f49798b04fda962a000a046f1113c87  assets/windows-x64/libuv.lib
 b30325bc3f5e9ce33633b42d5053b384a3b4f55ccc5a841dd43a1697badd6027  assets/linux-x64/libuv.a
+83f9a50071076cd7ffffac214619a0149eeb8c9e548220e2eac9a025d44bba48  assets/linux-arm64/libuv.a
 d8960ef301b357ee28f5f8fba4b71df8934237570dcd4c12e2b25de499d941de  assets/macos-arm64/libuv.a

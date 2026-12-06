@@ -164,8 +164,9 @@ Unix directory entries that are not UTF-8 return `InvalidText`.
 maximum_ms)` blocks for native activity or the caller's maximum wait, and
 `now_ms(loop)` reads the monotonic clock for deadlines. The caller owns and
 closes the loop. The pinned libuv 1.52.1 source can be rebuilt with
-`packages/std/src/native/build-libuv.py`. The Windows x64, Linux x64, and
-macOS arm64 archive hashes are in `packages/std/src/native/assets.sha256`.
+`packages/std/src/native/build-libuv.py`. The Windows x64, Linux x64, Linux
+arm64, and macOS arm64 archive hashes are in
+`packages/std/src/native/assets.sha256`.
 
 `poll_time_ms(loop)` reads the timestamp last refreshed by libuv's event
 turn. TCP timeout checks use it so pending sockets share one clock sample per

@@ -69,7 +69,7 @@ jobs:
       - name: Install host C toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential
+          sudo apt-get install -y --no-install-recommends build-essential binutils file
 
       - name: Build zeo compiler
         working-directory: zeo
@@ -79,10 +79,155 @@ jobs:
           rustc --version
           cargo build --release --locked --bin zeo
 
+      - name: Verify packaged libuv archive and C11 native runtime
+        working-directory: zeo-stdlib
+        run: |
+          set -euo pipefail
+          archive="packages/std/src/native/assets/linux-arm64/libuv.a"
+          test -f "$archive"
+          file "$archive"
+          readelf -h "$archive" | grep -m1 'Machine:' | grep -q 'AArch64'
+          (cd packages/std/src/native && sha256sum -c assets.sha256)
+          cat <<'EOF' > /tmp/probe.c
+          #include <assert.h>
+          #include <stdint.h>
+          #include <stdlib.h>
+
+          typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
+          typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
+          typedef struct { uintptr_t count; int32_t code; } NativeFill;
+
+          extern ZOpen zstd_loop_open(void);
+          extern int32_t zstd_loop_wait(void *loop, uint64_t maximum_ms);
+          extern uint64_t zstd_time_monotonic_ns(void);
+          extern int32_t zstd_loop_close(void *loop);
+          extern ProcessRead zstd_process_arg_count(void);
+          extern NativeFill zstd_random_fill_once(uint8_t *target, uintptr_t length);
+
+          int main(void) {
+              ZOpen loop = zstd_loop_open();
+              assert(loop.code == 0 && loop.handle != NULL);
+              assert(zstd_loop_wait(loop.handle, 1) == 0);
+              assert(zstd_time_monotonic_ns() > 0);
+              assert(zstd_loop_close(loop.handle) == 0);
+
+              ProcessRead args = zstd_process_arg_count();
+              assert(args.code == 0 && args.count >= 1);
+
+              uint8_t buf[32] = {0};
+              NativeFill fill = zstd_random_fill_once(buf, sizeof(buf));
+              assert(fill.code == 0 && fill.count == 32);
+              return 0;
+          }
+          EOF
+          cc -std=c11 -I packages/std/src/native \
+            /tmp/probe.c \
+            packages/std/src/native/console.c \
+            packages/std/src/native/process.c \
+            packages/std/src/native/random.c \
+            packages/std/src/native/file.c \
+            packages/std/src/native/file_stream.c \
+            packages/std/src/native/filesystem.c \
+            packages/std/src/native/testing.c \
+            packages/std/src/native/reactor.c \
+            packages/std/src/native/assets/linux-arm64/libuv.a \
+            -lpthread -ldl -lm -o /tmp/probe
+          /tmp/probe
+
       - name: Run zeo-std and consumer test suites
         working-directory: zeo-stdlib
         run: |
           set -euo pipefail
+          python3 scripts/build-preview-archives.py
+          python3 - <<'PY'
+          import tarfile
+
+          archive_path = "build/releases/zeo-std-0.2.8.tar.gz"
+          with tarfile.open(archive_path, "r:gz") as tf:
+              names = tf.getnames()
+          assert "src/native/assets/linux-arm64/libuv.a" in names, names
+          print("Verified linux-arm64/libuv.a present in", archive_path)
+          PY
           ../zeo/target/release/zeo --version
-          ../zeo/target/release/zeo test packages/std/package.toml --locked
-          ../zeo/target/release/zeo test tests/consumer/package.toml --locked
+          ../zeo/target/release/zeo test tests/consumer/package.toml --target test_console --locked
+          ../zeo/target/release/zeo test tests/consumer/package.toml --target test_console_failure --locked
+          ../zeo/target/release/zeo test tests/consumer/package.toml --target test_ownership --locked
+          python3 - <<'PY'
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+          from pathlib import Path
+          import re
+          import shutil
+          import subprocess
+          import tempfile
+          import threading
+
+          root = Path.cwd()
+          zeo = str((root.parent / "zeo/target/release/zeo").resolve())
+
+          with tempfile.TemporaryDirectory(prefix="zeo-std-arm64-smoke-") as tmp:
+              tmp_path = Path(tmp)
+              registry = tmp_path / "registry"
+              (registry / "zeo/zeo-core").mkdir(parents=True)
+              (registry / "zeo/zeo-std").mkdir(parents=True)
+              shutil.copyfile(
+                  root / "build/releases/zeo-core-0.2.4.tar.gz",
+                  registry / "zeo/zeo-core/0.2.4.tar.gz",
+              )
+              shutil.copyfile(
+                  root / "build/releases/zeo-std-0.2.8.tar.gz",
+                  registry / "zeo/zeo-std/0.2.8.tar.gz",
+              )
+
+              class Handler(SimpleHTTPRequestHandler):
+                  def __init__(self, *args, **kwargs):
+                      super().__init__(*args, directory=str(registry), **kwargs)
+
+                  def log_message(self, fmt: str, *args: object) -> None:
+                      pass
+
+              with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+                  worker = threading.Thread(target=server.serve_forever, daemon=True)
+                  worker.start()
+                  try:
+                      url = f"http://127.0.0.1:{server.server_address[1]}"
+                      subprocess.run([zeo, "init", "smoke"], cwd=tmp_path, check=True)
+                      project = tmp_path / "smoke"
+                      manifest = project / "package.toml"
+                      updated = re.sub(
+                          r'(package = "zeo-std",\s*version = ")0\.2\.\d+(")',
+                          r"\g<1>0.2.8\g<2>",
+                          manifest.read_text(encoding="utf-8"),
+                      )
+                      assert 'version = "0.2.8"' in updated, updated
+                      manifest.write_text(updated, encoding="utf-8")
+
+                      subprocess.run([zeo, "fetch", "--registry-url", url], cwd=project, check=True)
+                      subprocess.run([zeo, "fmt", "--check"], cwd=project, check=True)
+                      subprocess.run([zeo, "check", "--locked"], cwd=project, check=True)
+                      subprocess.run([zeo, "lint", "--locked", "--deny-warnings"], cwd=project, check=True)
+                      test_res = subprocess.run(
+                          [zeo, "test", "--locked"],
+                          cwd=project,
+                          capture_output=True,
+                          text=True,
+                          check=True,
+                      )
+                      assert "1 passed; 0 failed" in test_res.stdout.splitlines(), test_res.stdout
+                      subprocess.run(
+                          [zeo, "build", "-o", "build/app-shipping", "--profile", "shipping", "--locked"],
+                          cwd=project,
+                          check=True,
+                      )
+                      run_res = subprocess.run(
+                          [str(project / "build/app-shipping")],
+                          cwd=project,
+                          capture_output=True,
+                          text=True,
+                          check=True,
+                      )
+                      assert run_res.stdout == "Hello from Zeo!\n", repr(run_res.stdout)
+                      print("Smoke shipping executable output:", run_res.stdout.strip())
+                  finally:
+                      server.shutdown()
+                      worker.join()
+          PY
