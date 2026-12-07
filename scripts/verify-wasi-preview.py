@@ -43,9 +43,15 @@ def main() -> None:
         subprocess.run([str(args.zeo), "init", str(project), "--template",
                         "wasi-command"], check=True)
         manifest = project / "package.toml"
-        manifest.write_text(manifest.read_text().replace(
-            'package = "zeo-std", version = "0.2.2"',
-            f'package = "zeo-std", version = "{VERSIONS["std"]}"'))
+        template_manifest, replacements = re.subn(
+            r'(^std = \{[^\n]*package = "zeo-std", version = ")[^"]+',
+            lambda match: f'{match[1]}{VERSIONS["std"]}',
+            manifest.read_text(),
+            flags=re.MULTILINE,
+        )
+        if replacements != 1:
+            raise RuntimeError("Expected one versioned zeo-std dependency in the WASI template")
+        manifest.write_text(template_manifest)
         runner = (ROOT / "tests/wasi-std-consumer/src/tests/runner/runner.zeo").read_text()
         app = project / "src/app/main.zeo"
         runner = runner.replace("use std;\n", "", 1).replace(

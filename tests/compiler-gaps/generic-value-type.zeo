@@ -1,3 +1,7 @@
-struct Box<T> { pub value: T }
+struct Box<T> {
+    pub value: T,
+}
 
-fn main() -> i32 { return 0; }
+fn main() -> i32 {
+    return 0;
+}

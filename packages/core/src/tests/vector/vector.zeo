@@ -8,14 +8,14 @@ struct Ticket {
 
 fn check_vector_and_builder() -> Result<bool, AllocError> {
     var backing = [core.region.storage(Ticket); 1];
-    var values = new vectors.Vec<Ticket> { data: core.storage.fixed(&mut backing) };
+    var values = vectors.Vec::<Ticket> { data: core.storage.fixed(&mut backing) };
     defer vectors.release::<Ticket>(move values);
-    match vectors.push::<Ticket>(&mut values, new Ticket { id: 20 }) {
+    match vectors.push::<Ticket>(&mut values, Ticket { id: 20 }) {
         Result.Ok => {
         }
         Result.Err(item) => { return Result.Ok(false); }
     }
-    match vectors.push::<Ticket>(&mut values, new Ticket { id: 22 }) {
+    match vectors.push::<Ticket>(&mut values, Ticket { id: 22 }) {
         Result.Ok => { return Result.Ok(false); }
         Result.Err(item) => {
             if !(item.id == 22) {

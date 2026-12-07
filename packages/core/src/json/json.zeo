@@ -70,7 +70,7 @@ pub struct Node {
     next: Option<usize>,
 }
 
-pub struct Value {
+pub resource struct Value<'a> {
     pub nodes: vectors.Vec<Node>,
     pub text: bytes.ByteBuffer,
     pub root: Option<usize>,
@@ -81,19 +81,19 @@ struct Cursor {
 }
 
 fn error(kind: ErrorKind, offset: usize) -> ParseError {
-    return new ParseError { kind: kind, offset: offset };
+    return ParseError { kind: kind, offset: offset };
 }
 
-pub fn heap(
-    allocator: &HeapAllocator,
+pub fn heap<'a>(
+    allocator: &'a HeapAllocator,
     node_capacity: usize,
     text_capacity: usize,
-) -> Result<Value, AllocError> {
+) -> Result<Value<'a>, AllocError> {
     const node_storage: VectorStorage<Node> = try core.storage.heap(allocator, node_capacity);
     match bytes.heap(allocator, text_capacity) {
         Result.Ok(text) => {
-            return Result.Ok(new Value {
-                nodes: new vectors.Vec<Node> { data: move node_storage },
+            return Result.Ok(Value::<'a> {
+                nodes: vectors.Vec::<Node> { data: move node_storage },
                 text: move text,
                 root: Option.None,
             });
@@ -190,7 +190,7 @@ fn add_node(
     if index >=(*limits).max_nodes {
         return Result.Err(error(ErrorKind.SizeLimit, offset));
     }
-    const node = new Node {
+    const node = Node {
         kind: kind,
         boolean: false,
         key: key_span,
@@ -247,7 +247,7 @@ fn append_range(
     }
     match bytes.append(&mut (*value).text, core.mem.subslice(input, start, length)) {
         Result.Ok => {
-            return Result.Ok(new Span { start: offset, length: length });
+            return Result.Ok(Span { start: offset, length: length });
         }
         Result.Err(failure) => { return Result.Err(error(ErrorKind.OutOfMemory, start)); }
     }
@@ -265,7 +265,7 @@ fn consume(input: Slice, cursor: &mut Cursor, expected: Slice) -> bool {
     return true;
 }
 
-pub fn parse(input: Text, storage: Value, limits: Limits) -> Result<Value, ParseError> {
+pub fn parse<'a>(input: Text, storage: Value<'a>, limits: Limits) -> Result<Value<'a>, ParseError> {
     var value = move storage;
     const source = core.text.bytes(input);
     if vectors.len::<Node>(&value.nodes) != 0 || bytes.len(&value.text) != 0 {
@@ -284,7 +284,7 @@ pub fn parse(input: Text, storage: Value, limits: Limits) -> Result<Value, Parse
         release(move value);
         return Result.Err(error(ErrorKind.SizeLimit, limits.max_input_bytes));
     }
-    var cursor = new Cursor { offset: 0 };
+    var cursor = Cursor { offset: 0 };
     skip_space(source, &mut cursor);
     const result = parse_value(source, &mut cursor, &mut value, Option.None, 1, &limits);
     match result {
@@ -568,7 +568,7 @@ fn parse_string(
         const byte = input[offset];
         (*cursor).offset = offset + 1;
         if byte == QUOTE {
-            return Result.Ok(new Span {
+            return Result.Ok(Span {
                 start: start,
                 length: bytes.len(&(*value).text) - start,
             });
@@ -690,7 +690,7 @@ fn parse_object(
 }
 
 fn write_error(kind: WriteErrorKind, offset: usize) -> WriteError {
-    return new WriteError { kind: kind, written: offset };
+    return WriteError { kind: kind, written: offset };
 }
 
 fn write_byte(output: &mut SliceMut, cursor: &mut Cursor, byte: u8) -> Result<void, WriteError> {
@@ -841,7 +841,7 @@ fn write_children(
                         Option.None => {
                             return Result.Err(write_error(WriteErrorKind.InvalidTree,(*cursor).offset));
                         }
-                    }
+                    };
                 }
                 child = (*node).next;
                 try write_node(&mut *output, &mut *cursor, value, index, depth + 1);
@@ -856,7 +856,7 @@ fn write_children(
 
 // On capacity failure, the returned count identifies the valid output prefix.
 pub fn serialize(value: &Value, output: SliceMut) -> Result<usize, WriteError> {
-    var cursor = new Cursor { offset: 0 };
+    var cursor = Cursor { offset: 0 };
     match (*value).root {
         Option.Some(index) => {
             try write_node(&mut output, &mut cursor, value, index, 1);

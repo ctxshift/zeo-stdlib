@@ -21,7 +21,7 @@ struct Node {
     parent: Option<usize>,
 }
 
-struct JsonValue {
+resource struct JsonValue {
     nodes: vectors.Vec<Node>,
     text: bytes.ByteBuffer,
 }
@@ -46,8 +46,8 @@ fn check_fixed_value() -> Result<bool, AllocError> {
     var allocator = core.mem.fixed(&mut text_storage);
     defer core.mem.end(move allocator);
     const text = try bytes.fixed(&mut allocator, 0);
-    const nodes = new vectors.Vec<Node> { data: core.storage.fixed(&mut slots) };
-    var value = new JsonValue {
+    const nodes = vectors.Vec::<Node> { data: core.storage.fixed(&mut slots) };
+    var value = JsonValue {
         nodes: move nodes,
         text: move text,
     };
@@ -55,8 +55,8 @@ fn check_fixed_value() -> Result<bool, AllocError> {
 
     const fixed_spelling = "12.50";
     try bytes.append(&mut value.text, core.text.bytes(fixed_spelling));
-    const number = new Node {
-        atom: Atom.Number(new Span { start: 0, length: 5 }),
+    const number = Node {
+        atom: Atom.Number(Span { start: 0, length: 5 }),
         parent: Option.None,
     };
     match vectors.push::<Node>(&mut value.nodes, move number) {
@@ -64,7 +64,7 @@ fn check_fixed_value() -> Result<bool, AllocError> {
         }
         Result.Err(item) => { return Result.Ok(false); }
     }
-    match vectors.push::<Node>(&mut value.nodes, new Node { atom: Atom.Null, parent: Option.None }) {
+    match vectors.push::<Node>(&mut value.nodes, Node { atom: Atom.Null, parent: Option.None }) {
         Result.Ok => { return Result.Ok(false); }
         Result.Err(item) => {
         }
@@ -97,8 +97,8 @@ fn check_heap_value() -> Result<bool, AllocError> {
     const node_storage: VectorStorage<Node> = try core.storage.heap(&allocator, 0);
     match bytes.heap(&allocator, 0) {
         Result.Ok(owned_bytes) => {
-            var value = new JsonValue {
-                nodes: new vectors.Vec<Node> { data: move node_storage },
+            var value = JsonValue {
+                nodes: vectors.Vec::<Node> { data: move node_storage },
                 text: move owned_bytes,
             };
             defer release(move value);
@@ -119,15 +119,15 @@ fn check_heap_contents(allocator: &HeapAllocator, value: &mut JsonValue) -> Resu
         try bytes.append(&mut (*value).text, bytes.view(&source));
     }
 
-    match vectors.push::<Node>(&mut (*value).nodes, new Node { atom: Atom.Array, parent: Option.None }) {
+    match vectors.push::<Node>(&mut (*value).nodes, Node { atom: Atom.Array, parent: Option.None }) {
         Result.Ok => {
         }
         Result.Err(item) => { return Result.Ok(false); }
     }
     match vectors.push::<Node>(
         &mut (*value).nodes,
-        new Node {
-            atom: Atom.Number(new Span { start: 0, length: 16 }),
+        Node {
+            atom: Atom.Number(Span { start: 0, length: 16 }),
             parent: Option.Some(0),
         },
     ) {

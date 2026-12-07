@@ -1,10 +1,16 @@
 use std;
 use std.reactor as reactor;
+use std.time as time;
 
-async fn root(loop: &reactor.Loop, token: CancelToken) -> Result<i32, i32> {
-    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
-        Result.Ok => { return Result.Ok(42); }
-        Result.Err(error) => { return Result.Err(1); }
+enum RootOutcome {
+    Completed(i32),
+    Failed,
+}
+
+async fn root(loop: &reactor.Loop, token: CancelToken) -> RootOutcome {
+    match await std.timer.sleep_for(loop, time.duration_nanos(1000000), token) {
+        Result.Ok => { return RootOutcome.Completed(42); }
+        Result.Err(error) => { return RootOutcome.Failed; }
     }
 }
 
@@ -14,7 +20,7 @@ struct Paths {
 }
 
 async fn borrowed_root(loop: &reactor.Loop, token: CancelToken, paths: &Paths) -> i32 {
-    match await std.timer.sleep_for(loop, std.time.duration_nanos(1000000), token) {
+    match await std.timer.sleep_for(loop, time.duration_nanos(1000000), token) {
         Result.Err(_) => { return 1; }
         Result.Ok => {
             if std.text.len((*paths).input) == 1 && std.text.len((*paths).output) == 2 {
@@ -34,7 +40,7 @@ test "WASI generic reactor runner accepts borrowed context fields" {
             match std.text.validate(&output_bytes) {
                 Result.Err(_) => { try std.testing.expect(false); }
                 Result.Ok(output) => {
-                    const paths = new Paths { input: input, output: output };
+                    const paths = Paths { input: input, output: output };
                     match reactor.run_with::<Task<borrowed_root>,
                     Paths>(&paths) {
                         RunResult.OpenError(_) => { try std.testing.expect(false); }
@@ -58,13 +64,13 @@ test "WASI generic reactor runner accepts borrowed context fields" {
     }
 }
 
-test "WASI generic reactor runner preserves a typed result" {
+test "WASI generic reactor runner preserves a typed outcome" {
     match reactor.run::<Task<root>>() {
         RunResult.OpenError(error) => { try std.testing.expect(false); }
         RunResult.Completed(output, report) => {
             match output {
-                Result.Ok(value) => { try std.testing.expect(value == 42); }
-                Result.Err(error) => { try std.testing.expect(false); }
+                RootOutcome.Completed(value) => { try std.testing.expect(value == 42); }
+                RootOutcome.Failed => { try std.testing.expect(false); }
             }
             match report.wait_error {
                 Option.None => {

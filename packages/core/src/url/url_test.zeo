@@ -111,7 +111,7 @@ test "URL parts format into caller storage" {
     defer core.mem.end(move allocator);
     var output = core.mem.allocate_or_panic(&mut allocator, 64, 0);
     defer core.mem.release(move output);
-    const parts = new Url {
+    const parts = Url {
         scheme: Scheme.Http,
         host: "a",
         port: Option.None,

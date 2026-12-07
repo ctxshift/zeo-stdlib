@@ -1,7 +1,7 @@
 use core;
 use buffer as bytes;
 
-pub struct StringBuilder {
+pub resource struct StringBuilder {
     data: bytes.ByteBuffer,
 }
 
@@ -10,12 +10,12 @@ pub fn fixed<'a>(
     capacity: usize,
 ) -> Result<StringBuilder, AllocError> {
     const data = try bytes.fixed(&mut *allocator, capacity);
-    return Result.Ok(new StringBuilder { data: move data });
+    return Result.Ok(StringBuilder { data: move data });
 }
 
 pub fn heap<'a>(allocator: &'a HeapAllocator, capacity: usize) -> Result<StringBuilder, AllocError> {
     const data = try bytes.heap(allocator, capacity);
-    return Result.Ok(new StringBuilder { data: move data });
+    return Result.Ok(StringBuilder { data: move data });
 }
 
 pub fn len(value: &StringBuilder) -> usize {

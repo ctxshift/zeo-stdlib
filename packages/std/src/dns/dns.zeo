@@ -47,7 +47,7 @@ pub resource struct Lookup {
 }
 
 fn error(kind: ErrorKind, code: i32, required: usize) -> DnsError {
-    return new DnsError { kind: kind, native_code: code, required: required };
+    return DnsError { kind: kind, native_code: code, required: required };
 }
 
 fn native_error(code: i32) -> DnsError {
@@ -116,7 +116,7 @@ pub async fn resolve(
                 return Result.Err(error(ErrorKind.Timeout, 0, 0));
             }
             if current == 0 {
-                return Result.Ok(new Lookup { native: opened.handle });
+                return Result.Ok(Lookup { native: opened.handle });
             }
             const released = release_native(opened.handle);
             return Result.Err(native_error(current));
@@ -140,7 +140,7 @@ pub fn next<'a>(lookup: &mut Lookup, target: &'a mut Buffer) -> Result<Option<Te
         const view = std.mem.slice(&*target);
         capacity = std.mem.len(view);
     }
-    var result = new NativeEntry { count: 0, family: 0, code: 0 };
+    var result = NativeEntry { count: 0, family: 0, code: 0 };
     unsafe {
         result = zstd_dns_next((*lookup).native, std.mem.raw(&mut *target), capacity);
     }

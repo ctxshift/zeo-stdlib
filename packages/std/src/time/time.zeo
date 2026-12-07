@@ -49,22 +49,22 @@ pub fn add(
 
 pub fn now() -> Instant {
     unsafe {
-        return new Instant { ticks_ns: zstd_time_monotonic_ns() };
+        return Instant { ticks_ns: zstd_time_monotonic_ns() };
     }
 }
 
 pub fn since(later: Instant, earlier: Instant) -> Result<core_time.Duration, ClockError> {
     if later.ticks_ns < earlier.ticks_ns {
-        return Result.Err(new ClockError { kind: ClockErrorKind.Overflow, native_code: 0 });
+        return Result.Err(ClockError { kind: ClockErrorKind.Overflow, native_code: 0 });
     }
     return Result.Ok(core_time.nanos(later.ticks_ns - earlier.ticks_ns));
 }
 
 pub fn deadline(start: Instant, delay: core_time.Duration) -> Result<Instant, ClockError> {
     if start.ticks_ns > MAX_U64 - delay.nanoseconds {
-        return Result.Err(new ClockError { kind: ClockErrorKind.Overflow, native_code: 0 });
+        return Result.Err(ClockError { kind: ClockErrorKind.Overflow, native_code: 0 });
     }
-    return Result.Ok(new Instant { ticks_ns: start.ticks_ns + delay.nanoseconds });
+    return Result.Ok(Instant { ticks_ns: start.ticks_ns + delay.nanoseconds });
 }
 
 fn native_utc() -> NativeUtc {
@@ -76,12 +76,12 @@ fn native_utc() -> NativeUtc {
 pub fn utc_now() -> Result<core_time.Utc, ClockError> {
     const observed = native_utc();
     if observed.code != 0 {
-        return Result.Err(new ClockError { kind: ClockErrorKind.Native, native_code: observed.code });
+        return Result.Err(ClockError { kind: ClockErrorKind.Native, native_code: observed.code });
     }
     match core_time.from_unix_seconds(observed.seconds, std.num.assert_exact(u32, observed.nanoseconds)) {
         Result.Ok(value) => { return Result.Ok(value); }
         Result.Err(failure) => {
-            return Result.Err(new ClockError { kind: ClockErrorKind.Range, native_code: 0 });
+            return Result.Err(ClockError { kind: ClockErrorKind.Range, native_code: 0 });
         }
     }
 }

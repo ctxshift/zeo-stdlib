@@ -45,9 +45,9 @@ fn open_native() -> NativeOpen {
 pub fn open() -> Result<Loop, LoopError> {
     const result = open_native();
     if result.code != 0 {
-        return Result.Err(new LoopError { native_code: result.code });
+        return Result.Err(LoopError { native_code: result.code });
     }
-    return Result.Ok(new Loop { native: result.handle });
+    return Result.Ok(Loop { native: result.handle });
 }
 
 pub fn wait(loop: &Loop, maximum_ms: u64) -> Result<void, LoopError> {
@@ -56,7 +56,7 @@ pub fn wait(loop: &Loop, maximum_ms: u64) -> Result<void, LoopError> {
         code = zstd_loop_wait((*loop).native, maximum_ms);
     }
     if code != 0 {
-        return Result.Err(new LoopError { native_code: code });
+        return Result.Err(LoopError { native_code: code });
     }
     return Result.Ok();
 }
@@ -84,7 +84,7 @@ pub fn close(loop: Loop) -> Result<void, LoopError> {
         code = zstd_loop_close(native_handle);
     }
     if code != 0 {
-        return Result.Err(new LoopError { native_code: code });
+        return Result.Err(LoopError { native_code: code });
     }
     return Result.Ok();
 }
@@ -136,7 +136,7 @@ fn run_opened<T: AsyncTask>(loop: Loop) -> RunResult<T.Output> {
             const close_error = close_report(move loop);
             return RunResult.Completed(
                 move output,
-                new RunReport {
+                RunReport {
                     wait_error: wait_error,
                     close_error: close_error,
                 },
@@ -154,7 +154,7 @@ fn run_opened_with<T: AsyncTask, A>(loop: Loop, context: &A) -> RunResult<T.Outp
             const close_error = close_report(move loop);
             return RunResult.Completed(
                 move output,
-                new RunReport {
+                RunReport {
                     wait_error: wait_error,
                     close_error: close_error,
                 },
@@ -163,6 +163,8 @@ fn run_opened_with<T: AsyncTask, A>(loop: Loop, context: &A) -> RunResult<T.Outp
     }
 }
 
+// Use an enum or struct for root success and failure, such as RootOutcome.
+// Zeo 0.3.2 rejects Result<T, E> in generic type arguments.
 pub fn run<T: AsyncTask>() -> RunResult<T.Output> {
     match open() {
         Result.Ok(loop) => { return run_opened::<T>(move loop); }
@@ -170,6 +172,7 @@ pub fn run<T: AsyncTask>() -> RunResult<T.Output> {
     }
 }
 
+// Like run, use an enum or struct for root outcomes because generic type arguments reject Result.
 pub fn run_with<T: AsyncTask, A>(context: &A) -> RunResult<T.Output> {
     match open() {
         Result.Ok(loop) => { return run_opened_with::<T, A>(move loop, context); }

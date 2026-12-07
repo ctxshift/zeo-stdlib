@@ -4,7 +4,7 @@ use core.string_builder as strings;
 
 fn check_vector() -> Result<bool, AllocError> {
     var backing = [core.region.storage(i32); 1];
-    var values = new vectors.Vec<i32> { data: core.storage.fixed(&mut backing) };
+    var values = vectors.Vec::<i32> { data: core.storage.fixed(&mut backing) };
     defer vectors.release::<i32>(move values);
     match vectors.push::<i32>(&mut values, 41) {
         Result.Ok => {

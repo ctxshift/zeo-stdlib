@@ -1,6 +1,6 @@
 use core;
 
-pub struct ByteBuffer {
+pub resource struct ByteBuffer {
     data: Buffer,
     length: usize,
 }
@@ -10,12 +10,12 @@ pub fn fixed<'a>(
     capacity: usize,
 ) -> Result<ByteBuffer, AllocError> {
     const data = try core.mem.allocate(&mut *allocator, capacity, 0);
-    return Result.Ok(new ByteBuffer { data: move data, length: 0 });
+    return Result.Ok(ByteBuffer { data: move data, length: 0 });
 }
 
 pub fn heap<'a>(allocator: &'a HeapAllocator, capacity: usize) -> Result<ByteBuffer, AllocError> {
     const data = try core.mem.allocate_heap(allocator, capacity, 0);
-    return Result.Ok(new ByteBuffer { data: move data, length: 0 });
+    return Result.Ok(ByteBuffer { data: move data, length: 0 });
 }
 
 pub fn len(value: &ByteBuffer) -> usize {
@@ -64,26 +64,28 @@ pub fn reserve(value: &mut ByteBuffer, additional: usize) -> Result<void, AllocE
 
 pub fn push(value: &mut ByteBuffer, byte: u8) -> Result<void, AllocError> {
     try reserve(&mut *value, 1);
+    const length = (*value).length;
     {
         const output = core.mem.slice_mut(&mut (*value).data);
-        output[(*value).length] = byte;
+        output[length] = byte;
     }
-    (*value).length = (*value).length + 1;
+    (*value).length = length + 1;
     return Result.Ok();
 }
 
 pub fn append(value: &mut ByteBuffer, source: Slice) -> Result<void, AllocError> {
     const count = core.mem.len(source);
     try reserve(&mut *value, count);
+    const length = (*value).length;
     var index: usize = 0;
     {
         const output = core.mem.slice_mut(&mut (*value).data);
         while index < count {
-            output[(*value).length + index] = source[index];
+            output[length + index] = source[index];
             index = index + 1;
         }
     }
-    (*value).length = (*value).length + count;
+    (*value).length = length + count;
     return Result.Ok();
 }
 

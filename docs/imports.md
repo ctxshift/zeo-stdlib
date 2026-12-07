@@ -9,7 +9,7 @@ when using its modules. Core itself has no hosted `std` dependency.
 | --- | --- | --- |
 | Decimal parsing and formatting | `core = { registry = "zeo", package = "zeo-core", version = "0.2.3" }` | `use core.decimal as decimal; decimal.parse_f64("1.25")` |
 | Files | `std = { registry = "zeo", package = "zeo-std", version = "0.2.4" }` | `use std; std.file.open(path, std.file.Mode.Read)` |
-| Clocks | same `std` dependency | `use std; std.time.utc_now()` |
+| Clocks | same `std` dependency | `use std.time as time; time.utc_now()` |
 | Tasks | same `std` dependency | `use std; std.reactor.run::<Task<root>>()` |
 | HTTP client | `http = { registry = "zeo", package = "zeo-http", version = "0.2.5" }` | `use http.client as client; client.begin(...)` |
 
@@ -29,3 +29,6 @@ After adding or changing a dependency, run `zeo fetch` to download packages
 and refresh `package.lock`. Commit both the manifest and lockfile. Then run
 `zeo check --locked` and `zeo build --locked` from the project directory.
 For path dependencies in this repository, use `zeo lock` before the locked check.
+Published `0.2.3`–`0.2.8` registry archives predate the Zeo 0.3 syntax updates,
+so Zeo 0.3+ consumers should use local path dependencies (`packages/core`,
+`packages/std`, `packages/http`) until the next preview release is published.

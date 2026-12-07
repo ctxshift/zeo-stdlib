@@ -79,14 +79,15 @@ before receiving a datagram.
 For async commands, `std.reactor.run::<Task<root>>()` opens and drives a
 caller-defined root with signature `async fn root(&std.reactor.Loop, CancelToken)
 -> T`. `std.reactor.run_with::<Task<root>, Config>(&config)` also passes borrowed
-application context as a third argument. Both return `RunResult<T>`: an open
-error or the root output plus a `RunReport` containing any wait and close
-errors. The [runner consumer](tests/consumer/src/tests/runner/runner.zeo)
-exercises typed results and root errors; the WASI consumer runs the same public
-API as a command component. A reactor wait failure requests the root's
-`CancelToken`, then waits for its cleanup to finish before closing the loop.
-Roots must observe cancellation and finish their pending operations for this
-shutdown path to complete.
+application context as a third argument. Both return `RunResult<T>`, which holds
+an open error or the root output with a `RunReport` of any wait and close errors.
+Zeo 0.3.2 rejects `Result<T, E>` in generic type arguments. To return a
+success or failure from either runner, use an enum or struct such as
+`RootOutcome` in the [runner consumer](tests/consumer/src/tests/runner/runner.zeo).
+The WASI consumer runs the same API as a command component. A reactor wait
+failure requests the root's `CancelToken`, then waits for its cleanup before
+closing the loop. The root must observe cancellation and finish pending
+operations before shutdown can complete.
 
 The [MVP specification](docs/mvp-spec.md) defines the developer stories,
 implementation decisions, and release tests. The [scope and release proof](docs/mvp-scope.md)

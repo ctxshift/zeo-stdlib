@@ -33,7 +33,7 @@ pub struct Utc {
 }
 
 pub fn nanos(value: u64) -> Duration {
-    return new Duration { nanoseconds: value };
+    return Duration { nanoseconds: value };
 }
 
 fn scaled(value: u64, factor: u64) -> Result<Duration, TimeError> {
@@ -184,7 +184,7 @@ pub fn from_unix_seconds(seconds: i64, nanosecond: u32) -> Result<Utc, TimeError
     if year < 0 || year > 9999 {
         return Result.Err(TimeError.Overflow);
     }
-    return Result.Ok(new Utc {
+    return Result.Ok(Utc {
         year: core.num.assert_exact(u16, year),
         month: core.num.assert_exact(u8, month),
         day: core.num.assert_exact(u8, day),
@@ -235,7 +235,7 @@ pub fn parse_utc(input: Text) -> Result<Utc, TimeError> {
             index = index + 1;
         }
     }
-    const value = new Utc {
+    const value = Utc {
         year: core.num.assert_exact(u16, first) * 100 + core.num.assert_exact(u16, second),
         month: try two(bytes, 5),
         day: try two(bytes, 8),

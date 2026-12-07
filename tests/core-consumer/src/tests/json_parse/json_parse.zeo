@@ -5,7 +5,7 @@ use core.vector as vectors;
 use core.bytes as byte_ops;
 
 fn limits() -> json.Limits {
-    return new json.Limits { max_input_bytes: 64, max_depth: 4, max_nodes: 8, max_text_bytes: 16 };
+    return json.Limits { max_input_bytes: 64, max_depth: 4, max_nodes: 8, max_text_bytes: 16 };
 }
 
 fn check_fixed_parse() -> Result<bool, AllocError> {
@@ -14,8 +14,8 @@ fn check_fixed_parse() -> Result<bool, AllocError> {
     var allocator = core.mem.fixed(&mut backing);
     defer core.mem.end(move allocator);
     const text = try buffers.fixed(&mut allocator, 0);
-    const storage = new json.Value {
-        nodes: new vectors.Vec<json.Node> { data: core.storage.fixed(&mut slots) },
+    const storage = json.Value {
+        nodes: vectors.Vec::<json.Node> { data: core.storage.fixed(&mut slots) },
         text: move text,
         root: Option.None,
     };
@@ -60,8 +60,8 @@ fn check_fixed_failure() -> Result<bool, AllocError> {
     var allocator = core.mem.fixed(&mut backing);
     defer core.mem.end(move allocator);
     const text = try buffers.fixed(&mut allocator, 0);
-    const storage = new json.Value {
-        nodes: new vectors.Vec<json.Node> { data: core.storage.fixed(&mut slots) },
+    const storage = json.Value {
+        nodes: vectors.Vec::<json.Node> { data: core.storage.fixed(&mut slots) },
         text: move text,
         root: Option.None,
     };
@@ -96,8 +96,8 @@ fn check_fixed_writer() -> Result<bool, AllocError> {
     var text_allocator = core.mem.fixed(&mut text_backing);
     defer core.mem.end(move text_allocator);
     const text = try buffers.fixed(&mut text_allocator, 0);
-    const storage = new json.Value {
-        nodes: new vectors.Vec<json.Node> { data: core.storage.fixed(&mut slots) },
+    const storage = json.Value {
+        nodes: vectors.Vec::<json.Node> { data: core.storage.fixed(&mut slots) },
         text: move text,
         root: Option.None,
     };

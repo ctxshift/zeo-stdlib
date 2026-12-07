@@ -42,12 +42,12 @@ pub struct ProcessError {
 }
 
 pub fn argument_count() -> Result<usize, ProcessError> {
-    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
+    var result = NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe {
         result = zstd_process_arg_count();
     }
     if result.code != READ_OK {
-        return Result.Err(new ProcessError {
+        return Result.Err(ProcessError {
             kind: ErrorKind.Native,
             native_code: result.native_code,
             required: 0,
@@ -61,14 +61,14 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
         return Result.Ok(Option.None);
     }
     if result.code == READ_SHORT_BUFFER {
-        return Result.Err(new ProcessError {
+        return Result.Err(ProcessError {
             kind: ErrorKind.InsufficientCapacity,
             native_code: 0,
             required: result.count,
         });
     }
     if result.code != READ_OK {
-        return Result.Err(new ProcessError {
+        return Result.Err(ProcessError {
             kind: ErrorKind.Native,
             native_code: result.native_code,
             required: 0,
@@ -79,7 +79,7 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
     match std.text.validate(view) {
         Result.Ok(value) => { return Result.Ok(Option.Some(value)); }
         Result.Err(error) => {
-            return Result.Err(new ProcessError { kind: ErrorKind.InvalidText, native_code: 0, required: 0 });
+            return Result.Err(ProcessError { kind: ErrorKind.InvalidText, native_code: 0, required: 0 });
         }
     }
 }
@@ -87,7 +87,7 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
 pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
     const available = std.mem.slice(&*target);
     const capacity = std.mem.len(available);
-    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
+    var result = NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe {
         result = zstd_process_arg(index, std.mem.raw(&mut *target), capacity);
     }
@@ -97,18 +97,18 @@ pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<
 pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
     const source = std.text.bytes(name);
     if std.mem.len(source) == 0 {
-        return Result.Err(new ProcessError { kind: ErrorKind.InvalidName, native_code: 0, required: 0 });
+        return Result.Err(ProcessError { kind: ErrorKind.InvalidName, native_code: 0, required: 0 });
     }
     var index: usize = 0;
     while index < std.mem.len(source) {
         if source[index] == 0 {
-            return Result.Err(new ProcessError { kind: ErrorKind.InvalidName, native_code: 0, required: 0 });
+            return Result.Err(ProcessError { kind: ErrorKind.InvalidName, native_code: 0, required: 0 });
         }
         index = index + 1;
     }
     const available = std.mem.slice(&*target);
     const capacity = std.mem.len(available);
-    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
+    var result = NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe {
         result = zstd_process_env(
             std.mem.raw_slice(source),
@@ -123,7 +123,7 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
 pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, ProcessError> {
     const available = std.mem.slice(&*target);
     const capacity = std.mem.len(available);
-    var result = new NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
+    var result = NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
     unsafe {
         result = zstd_process_cwd(std.mem.raw(&mut *target), capacity);
     }
@@ -132,7 +132,7 @@ pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, Process
             match value {
                 Option.Some(path) => { return Result.Ok(path); }
                 Option.None => {
-                    return Result.Err(new ProcessError { kind: ErrorKind.Unavailable, native_code: 0, required: 0 });
+                    return Result.Err(ProcessError { kind: ErrorKind.Unavailable, native_code: 0, required: 0 });
                 }
             }
         }

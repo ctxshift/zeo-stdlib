@@ -582,7 +582,7 @@ fn proxy_step(base: Text, suffix: Text, ca: Text, proxy: Text, mode: i32, expect
                             }
                             Result.Ok => {
                             }
-                        }
+                        };
                     }
                     if mode == 2 {
                         match client.proxy_system(&mut outbound) {
@@ -592,7 +592,7 @@ fn proxy_step(base: Text, suffix: Text, ca: Text, proxy: Text, mode: i32, expect
                             }
                             Result.Ok => {
                             }
-                        }
+                        };
                     }
                     match client.finish(move outbound) {
                         Result.Err(_) => { return 116; }

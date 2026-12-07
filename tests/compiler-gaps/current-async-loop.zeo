@@ -1,12 +1,13 @@
-use std;
+use intrinsic;
+
 async fn suspend_once() -> i32 {
-    await std.task.suspend();
+    await intrinsic.task.suspend();
     return 0;
 }
 
 fn main() -> i32 {
     const pending = suspend_once();
-    var storage = std.task.storage(suspend_once);
-    const running = std.task.start(&mut storage, move pending);
-    return std.task.run(move running);
+    var storage = intrinsic.task.storage(suspend_once);
+    const running = intrinsic.task.start(&mut storage, move pending);
+    return intrinsic.task.run(move running);
 }

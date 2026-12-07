@@ -1,4 +1,5 @@
 use std;
+use std.time as time;
 
 fn main() -> i32 {
     match std.console.println("portable std ok") {
@@ -14,8 +15,8 @@ fn main() -> i32 {
         }
         Result.Err(error) => { return 3; }
     }
-    const now = std.time.now();
-    match std.time.since(now, now) {
+    const now = time.now();
+    match time.since(now, now) {
         Result.Ok(elapsed) => {
         }
         Result.Err(error) => { return 4; }
@@ -24,7 +25,7 @@ fn main() -> i32 {
 }
 
 test "portable std surface" {
-    match std.time.utc_now() {
+    match time.utc_now() {
         Result.Ok(value) => {
         }
         Result.Err(error) => { try std.testing.expect(false); }

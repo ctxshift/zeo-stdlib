@@ -83,17 +83,17 @@ pub resource struct Stream {
 
 fn error(code: i32) -> TcpError {
     if code == INVALID_ADDRESS {
-        return new TcpError { kind: ErrorKind.InvalidAddress, native_code: code, transferred: 0 };
+        return TcpError { kind: ErrorKind.InvalidAddress, native_code: code, transferred: 0 };
     }
-    return new TcpError { kind: ErrorKind.Native, native_code: code, transferred: 0 };
+    return TcpError { kind: ErrorKind.Native, native_code: code, transferred: 0 };
 }
 
 fn cancelled() -> TcpError {
-    return new TcpError { kind: ErrorKind.Cancelled, native_code: 0, transferred: 0 };
+    return TcpError { kind: ErrorKind.Cancelled, native_code: 0, transferred: 0 };
 }
 
 fn timed_out() -> TcpError {
-    return new TcpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
+    return TcpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
 }
 
 fn expired(loop: &reactor.Loop, start: u64, timeout_ms: u64) -> bool {
@@ -175,7 +175,7 @@ pub fn listen(loop: &reactor.Loop, host: Text, port: u16, backlog: i32) -> Resul
     if result.code != 0 {
         return Result.Err(error(result.code));
     }
-    return Result.Ok(new Listener { native: result.handle, port: result.port });
+    return Result.Ok(Listener { native: result.handle, port: result.port });
 }
 
 pub fn local_port(listener: &Listener) -> u16 {
@@ -197,7 +197,7 @@ pub async fn accept(
         }
         const result = accept_native((*listener).native);
         if result.code == 0 {
-            return Result.Ok(new Stream { native: result.handle });
+            return Result.Ok(Stream { native: result.handle });
         }
         if result.code != PENDING {
             return Result.Err(error(result.code));
@@ -243,7 +243,7 @@ pub async fn connect(
         const status = connect_status(opened.handle);
         if status != PENDING {
             if status == 0 {
-                return Result.Ok(new Stream { native: opened.handle });
+                return Result.Ok(Stream { native: opened.handle });
             }
             const close_code = close_native(opened.handle);
             return Result.Err(error(status));
@@ -276,7 +276,7 @@ pub async fn read_some(
 ) -> Result<ReadResult, TcpError> {
     const capacity = buffer_length(&*target);
     if capacity == 0 {
-        return Result.Ok(new ReadResult { count: 0, eof: false });
+        return Result.Ok(ReadResult { count: 0, eof: false });
     }
     var code: i32 = -1;
     unsafe {
@@ -290,7 +290,7 @@ pub async fn read_some(
         const result = read_status((*stream).native);
         if result.code != PENDING {
             if result.code == 0 || result.eof != 0 {
-                return Result.Ok(new ReadResult { count: result.count, eof: result.eof != 0 });
+                return Result.Ok(ReadResult { count: result.count, eof: result.eof != 0 });
             }
             return Result.Err(error(result.code));
         }

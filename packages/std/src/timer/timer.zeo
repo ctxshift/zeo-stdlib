@@ -57,7 +57,7 @@ fn release(handle: RawPointer) -> i32 {
 }
 
 fn native_error(code: i32) -> TimerError {
-    return new TimerError { kind: ErrorKind.Native, native_code: code };
+    return TimerError { kind: ErrorKind.Native, native_code: code };
 }
 
 async fn sleep_for_ms(
@@ -87,7 +87,7 @@ async fn sleep_for_ms(
         return Result.Err(native_error(cancel_error));
     }
     if completed == CANCELLED {
-        return Result.Err(new TimerError { kind: ErrorKind.Cancelled, native_code: 0 });
+        return Result.Err(TimerError { kind: ErrorKind.Cancelled, native_code: 0 });
     }
     if completed != 0 {
         return Result.Err(native_error(completed));
@@ -103,7 +103,7 @@ pub async fn sleep_for(
     match core_time.ceil_millis(duration) {
         Result.Ok(milliseconds) => { return await sleep_for_ms(loop, milliseconds, token); }
         Result.Err(failure) => {
-            return Result.Err(new TimerError { kind: ErrorKind.InvalidDuration, native_code: 0 });
+            return Result.Err(TimerError { kind: ErrorKind.InvalidDuration, native_code: 0 });
         }
     }
 }

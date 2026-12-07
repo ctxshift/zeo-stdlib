@@ -67,15 +67,14 @@ for the linked Chalk issues, not library tests to make green by hiding errors.
 
 | Chalk issue | Command | Current result | Required change |
 | --- | --- | --- | --- |
-| `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds, but the example can only use `std.task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
-| `zeo-127` | `zeo check tests/compiler-gaps/native-asset/package.toml` | `E0001`: unknown manifest field `native-sources` | Select native source/assets per host and propagate native links through package commands |
+| `zeo-126` | `zeo check tests/compiler-gaps/current-async-loop.zeo` | Succeeds and uses `intrinsic.task.run` to poll through suspension | Wake registration and bounded scopes for native I/O and timers |
+| `zeo-127` | `zeo check tests/compiler-gaps/native-asset/package.toml` | `E9000` because `native-sources` must be within `source-root` | Select native source/assets per host and propagate native links through package commands |
 | `zeo-128` | `zeo lock tests/compiler-gaps/remote-source/package.toml` | `E9000`: published source is missing from the local cache and must be populated explicitly | Fetch immutable published source and verify locked content |
 
-The native manifest's `native-sources` field is deliberately unsupported
-syntax: it is a small reproducer for missing package-level native declaration,
-not a proposed final field name. The async example is deliberately valid: the
-missing behavior is a wakeable operation and completion protocol, which cannot
-be expressed with the current API. The compiler's C boundary also needs a
+The native fixture declares a source outside its manifest's `source-root` to
+reproduce package-level native source validation. The async example checks
+successfully and polls a suspended task without a wakeable operation or
+completion protocol. The compiler's C boundary also needs a
 reviewed callback path suitable for the chosen reactor before its proof can
 pass; that requirement belongs in the async and native-seam work.
 
@@ -214,8 +213,9 @@ fractional digits into caller storage. Invalid dates, trailing text, overflow,
 and insufficient output capacity return typed errors. Unix-second conversion
 supports the four-digit calendar range.
 
-`std.time.now()` yields a monotonic `Instant` for elapsed measurements and
-deadlines. `std.time.utc_now()` reads the wall clock separately. Both are
+Import the package clock with `use std.time as time;`. `time.now()` yields a
+monotonic `Instant` for elapsed measurements and deadlines.
+`time.utc_now()` reads the wall clock separately. Both are
 available through the independent hosted consumer on Windows x64 and WSL
 Linux x64. Timer deadlines use `Instant`, never the adjustable UTC clock.
 

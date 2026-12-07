@@ -92,7 +92,7 @@ fn parse_document(document: Text) -> i32 {
     match json.heap(&heap, 4, 32) {
         Result.Err(_) => { return 10; }
         Result.Ok(storage) => {
-            const limits = new json.Limits { max_input_bytes: 64, max_depth: 4, max_nodes: 4, max_text_bytes: 32 };
+            const limits = json.Limits { max_input_bytes: 64, max_depth: 4, max_nodes: 4, max_text_bytes: 32 };
             match json.parse(document, move storage, limits) {
                 Result.Err(_) => { return 11; }
                 Result.Ok(value) => {

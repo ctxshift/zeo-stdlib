@@ -111,7 +111,7 @@ pub resource struct Response {
 }
 
 pub fn open() -> Client {
-    return new Client { marker: 0 };
+    return Client { marker: 0 };
 }
 
 private fn method_code(method: Method) -> i32 {
@@ -133,7 +133,7 @@ test "GET method uses native code zero" {
 fn copy_bytes(target: &mut SliceMut, offset: usize, source: Slice) -> Result<void, HttpError> {
     const capacity = std.mem.len(*target);
     if offset > capacity || std.mem.len(source) > capacity - offset {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var index: usize = 0;
     while index < std.mem.len(source) {
@@ -162,7 +162,7 @@ fn prepare(
     const source = std.text.bytes(url);
     const ca_source = std.text.bytes(ca_file);
     if std.mem.len(source) < HTTP_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var url_storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
     var url_allocator = std.mem.fixed(&mut url_storage);
@@ -180,7 +180,7 @@ fn prepare(
     if force_http1 {
         http1 = 1;
     }
-    var opened = new NativeOpen { handle: std.mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
+    var opened = NativeOpen { handle: std.mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
     unsafe {
         opened = zstd_http_begin(
             std.mem.raw(&mut url_buffer),
@@ -193,9 +193,9 @@ fn prepare(
         );
     }
     if opened.code != 0 {
-        return Result.Err(new HttpError { native_code: opened.code });
+        return Result.Err(HttpError { native_code: opened.code });
     }
-    return Result.Ok(new Request { native: opened.handle, cookie: Option.None });
+    return Result.Ok(Request { native: opened.handle, cookie: Option.None });
 }
 
 pub fn begin(
@@ -223,7 +223,7 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
     const value_bytes = std.text.bytes(value);
     const length = std.mem.len(name_bytes) + std.mem.len(value_bytes) + 2;
     if length > HEADER_CAPACITY || std.mem.len(name_bytes) == 0 {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var storage: [u8; HEADER_CAPACITY] = [0; HEADER_CAPACITY];
     var allocator = std.mem.fixed(&mut storage);
@@ -243,7 +243,7 @@ pub fn header(request: &mut Request, name: Text, value: Text) -> Result<void, Ht
         code = zstd_http_header((*request).native, std.mem.raw(&mut line), length);
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -254,7 +254,7 @@ pub fn redirects(request: &mut Request, maximum: i32) -> Result<void, HttpError>
         code = zstd_http_redirects((*request).native, maximum);
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -269,7 +269,7 @@ pub fn decompress(request: &mut Request, enabled: bool) -> Result<void, HttpErro
         code = zstd_http_decompress((*request).native, flag);
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -283,9 +283,9 @@ fn open_native_cookie() -> NativeOpen {
 pub fn open_cookie_jar() -> Result<CookieJar, HttpError> {
     const opened = open_native_cookie();
     if opened.code != 0 {
-        return Result.Err(new HttpError { native_code: opened.code });
+        return Result.Err(HttpError { native_code: opened.code });
     }
-    return Result.Ok(new CookieJar { native: opened.handle });
+    return Result.Ok(CookieJar { native: opened.handle });
 }
 
 pub fn close_cookie_jar(jar: CookieJar) -> Result<void, HttpError> {
@@ -298,7 +298,7 @@ pub fn close_cookie_jar(jar: CookieJar) -> Result<void, HttpError> {
         code = zstd_http_cookie_close(native);
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -313,7 +313,7 @@ pub fn cookies(request: &mut Request, jar: CookieJar) -> Result<void, HttpError>
             unsafe {
                 _ = zstd_http_cookie_close(native);
             }
-            return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+            return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
         }
         Option.None => {
         }
@@ -326,7 +326,7 @@ pub fn cookies(request: &mut Request, jar: CookieJar) -> Result<void, HttpError>
         unsafe {
             _ = zstd_http_cookie_close(native);
         }
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     (*request).cookie = Option.Some(native);
     return Result.Ok;
@@ -335,7 +335,7 @@ pub fn cookies(request: &mut Request, jar: CookieJar) -> Result<void, HttpError>
 pub fn proxy_explicit(request: &mut Request, proxy: Text) -> Result<void, HttpError> {
     const source = std.text.bytes(proxy);
     if std.mem.len(source) == 0 || std.mem.len(source) > MAX_TEXT_BYTES {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
     var allocator = std.mem.fixed(&mut storage);
@@ -348,7 +348,7 @@ pub fn proxy_explicit(request: &mut Request, proxy: Text) -> Result<void, HttpEr
         code = zstd_http_proxy_explicit((*request).native, std.mem.raw(&mut buffer), std.mem.len(source));
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -359,7 +359,7 @@ pub fn proxy_system(request: &mut Request) -> Result<void, HttpError> {
         code = zstd_http_proxy_system((*request).native);
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -368,7 +368,7 @@ pub fn identity_pkcs12(request: &mut Request, path: Text, password: Text) -> Res
     const source = std.text.bytes(path);
     const secret = std.text.bytes(password);
     if std.mem.len(source) == 0 || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(secret) > MAX_TEXT_BYTES {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var path_storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
     var path_allocator = std.mem.fixed(&mut path_storage);
@@ -393,7 +393,7 @@ pub fn identity_pkcs12(request: &mut Request, path: Text, password: Text) -> Res
         );
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -401,7 +401,7 @@ pub fn identity_pkcs12(request: &mut Request, path: Text, password: Text) -> Res
 pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, HttpError> {
     const source = std.text.bytes(selector);
     if std.mem.len(source) == 0 || std.mem.len(source) > MAX_TEXT_BYTES {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
     var allocator = std.mem.fixed(&mut storage);
@@ -414,7 +414,7 @@ pub fn identity_store(request: &mut Request, selector: Text) -> Result<void, Htt
         code = zstd_http_identity_store((*request).native, std.mem.raw(&mut buffer), std.mem.len(source));
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -426,14 +426,14 @@ pub fn write_some(request: &mut Request, buffer: &mut Buffer) -> Result<usize, H
         length = std.mem.len(view);
     }
     if length == 0 {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
-    var result = new NativeRead { count: 0, code: -1, eof: 0 };
+    var result = NativeRead { count: 0, code: -1, eof: 0 };
     unsafe {
         result = zstd_http_upload((*request).native, std.mem.raw(&mut *buffer), length);
     }
     if result.code != 0 {
-        return Result.Err(new HttpError { native_code: result.code });
+        return Result.Err(HttpError { native_code: result.code });
     }
     return Result.Ok(result.count);
 }
@@ -444,7 +444,7 @@ pub fn finish(request: Request) -> Result<Response, HttpError> {
     unsafe {
         std.ownership.assume_released(move request);
     }
-    var result = new NativeOpen { handle: native, code: -1, status: 0, version: 0 };
+    var result = NativeOpen { handle: native, code: -1, status: 0, version: 0 };
     unsafe {
         result = zstd_http_finish(native);
     }
@@ -461,9 +461,9 @@ pub fn finish(request: Request) -> Result<Response, HttpError> {
             Option.None => {
             }
         }
-        return Result.Err(new HttpError { native_code: result.code });
+        return Result.Err(HttpError { native_code: result.code });
     }
-    return Result.Ok(new Response {
+    return Result.Ok(Response {
         native: result.handle,
         cookie: cookie,
         status: result.status,
@@ -495,7 +495,7 @@ pub fn close_request(request: Request) -> Result<void, HttpError> {
         }
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -513,7 +513,7 @@ fn start(
     const source = std.text.bytes(url);
     const ca_source = std.text.bytes(ca_file);
     if std.mem.len(source) < HTTP_URL_MIN_LENGTH || std.mem.len(source) > MAX_TEXT_BYTES || std.mem.len(ca_source) > MAX_TEXT_BYTES {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
     var url_storage: [u8; SCRATCH_CAPACITY] = [0; SCRATCH_CAPACITY];
     var url_allocator = std.mem.fixed(&mut url_storage);
@@ -531,7 +531,7 @@ fn start(
     if force_http1 {
         http1 = 1;
     }
-    var opened = new NativeOpen { handle: std.mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
+    var opened = NativeOpen { handle: std.mem.raw(&mut url_buffer), code: -1, status: 0, version: 0 };
     unsafe {
         opened = zstd_http_get(
             std.mem.raw(&mut url_buffer),
@@ -543,9 +543,9 @@ fn start(
         );
     }
     if opened.code != 0 {
-        return Result.Err(new HttpError { native_code: opened.code });
+        return Result.Err(HttpError { native_code: opened.code });
     }
-    return Result.Ok(new Response {
+    return Result.Ok(Response {
         native: opened.handle,
         cookie: Option.None,
         status: opened.status,
@@ -575,14 +575,14 @@ pub fn read_some(response: &mut Response, buffer: &mut Buffer) -> Result<usize, 
         capacity = std.mem.len(view);
     }
     if capacity == 0 {
-        return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+        return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
     }
-    var received = new NativeRead { count: 0, code: -1, eof: 0 };
+    var received = NativeRead { count: 0, code: -1, eof: 0 };
     unsafe {
         received = zstd_http_read((*response).native, std.mem.raw(&mut *buffer), capacity);
     }
     if received.code != 0 {
-        return Result.Err(new HttpError { native_code: received.code });
+        return Result.Err(HttpError { native_code: received.code });
     }
     return Result.Ok(received.count);
 }
@@ -611,7 +611,7 @@ pub fn close(response: Response) -> Result<void, HttpError> {
         }
     }
     if code != 0 {
-        return Result.Err(new HttpError { native_code: code });
+        return Result.Err(HttpError { native_code: code });
     }
     return Result.Ok;
 }
@@ -628,16 +628,16 @@ pub fn close_keep_cookies(response: Response) -> Result<CookieJar, HttpError> {
     }
     match cookie {
         Option.None => {
-            return Result.Err(new HttpError { native_code: INVALID_INPUT_CODE });
+            return Result.Err(HttpError { native_code: INVALID_INPUT_CODE });
         }
         Option.Some(jar) => {
             if code != 0 {
                 unsafe {
                     _ = zstd_http_cookie_close(jar);
                 }
-                return Result.Err(new HttpError { native_code: code });
+                return Result.Err(HttpError { native_code: code });
             }
-            return Result.Ok(new CookieJar { native: jar });
+            return Result.Ok(CookieJar { native: jar });
         }
     }
 }

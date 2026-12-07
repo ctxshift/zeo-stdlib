@@ -19,7 +19,7 @@ pub fn fill(target: &mut Buffer) -> Result<void, RandomError> {
     const length = std.mem.len(view);
     var offset: usize = 0;
     while offset < length {
-        var result = new NativeFill { count: 0, code: 0 };
+        var result = NativeFill { count: 0, code: 0 };
         {
             const all = std.mem.slice_mut(&mut *target);
             const remaining = std.mem.subslice_mut(move all, offset, length - offset);
@@ -28,7 +28,7 @@ pub fn fill(target: &mut Buffer) -> Result<void, RandomError> {
             }
         }
         if result.code != 0 || result.count > length - offset {
-            return Result.Err(new RandomError { kind: ErrorKind.ProviderFailure, native_code: result.code });
+            return Result.Err(RandomError { kind: ErrorKind.ProviderFailure, native_code: result.code });
         }
         offset = offset + result.count;
     }

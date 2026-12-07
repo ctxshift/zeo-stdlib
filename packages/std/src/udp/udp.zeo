@@ -82,17 +82,17 @@ pub resource struct Socket {
 
 fn error(code: i32) -> UdpError {
     if code == INVALID_ADDRESS {
-        return new UdpError { kind: ErrorKind.InvalidAddress, native_code: code, transferred: 0 };
+        return UdpError { kind: ErrorKind.InvalidAddress, native_code: code, transferred: 0 };
     }
-    return new UdpError { kind: ErrorKind.Native, native_code: code, transferred: 0 };
+    return UdpError { kind: ErrorKind.Native, native_code: code, transferred: 0 };
 }
 
 fn cancelled() -> UdpError {
-    return new UdpError { kind: ErrorKind.Cancelled, native_code: 0, transferred: 0 };
+    return UdpError { kind: ErrorKind.Cancelled, native_code: 0, transferred: 0 };
 }
 
 fn timed_out() -> UdpError {
-    return new UdpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
+    return UdpError { kind: ErrorKind.Timeout, native_code: 0, transferred: 0 };
 }
 
 fn expired(loop: &reactor.Loop, start: u64, timeout_ms: u64) -> bool {
@@ -151,7 +151,7 @@ pub fn bind(loop: &reactor.Loop, host: Text, port: u16) -> Result<Socket, UdpErr
     if opened.code != 0 {
         return Result.Err(error(opened.code));
     }
-    return Result.Ok(new Socket { native: opened.handle, port: opened.port });
+    return Result.Ok(Socket { native: opened.handle, port: opened.port });
 }
 
 pub fn local_port(socket: &Socket) -> u16 {
@@ -235,7 +235,7 @@ pub async fn receive_from(
     const capacity = buffer_length(&*target);
     const sender_capacity = buffer_length(&*sender);
     if capacity == 0 || sender_capacity < MAX_ADDRESS {
-        return Result.Err(new UdpError {
+        return Result.Err(UdpError {
             kind: ErrorKind.InsufficientCapacity,
             native_code: 0,
             transferred: 0,
@@ -256,13 +256,13 @@ pub async fn receive_from(
                 return Result.Err(error(result.code));
             }
             if result.truncated != 0 {
-                return Result.Err(new UdpError {
+                return Result.Err(UdpError {
                     kind: ErrorKind.Truncated,
                     native_code: 0,
                     transferred: result.count,
                 });
             }
-            return Result.Ok(new Received {
+            return Result.Ok(Received {
                 count: result.count,
                 sender_length: result.sender_length,
                 sender_port: result.sender_port,

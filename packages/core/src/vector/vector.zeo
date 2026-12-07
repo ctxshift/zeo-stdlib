@@ -1,12 +1,12 @@
 use core;
 
-pub struct Vec<T> {
+pub resource struct Vec<T> {
     pub data: VectorStorage<T>,
 }
 
 pub fn heap<'a, T>(allocator: &'a HeapAllocator, capacity: usize) -> Result<Vec<T>, AllocError> {
     const data: VectorStorage<T> = try core.storage.heap(allocator, capacity);
-    return Result.Ok(new Vec<T> { data: move data });
+    return Result.Ok(Vec::<T> { data: move data });
 }
 
 pub fn len<T>(value: &Vec<T>) -> usize {

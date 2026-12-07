@@ -4,14 +4,14 @@ use buffer as bytes;
 use bytes as byte_ops;
 
 fn limits() -> json.Limits {
-    return new json.Limits { max_input_bytes: 256, max_depth: 8, max_nodes: 16, max_text_bytes: 128 };
+    return json.Limits { max_input_bytes: 256, max_depth: 8, max_nodes: 16, max_text_bytes: 128 };
 }
 
 fn parse_boolean() -> Result<bool, AllocError> {
     var allocator = core.mem.heap();
     defer core.mem.end(move allocator);
     const storage = try json.heap(&allocator, 0, 0);
-    const limits = new json.Limits { max_input_bytes: 32, max_depth: 4, max_nodes: 8, max_text_bytes: 32 };
+    const limits = json.Limits { max_input_bytes: 32, max_depth: 4, max_nodes: 8, max_text_bytes: 32 };
     match json.parse("true", move storage, limits) {
         Result.Ok(value) => {
             var passed = false;

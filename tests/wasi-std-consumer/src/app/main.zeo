@@ -204,13 +204,13 @@ async fn streamed_file_read() -> bool {
                 match await std.file.read_stream_some(&mut reader, &mut buffer) {
                     Result.Ok(part) => { passed = part.count == 0 && part.eof; }
                     Result.Err(_) => { passed = false; }
-                }
+                };
             }
             if passed {
                 match await std.file.read_stream_some(&mut reader, &mut buffer) {
                     Result.Ok(part) => { passed = part.count == 0 && part.eof; }
                     Result.Err(_) => { passed = false; }
-                }
+                };
             }
             match await std.file.close_stream(move reader) {
                 Result.Ok => { return passed; }
@@ -470,7 +470,7 @@ fn main() -> i32 {
     if !nonzero {
         return 6;
     }
-    match std.time.utc_now() {
+    match time.utc_now() {
         Result.Ok(value) => {
         }
         Result.Err(error) => { return 5; }
@@ -513,14 +513,14 @@ test "process inputs" {
 }
 
 test "monotonic and wall clocks" {
-    const earlier = std.time.now();
-    const later = std.time.now();
-    match std.time.since(later, earlier) {
+    const earlier = time.now();
+    const later = time.now();
+    match time.since(later, earlier) {
         Result.Ok(elapsed) => {
         }
         Result.Err(error) => { try std.testing.expect(false); }
     }
-    match std.time.utc_now() {
+    match time.utc_now() {
         Result.Ok(value) => {
         }
         Result.Err(error) => { try std.testing.expect(false); }

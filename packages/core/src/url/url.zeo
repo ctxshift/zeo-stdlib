@@ -175,10 +175,10 @@ struct ParsedAuthority {
 fn parse_scheme(bytes: Slice) -> Result<ParsedScheme, UrlError> {
     const length = core.mem.len(bytes);
     if length >= HTTP_SCHEME_LENGTH && lower(bytes[0]) == b'h' && lower(bytes[1]) == b't' && lower(bytes[2]) == b't' && lower(bytes[3]) == b'p' && bytes[4] == COLON && bytes[5] == SLASH && bytes[6] == SLASH {
-        return Result.Ok(new ParsedScheme { scheme: Scheme.Http, start: HTTP_SCHEME_LENGTH });
+        return Result.Ok(ParsedScheme { scheme: Scheme.Http, start: HTTP_SCHEME_LENGTH });
     }
     if length >= HTTPS_SCHEME_LENGTH && lower(bytes[0]) == b'h' && lower(bytes[1]) == b't' && lower(bytes[2]) == b't' && lower(bytes[3]) == b'p' && lower(bytes[4]) == b's' && bytes[5] == COLON && bytes[6] == SLASH && bytes[7] == SLASH {
-        return Result.Ok(new ParsedScheme { scheme: Scheme.Https, start: HTTPS_SCHEME_LENGTH });
+        return Result.Ok(ParsedScheme { scheme: Scheme.Https, start: HTTPS_SCHEME_LENGTH });
     }
     return Result.Err(UrlError.InvalidScheme);
 }
@@ -259,7 +259,7 @@ fn parse_authority(bytes: Slice, start: usize) -> Result<ParsedAuthority, UrlErr
     } else if host_end < authority_end {
         return Result.Err(UrlError.InvalidPort);
     }
-    return Result.Ok(new ParsedAuthority { end: authority_end, host_end: host_end, port: port });
+    return Result.Ok(ParsedAuthority { end: authority_end, host_end: host_end, port: port });
 }
 
 pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
@@ -308,7 +308,7 @@ pub fn parse<'a>(source: Text<'a>) -> Result<Url, UrlError> {
         );
     }
     const fragment = try optional_part(source, has_fragment, fragment_start, length);
-    return Result.Ok(new Url {
+    return Result.Ok(Url {
         scheme: scheme.scheme,
         host: host,
         port: authority.port,

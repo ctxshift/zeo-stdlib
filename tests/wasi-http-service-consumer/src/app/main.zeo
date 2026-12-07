@@ -1,6 +1,13 @@
 use core;
 use http_service.service as service;
 
+fn fill_large_chunk(buffer: &mut Buffer) -> void {
+    const bytes = core.mem.slice_mut(&mut *buffer);
+    for index in 0..core.mem.len(bytes) {
+        bytes[index] = b'z';
+    }
+}
+
 export C fn http_service_main(native: RawPointer) -> i32 {
     var exchange = service.adopt(native);
     var large = false;
@@ -20,9 +27,8 @@ export C fn http_service_main(native: RawPointer) -> i32 {
                 return 11;
             }
             const path = core.mem.slice(&buffer);
-            if path[0] == b'/' && path[1] == b'l' && path[2] == b'a' && path[3] == b'r' && path[4] == b'g' && path[5] == b'e' {
-                large = true;
-            } else if path[0] != b'/' || path[1] != b'h' || path[2] != b'e' || path[3] != b'l' || path[4] != b'l' || path[5] != b'o' {
+            large = path[0] == b'/' && path[1] == b'l' && path[2] == b'a' && path[3] == b'r' && path[4] == b'g' && path[5] == b'e';
+            if !large && (path[0] != b'/' || path[1] != b'h' || path[2] != b'e' || path[3] != b'l' || path[4] != b'l' || path[5] != b'o') {
                 _ = service.finish(move exchange);
                 return 12;
             }
@@ -100,17 +106,12 @@ export C fn http_service_main(native: RawPointer) -> i32 {
         Result.Ok => {
         }
     }
-    var output_storage: [u8; 3] = [b'o', b'k', b'\n'];
+    var output_storage: [u8; 3] = [0; 3];
     var output_allocator = core.mem.fixed(&mut output_storage);
     defer core.mem.end(move output_allocator);
     var output = core.mem.allocate_or_panic(&mut output_allocator, 3, 0);
     defer core.mem.release(move output);
-    {
-        const bytes = core.mem.slice_mut(&mut output);
-        bytes[0] = b'o';
-        bytes[1] = b'k';
-        bytes[2] = b'\n';
-    }
+    core.mem.copy(core.mem.slice_mut(&mut output), b"ok\n");
     match service.write_some(&mut exchange, &mut output) {
         Result.Err(_) => {
             _ = service.finish(move exchange);
@@ -124,14 +125,7 @@ export C fn http_service_main(native: RawPointer) -> i32 {
         }
     }
     if large {
-        {
-            const bytes = core.mem.slice_mut(&mut buffer);
-            var index: usize = 0;
-            while index < 64 {
-                bytes[index] = b'z';
-                index = index + 1;
-            }
-        }
+        fill_large_chunk(&mut buffer);
         var blocks: usize = 0;
         while blocks < 2048 {
             match service.write_some(&mut exchange, &mut buffer) {
