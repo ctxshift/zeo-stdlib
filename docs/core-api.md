@@ -8,7 +8,7 @@ scheduler, or prebuilt native library.
 
 ## Freestanding direct Wasm
 
-Zeo 0.3.2 builds `core.ascii`, `core.bytes`, `core.text`, `core.path`,
+Zeo 0.3.2 builds `core.ascii`, `core.binary`, `core.bytes`, `core.text`, `core.path`,
 `core.url`, `core.time`, and `core.testing` for `wasm32-freestanding` and
 `wasm64-freestanding` using `--backend direct-wasm`. These operations use Zeo
 source, caller storage where needed, and zero heap allocation. A consumer with
@@ -59,6 +59,45 @@ empty inputs, unequal lengths, nonmatching bytes, and ASCII range boundaries.
 
 Hosted output and file input are still pending. Their public error, ownership,
 and cleanup contracts will be fixed before native shims are introduced.
+
+## Binary integers and cursors
+
+Import `use core.binary;` to read and write integers over caller-owned byte
+storage without allocations. The `read_*_le` and `read_*_be` functions load
+signed and unsigned 16-, 32-, and 64-bit integers, beginning at byte zero.
+The matching `write_*` functions return the number of bytes written. A short
+read returns `ReadError.UnexpectedEof`. A short write returns
+`WriteError.InsufficientCapacity` and leaves the output untouched.
+
+The `uleb128_u32_len`, `uleb128_u64_len`, `sleb128_i32_len`, and
+`sleb128_i64_len` functions give the length of the shortest LEB128 encoding.
+The corresponding `encode_*` functions write that encoding after checking
+capacity. The `decode_*` functions return `value` and `bytes_read`, accept
+valid padded encodings, and stop at the first terminating byte. An empty or
+truncated input returns `UnexpectedEof`. A continuation bit or invalid unused
+bits in the final byte allowed by the integer width return `VarintOverflow`.
+
+Construct `binary.Reader::<'_>.new(bytes)` over a `Slice`. It starts at byte
+zero. `position` gives the cursor offset, `len` gives the input size, and
+`remaining` and `is_empty` report how much input is left. `peek_u8` and
+`remaining_slice` inspect the unread bytes. `skip`,
+`read_u8`, `read_bytes`, the endian reads, and the LEB128 reads advance the
+cursor on success. `read_bytes` and `remaining_slice` return borrowed views.
+Failed reads preserve the cursor position.
+
+Construct `binary.Writer::<'_>.new(output)` over a `SliceMut`. Appends write
+whole values or byte ranges. Insufficient capacity latches an overflow flag.
+Every subsequent append also fails until `reset`, including a zero-byte append.
+`attempted` counts bytes requested by all appends and saturates at the largest
+`usize`. `written` and `written_slice` report the committed prefix. `capacity`
+and `remaining` report total and unused bytes. `overflowed` reports the latch. `status`
+returns the length of that prefix before overflow and `InsufficientCapacity`
+afterward. `reset` clears the counters and overflow flag and reuses the storage.
+
+The `patch_u32_le`, `patch_u32_be`, `patch_u64_le`, and `patch_u64_be` methods
+replace bytes within the written prefix. They work even after an append has
+overflowed. A range outside the written prefix returns `WriteError.InvalidOffset`
+and leaves both the bytes and writer state unchanged.
 
 ## UTF-8 text operations
 

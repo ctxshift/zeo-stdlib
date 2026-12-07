@@ -41,3 +41,8 @@ integration-test = true
 kind = "executable"
 root-module = "tests.testing"
 integration-test = true
+
+[targets.test_binary]
+kind = "executable"
+root-module = "tests.binary"
+integration-test = true

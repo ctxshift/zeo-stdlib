@@ -1,5 +1,6 @@
 use core;
 use core.ascii;
+use core.binary;
 use core.bytes;
 use core.text as text_ops;
 use core.path;
@@ -10,6 +11,11 @@ use core.time;
 const URL_LENGTH: usize = 38;
 
 const UTC_LENGTH: usize = 30;
+
+// Room for the sample header, fixed-width fields, and four varints.
+const FRAME_CAPACITY: usize = 48;
+// The frame starts with its length encoded as a fixed-width u32.
+const FRAME_HEADER_BYTES: usize = 4;
 
 // The public assertion contract uses this code for failure.
 const ASSERTION_FAILURE_CODE: i32 = 1;
@@ -23,6 +29,69 @@ pub fn ascii_classification() -> bool {
 
 pub fn byte_comparison() -> bool {
     return bytes.starts_with(b"a\0b", b"a\0") && !bytes.equal(b"a\0b", b"a\0c");
+}
+
+fn binary_read_failed(error: binary.ReadError) -> i32 {
+    return ASSERTION_FAILURE_CODE;
+}
+
+fn binary_write_failed(error: binary.WriteError) -> i32 {
+    return ASSERTION_FAILURE_CODE;
+}
+
+pub fn binary_round_trip() -> Result<void, i32> {
+    var storage: [u8; FRAME_CAPACITY] = [0; FRAME_CAPACITY];
+    var writer = binary.Writer::<'_>.new(core.mem.slice_mut_from_array(&mut storage));
+    try writer.write_zeros(FRAME_HEADER_BYTES).map_err(binary_write_failed);
+    try writer.write_bytes(b"Z").map_err(binary_write_failed);
+    try writer.write_u16_be(0x1234).map_err(binary_write_failed);
+    try writer.write_i32_le(-1234).map_err(binary_write_failed);
+    try writer.write_i64_be(-0x7fff_ffff_ffff_ffff - 1).map_err(binary_write_failed);
+    try writer.write_uleb128_u32(0xffff_ffff).map_err(binary_write_failed);
+    try writer.write_uleb128_u64(0xffff_ffff_ffff_ffff).map_err(binary_write_failed);
+    try writer.write_sleb128_i32(-65).map_err(binary_write_failed);
+    try writer.write_sleb128_i64(-0x7fff_ffff_ffff_ffff - 1).map_err(binary_write_failed);
+    const length = core.num.assert_exact(u32, writer.written());
+    try writer.patch_u32_le(0, length).map_err(binary_write_failed);
+
+    const zero: usize = 0;
+    const max = core.num.wrapping_sub(zero, 1);
+    try core.testing.expect(match writer.patch_u64_be(max, 0) {
+        Result.Err(error) => error == binary.WriteError.InvalidOffset,
+        Result.Ok => false
+    });
+    try core.testing.expect(!writer.overflowed());
+    try core.testing.expect(match writer.write_zeros(max) {
+        Result.Err(error) => error == binary.WriteError.InsufficientCapacity,
+        Result.Ok => false
+    });
+    try core.testing.expect_eq_usize(max, writer.attempted());
+
+    var reader = binary.Reader::<'_>.new(writer.written_slice());
+    try core.testing.expect_eq_u32(length, try reader.read_u32_le().map_err(binary_read_failed));
+    try core.testing.expect_eq_u8(b'Z', try reader.read_u8().map_err(binary_read_failed));
+    try core.testing.expect_eq_u16(0x1234, try reader.read_u16_be().map_err(binary_read_failed));
+    try core.testing.expect_eq_i32(-1234, try reader.read_i32_le().map_err(binary_read_failed));
+    try core.testing.expect_eq_i64(
+        -0x7fff_ffff_ffff_ffff - 1,
+        try reader.read_i64_be().map_err(binary_read_failed),
+    );
+    try core.testing.expect_eq_u32(0xffff_ffff, try reader.read_uleb128_u32().map_err(binary_read_failed));
+    try core.testing.expect_eq_u64(
+        0xffff_ffff_ffff_ffff,
+        try reader.read_uleb128_u64().map_err(binary_read_failed),
+    );
+    try core.testing.expect_eq_i32(-65, try reader.read_sleb128_i32().map_err(binary_read_failed));
+    try core.testing.expect_eq_i64(
+        -0x7fff_ffff_ffff_ffff - 1,
+        try reader.read_sleb128_i64().map_err(binary_read_failed),
+    );
+    try core.testing.expect(match reader.read_u8() {
+        Result.Err(error) => error == binary.ReadError.UnexpectedEof,
+        Result.Ok(value) => false
+    });
+    try core.testing.expect(reader.is_empty());
+    return Result.Ok();
 }
 
 pub fn text_views() -> bool {

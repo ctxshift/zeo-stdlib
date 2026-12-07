@@ -6,6 +6,9 @@ const ASSERTION_FAILURE: i32 = 7;
 // Rendering has its own exit code so buffer failures are distinguishable.
 const RENDER_FAILURE: i32 = 8;
 
+// A binary frame failure has its own exit code in the shared runner.
+const BINARY_FAILURE: i32 = 9;
+
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
         return 1;
@@ -34,6 +37,11 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return RENDER_FAILURE; }
+    }
+    match checks.binary_round_trip() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return BINARY_FAILURE; }
     }
     return 0;
 }

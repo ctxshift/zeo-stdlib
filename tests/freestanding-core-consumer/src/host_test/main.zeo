@@ -32,3 +32,7 @@ test "Core assertions return success and failure results" {
 test "Core assertion values render into caller storage" {
     try checks.testing_render();
 }
+
+test "binary cursors encode and decode a fixed-buffer frame" {
+    try checks.binary_round_trip();
+}

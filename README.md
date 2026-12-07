@@ -95,7 +95,7 @@ summarize the planned Core, hosted, and HTTP packages and staged preview path.
 The [consumer contracts](docs/consumer-contracts.md) show the current public
 package examples and reproducible compiler gaps.
 
-With Zeo 0.3.2, `core.ascii`, `core.bytes`, `core.text`, `core.path`,
+With Zeo 0.3.2, `core.ascii`, `core.binary`, `core.bytes`, `core.text`, `core.path`,
 `core.url`, `core.time`, and `core.testing` support direct-Wasm builds for
 `wasm32-freestanding` and `wasm64-freestanding` without C or heap allocation.
 `core.decimal` keeps its C float conversion sources for hosted and WASI builds

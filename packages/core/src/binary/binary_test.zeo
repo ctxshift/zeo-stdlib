@@ -1,0 +1,705 @@
+use core;
+
+// One octet beyond the widest value lets each test verify the untouched suffix.
+const FIXED_TEST_CAPACITY: usize = 9;
+
+const VARINT_TEST_CAPACITY: usize = 11;
+
+const UNWRITTEN_BYTE: u8 = b'x';
+// Enumerate every possible final LEB128 octet, including continuation bytes.
+const OCTET_VALUES: usize = 256;
+// An exact-fill writer test patches a full u64 and u32 with room for a suffix.
+const PATCH_TEST_CAPACITY: usize = 16;
+
+fn read_failed(error: ReadError) -> i32 {
+    return 1;
+}
+
+fn write_failed(error: WriteError) -> i32 {
+    return 1;
+}
+
+fn max_offset() -> usize {
+    const zero: usize = 0;
+    return core.num.wrapping_sub(zero, 1);
+}
+
+fn check_u16(value: u16, little: Slice, big: Slice) -> Result<void, i32> {
+    var output: [u8; FIXED_TEST_CAPACITY] = [UNWRITTEN_BYTE; FIXED_TEST_CAPACITY];
+    const le_len = try write_u16_le(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U16_BYTES, le_len);
+    const le = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(little, core.mem.subslice(le, 0, le_len));
+    try core.testing.expect_eq_u16(value, try read_u16_le(le).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, le[le_len]);
+
+    const be_len = try write_u16_be(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U16_BYTES, be_len);
+    const be = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(big, core.mem.subslice(be, 0, be_len));
+    try core.testing.expect_eq_u16(value, try read_u16_be(be).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, be[be_len]);
+    return Result.Ok();
+}
+
+test "u16 fixed-width loads and stores preserve byte order and bounds" {
+    try check_u16(0, b"\x00\x00", b"\x00\x00");
+    try check_u16(0xffff, b"\xff\xff", b"\xff\xff");
+    try check_u16(0x1213, b"\x13\x12", b"\x12\x13");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match write_u16_le(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect(match write_u16_be(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    const bytes = core.mem.slice_from_array(&short);
+    try core.testing.expect_eq_bytes(b"x", bytes);
+    try core.testing.expect(match read_u16_le(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match read_u16_be(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+}
+
+fn check_i16(value: i16, little: Slice, big: Slice) -> Result<void, i32> {
+    var output: [u8; FIXED_TEST_CAPACITY] = [UNWRITTEN_BYTE; FIXED_TEST_CAPACITY];
+    const le_len = try write_i16_le(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U16_BYTES, le_len);
+    const le = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(little, core.mem.subslice(le, 0, le_len));
+    try core.testing.expect_eq_i16(value, try read_i16_le(le).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, le[le_len]);
+
+    const be_len = try write_i16_be(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U16_BYTES, be_len);
+    const be = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(big, core.mem.subslice(be, 0, be_len));
+    try core.testing.expect_eq_i16(value, try read_i16_be(be).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, be[be_len]);
+    return Result.Ok();
+}
+
+test "i16 fixed-width loads and stores preserve byte order and bounds" {
+    try check_i16(0, b"\x00\x00", b"\x00\x00");
+    try check_i16(0x7fff, b"\xff\x7f", b"\x7f\xff");
+    try check_i16(-1, b"\xff\xff", b"\xff\xff");
+    try check_i16(-0x7fff - 1, b"\x00\x80", b"\x80\x00");
+    try check_i16(0x1213, b"\x13\x12", b"\x12\x13");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match write_i16_le(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect(match write_i16_be(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    const bytes = core.mem.slice_from_array(&short);
+    try core.testing.expect_eq_bytes(b"x", bytes);
+    try core.testing.expect(match read_i16_le(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match read_i16_be(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+}
+
+fn check_u32(value: u32, little: Slice, big: Slice) -> Result<void, i32> {
+    var output: [u8; FIXED_TEST_CAPACITY] = [UNWRITTEN_BYTE; FIXED_TEST_CAPACITY];
+    const le_len = try write_u32_le(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U32_BYTES, le_len);
+    const le = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(little, core.mem.subslice(le, 0, le_len));
+    try core.testing.expect_eq_u32(value, try read_u32_le(le).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, le[le_len]);
+
+    const be_len = try write_u32_be(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U32_BYTES, be_len);
+    const be = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(big, core.mem.subslice(be, 0, be_len));
+    try core.testing.expect_eq_u32(value, try read_u32_be(be).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, be[be_len]);
+    return Result.Ok();
+}
+
+test "u32 fixed-width loads and stores preserve byte order and bounds" {
+    try check_u32(0, b"\x00\x00\x00\x00", b"\x00\x00\x00\x00");
+    try check_u32(0xffffffff, b"\xff\xff\xff\xff", b"\xff\xff\xff\xff");
+    try check_u32(0x12131415, b"\x15\x14\x13\x12", b"\x12\x13\x14\x15");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match write_u32_le(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect(match write_u32_be(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    const bytes = core.mem.slice_from_array(&short);
+    try core.testing.expect_eq_bytes(b"x", bytes);
+    try core.testing.expect(match read_u32_le(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match read_u32_be(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+}
+
+fn check_i32(value: i32, little: Slice, big: Slice) -> Result<void, i32> {
+    var output: [u8; FIXED_TEST_CAPACITY] = [UNWRITTEN_BYTE; FIXED_TEST_CAPACITY];
+    const le_len = try write_i32_le(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U32_BYTES, le_len);
+    const le = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(little, core.mem.subslice(le, 0, le_len));
+    try core.testing.expect_eq_i32(value, try read_i32_le(le).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, le[le_len]);
+
+    const be_len = try write_i32_be(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U32_BYTES, be_len);
+    const be = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(big, core.mem.subslice(be, 0, be_len));
+    try core.testing.expect_eq_i32(value, try read_i32_be(be).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, be[be_len]);
+    return Result.Ok();
+}
+
+test "i32 fixed-width loads and stores preserve byte order and bounds" {
+    try check_i32(0, b"\x00\x00\x00\x00", b"\x00\x00\x00\x00");
+    try check_i32(0x7fffffff, b"\xff\xff\xff\x7f", b"\x7f\xff\xff\xff");
+    try check_i32(-1, b"\xff\xff\xff\xff", b"\xff\xff\xff\xff");
+    try check_i32(-0x7fffffff - 1, b"\x00\x00\x00\x80", b"\x80\x00\x00\x00");
+    try check_i32(0x12131415, b"\x15\x14\x13\x12", b"\x12\x13\x14\x15");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match write_i32_le(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect(match write_i32_be(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    const bytes = core.mem.slice_from_array(&short);
+    try core.testing.expect_eq_bytes(b"x", bytes);
+    try core.testing.expect(match read_i32_le(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match read_i32_be(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+}
+
+fn check_u64(value: u64, little: Slice, big: Slice) -> Result<void, i32> {
+    var output: [u8; FIXED_TEST_CAPACITY] = [UNWRITTEN_BYTE; FIXED_TEST_CAPACITY];
+    const le_len = try write_u64_le(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U64_BYTES, le_len);
+    const le = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(little, core.mem.subslice(le, 0, le_len));
+    try core.testing.expect_eq_u64(value, try read_u64_le(le).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, le[le_len]);
+
+    const be_len = try write_u64_be(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U64_BYTES, be_len);
+    const be = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(big, core.mem.subslice(be, 0, be_len));
+    try core.testing.expect_eq_u64(value, try read_u64_be(be).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, be[be_len]);
+    return Result.Ok();
+}
+
+test "u64 fixed-width loads and stores preserve byte order and bounds" {
+    try check_u64(0, b"\x00\x00\x00\x00\x00\x00\x00\x00", b"\x00\x00\x00\x00\x00\x00\x00\x00");
+    try check_u64(
+        0xffffffffffffffff,
+        b"\xff\xff\xff\xff\xff\xff\xff\xff",
+        b"\xff\xff\xff\xff\xff\xff\xff\xff",
+    );
+    try check_u64(
+        0x1213141516171819,
+        b"\x19\x18\x17\x16\x15\x14\x13\x12",
+        b"\x12\x13\x14\x15\x16\x17\x18\x19",
+    );
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match write_u64_le(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect(match write_u64_be(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    const bytes = core.mem.slice_from_array(&short);
+    try core.testing.expect_eq_bytes(b"x", bytes);
+    try core.testing.expect(match read_u64_le(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match read_u64_be(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+}
+
+fn check_i64(value: i64, little: Slice, big: Slice) -> Result<void, i32> {
+    var output: [u8; FIXED_TEST_CAPACITY] = [UNWRITTEN_BYTE; FIXED_TEST_CAPACITY];
+    const le_len = try write_i64_le(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U64_BYTES, le_len);
+    const le = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(little, core.mem.subslice(le, 0, le_len));
+    try core.testing.expect_eq_i64(value, try read_i64_le(le).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, le[le_len]);
+
+    const be_len = try write_i64_be(core.mem.slice_mut_from_array(&mut output), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(U64_BYTES, be_len);
+    const be = core.mem.slice_from_array(&output);
+    try core.testing.expect_eq_bytes(big, core.mem.subslice(be, 0, be_len));
+    try core.testing.expect_eq_i64(value, try read_i64_be(be).map_err(read_failed));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, be[be_len]);
+    return Result.Ok();
+}
+
+test "i64 fixed-width loads and stores preserve byte order and bounds" {
+    try check_i64(0, b"\x00\x00\x00\x00\x00\x00\x00\x00", b"\x00\x00\x00\x00\x00\x00\x00\x00");
+    try check_i64(
+        0x7fffffffffffffff,
+        b"\xff\xff\xff\xff\xff\xff\xff\x7f",
+        b"\x7f\xff\xff\xff\xff\xff\xff\xff",
+    );
+    try check_i64(-1, b"\xff\xff\xff\xff\xff\xff\xff\xff", b"\xff\xff\xff\xff\xff\xff\xff\xff");
+    try check_i64(
+        -0x7fffffffffffffff - 1,
+        b"\x00\x00\x00\x00\x00\x00\x00\x80",
+        b"\x80\x00\x00\x00\x00\x00\x00\x00",
+    );
+    try check_i64(
+        0x1213141516171819,
+        b"\x19\x18\x17\x16\x15\x14\x13\x12",
+        b"\x12\x13\x14\x15\x16\x17\x18\x19",
+    );
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match write_i64_le(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect(match write_i64_be(core.mem.slice_mut_from_array(&mut short), 0) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    const bytes = core.mem.slice_from_array(&short);
+    try core.testing.expect_eq_bytes(b"x", bytes);
+    try core.testing.expect(match read_i64_le(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match read_i64_be(bytes) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+}
+
+fn check_uleb128_u32(value: u32, expected: Slice) -> Result<void, i32> {
+    var storage: [u8; VARINT_TEST_CAPACITY] = [UNWRITTEN_BYTE; VARINT_TEST_CAPACITY];
+    const expected_len = core.mem.len(expected);
+    try core.testing.expect_eq_usize(expected_len, uleb128_u32_len(value));
+    const written = try encode_uleb128_u32(core.mem.slice_mut_from_array(&mut storage), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(expected_len, written);
+    const bytes = core.mem.slice_from_array(&storage);
+    try core.testing.expect_eq_bytes(expected, core.mem.subslice(bytes, 0, written));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, bytes[written]);
+    const decoded = try decode_uleb128_u32(bytes).map_err(read_failed);
+    try core.testing.expect_eq_u32(value, decoded.value);
+    try core.testing.expect_eq_usize(written, decoded.bytes_read);
+    return Result.Ok();
+}
+
+test "uleb128_u32 shortest encodings match boundary bytes" {
+    try check_uleb128_u32(0, b"\x00");
+    try check_uleb128_u32(63, b"\x3f");
+    try check_uleb128_u32(64, b"\x40");
+    try check_uleb128_u32(127, b"\x7f");
+    try check_uleb128_u32(128, b"\x80\x01");
+    try check_uleb128_u32(0xffffffff, b"\xff\xff\xff\xff\x0f");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match encode_uleb128_u32(core.mem.slice_mut_from_array(&mut short), 128) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect_eq_bytes(b"x", core.mem.slice_from_array(&short));
+}
+
+fn check_uleb128_u64(value: u64, expected: Slice) -> Result<void, i32> {
+    var storage: [u8; VARINT_TEST_CAPACITY] = [UNWRITTEN_BYTE; VARINT_TEST_CAPACITY];
+    const expected_len = core.mem.len(expected);
+    try core.testing.expect_eq_usize(expected_len, uleb128_u64_len(value));
+    const written = try encode_uleb128_u64(core.mem.slice_mut_from_array(&mut storage), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(expected_len, written);
+    const bytes = core.mem.slice_from_array(&storage);
+    try core.testing.expect_eq_bytes(expected, core.mem.subslice(bytes, 0, written));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, bytes[written]);
+    const decoded = try decode_uleb128_u64(bytes).map_err(read_failed);
+    try core.testing.expect_eq_u64(value, decoded.value);
+    try core.testing.expect_eq_usize(written, decoded.bytes_read);
+    return Result.Ok();
+}
+
+test "uleb128_u64 shortest encodings match boundary bytes" {
+    try check_uleb128_u64(0, b"\x00");
+    try check_uleb128_u64(63, b"\x3f");
+    try check_uleb128_u64(64, b"\x40");
+    try check_uleb128_u64(127, b"\x7f");
+    try check_uleb128_u64(128, b"\x80\x01");
+    try check_uleb128_u64(0xffffffffffffffff, b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match encode_uleb128_u64(core.mem.slice_mut_from_array(&mut short), 128) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect_eq_bytes(b"x", core.mem.slice_from_array(&short));
+}
+
+fn check_sleb128_i32(value: i32, expected: Slice) -> Result<void, i32> {
+    var storage: [u8; VARINT_TEST_CAPACITY] = [UNWRITTEN_BYTE; VARINT_TEST_CAPACITY];
+    const expected_len = core.mem.len(expected);
+    try core.testing.expect_eq_usize(expected_len, sleb128_i32_len(value));
+    const written = try encode_sleb128_i32(core.mem.slice_mut_from_array(&mut storage), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(expected_len, written);
+    const bytes = core.mem.slice_from_array(&storage);
+    try core.testing.expect_eq_bytes(expected, core.mem.subslice(bytes, 0, written));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, bytes[written]);
+    const decoded = try decode_sleb128_i32(bytes).map_err(read_failed);
+    try core.testing.expect_eq_i32(value, decoded.value);
+    try core.testing.expect_eq_usize(written, decoded.bytes_read);
+    return Result.Ok();
+}
+
+test "sleb128_i32 shortest encodings match boundary bytes" {
+    try check_sleb128_i32(0, b"\x00");
+    try check_sleb128_i32(-1, b"\x7f");
+    try check_sleb128_i32(63, b"\x3f");
+    try check_sleb128_i32(64, b"\xc0\x00");
+    try check_sleb128_i32(-64, b"\x40");
+    try check_sleb128_i32(-65, b"\xbf\x7f");
+    try check_sleb128_i32(127, b"\xff\x00");
+    try check_sleb128_i32(128, b"\x80\x01");
+    try check_sleb128_i32(0x7fffffff, b"\xff\xff\xff\xff\x07");
+    try check_sleb128_i32(-0x7fffffff - 1, b"\x80\x80\x80\x80\x78");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match encode_sleb128_i32(core.mem.slice_mut_from_array(&mut short), -65) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect_eq_bytes(b"x", core.mem.slice_from_array(&short));
+}
+
+fn check_sleb128_i64(value: i64, expected: Slice) -> Result<void, i32> {
+    var storage: [u8; VARINT_TEST_CAPACITY] = [UNWRITTEN_BYTE; VARINT_TEST_CAPACITY];
+    const expected_len = core.mem.len(expected);
+    try core.testing.expect_eq_usize(expected_len, sleb128_i64_len(value));
+    const written = try encode_sleb128_i64(core.mem.slice_mut_from_array(&mut storage), value).map_err(write_failed);
+    try core.testing.expect_eq_usize(expected_len, written);
+    const bytes = core.mem.slice_from_array(&storage);
+    try core.testing.expect_eq_bytes(expected, core.mem.subslice(bytes, 0, written));
+    try core.testing.expect_eq_u8(UNWRITTEN_BYTE, bytes[written]);
+    const decoded = try decode_sleb128_i64(bytes).map_err(read_failed);
+    try core.testing.expect_eq_i64(value, decoded.value);
+    try core.testing.expect_eq_usize(written, decoded.bytes_read);
+    return Result.Ok();
+}
+
+test "sleb128_i64 shortest encodings match boundary bytes" {
+    try check_sleb128_i64(0, b"\x00");
+    try check_sleb128_i64(-1, b"\x7f");
+    try check_sleb128_i64(63, b"\x3f");
+    try check_sleb128_i64(64, b"\xc0\x00");
+    try check_sleb128_i64(-64, b"\x40");
+    try check_sleb128_i64(-65, b"\xbf\x7f");
+    try check_sleb128_i64(127, b"\xff\x00");
+    try check_sleb128_i64(128, b"\x80\x01");
+    try check_sleb128_i64(0x7fffffffffffffff, b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00");
+    try check_sleb128_i64(-0x7fffffffffffffff - 1, b"\x80\x80\x80\x80\x80\x80\x80\x80\x80\x7f");
+
+    var short: [u8; 1] = [UNWRITTEN_BYTE];
+    try core.testing.expect(match encode_sleb128_i64(core.mem.slice_mut_from_array(&mut short), -65) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try core.testing.expect_eq_bytes(b"x", core.mem.slice_from_array(&short));
+}
+
+test "padded LEB128 decodes through its terminator and leaves trailing bytes" {
+    const u32_padded = try decode_uleb128_u32(b"\x81\x80\x80\x80\x00x").map_err(read_failed);
+    try core.testing.expect_eq_u32(1, u32_padded.value);
+    try core.testing.expect_eq_usize(LEB_32_MAX_BYTES, u32_padded.bytes_read);
+    const u64_padded = try decode_uleb128_u64(b"\x81\x80\x80\x80\x80\x80\x80\x80\x80\x00x").map_err(read_failed);
+    try core.testing.expect_eq_u64(1, u64_padded.value);
+    try core.testing.expect_eq_usize(LEB_64_MAX_BYTES, u64_padded.bytes_read);
+    const i32_padded = try decode_sleb128_i32(b"\xff\xff\xff\xff\x7fx").map_err(read_failed);
+    try core.testing.expect_eq_i32(-1, i32_padded.value);
+    try core.testing.expect_eq_usize(LEB_32_MAX_BYTES, i32_padded.bytes_read);
+    const i64_padded = try decode_sleb128_i64(b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7fx").map_err(read_failed);
+    try core.testing.expect_eq_i64(-1, i64_padded.value);
+    try core.testing.expect_eq_usize(LEB_64_MAX_BYTES, i64_padded.bytes_read);
+}
+
+test "LEB128 reports EOF for every truncated prefix including empty input" {
+    const continuation = b"\x80\x80\x80\x80\x80\x80\x80\x80\x80";
+    for length in 0..LEB_32_MAX_BYTES {
+        const bytes = core.mem.subslice(continuation, 0, length);
+        try core.testing.expect(match decode_uleb128_u32(bytes) {
+            Result.Err(error) => error == ReadError.UnexpectedEof,
+            _ => false
+        });
+        try core.testing.expect(match decode_sleb128_i32(bytes) {
+            Result.Err(error) => error == ReadError.UnexpectedEof,
+            _ => false
+        });
+    }
+    for length in 0..LEB_64_MAX_BYTES {
+        const bytes = core.mem.subslice(continuation, 0, length);
+        try core.testing.expect(match decode_uleb128_u64(bytes) {
+            Result.Err(error) => error == ReadError.UnexpectedEof,
+            _ => false
+        });
+        try core.testing.expect(match decode_sleb128_i64(bytes) {
+            Result.Err(error) => error == ReadError.UnexpectedEof,
+            _ => false
+        });
+    }
+}
+
+// In the fifth octet the i32 sign bit is bit 3, and bits 4 through 6 must match it.
+const I32_LAST_NONNEGATIVE: u8 = 0x07;
+
+const I32_FIRST_NEGATIVE: u8 = 0x78;
+
+test "every fifth LEB128 octet obeys the u32 and i32 width limits" {
+    var bytes: [u8; LEB_32_MAX_BYTES] = [LEB_CONTINUATION; LEB_32_MAX_BYTES];
+    for candidate in 0..OCTET_VALUES {
+        const byte = core.num.assert_exact(u8, candidate);
+        bytes[LEB_32_MAX_BYTES - 1] = byte;
+        const input = core.mem.slice_from_array(&bytes);
+        if byte <= LEB_32_LAST_MASK {
+            const decoded = try decode_uleb128_u32(input).map_err(read_failed);
+            try core.testing.expect_eq_usize(LEB_32_MAX_BYTES, decoded.bytes_read);
+        } else {
+            try core.testing.expect(match decode_uleb128_u32(input) {
+                Result.Err(error) => error == ReadError.VarintOverflow,
+                _ => false
+            });
+        }
+        if byte <= I32_LAST_NONNEGATIVE || (byte >= I32_FIRST_NEGATIVE && byte <= LEB_PAYLOAD_MASK) {
+            const decoded = try decode_sleb128_i32(input).map_err(read_failed);
+            try core.testing.expect_eq_usize(LEB_32_MAX_BYTES, decoded.bytes_read);
+        } else {
+            try core.testing.expect(match decode_sleb128_i32(input) {
+                Result.Err(error) => error == ReadError.VarintOverflow,
+                _ => false
+            });
+        }
+    }
+}
+
+test "every tenth LEB128 octet obeys the u64 and i64 width limits" {
+    var bytes: [u8; LEB_64_MAX_BYTES] = [LEB_CONTINUATION; LEB_64_MAX_BYTES];
+    for candidate in 0..OCTET_VALUES {
+        const byte = core.num.assert_exact(u8, candidate);
+        bytes[LEB_64_MAX_BYTES - 1] = byte;
+        const input = core.mem.slice_from_array(&bytes);
+        if byte <= LEB_64_LAST_MASK {
+            const decoded = try decode_uleb128_u64(input).map_err(read_failed);
+            try core.testing.expect_eq_usize(LEB_64_MAX_BYTES, decoded.bytes_read);
+        } else {
+            try core.testing.expect(match decode_uleb128_u64(input) {
+                Result.Err(error) => error == ReadError.VarintOverflow,
+                _ => false
+            });
+        }
+        if byte == 0 || byte == LEB_PAYLOAD_MASK {
+            const decoded = try decode_sleb128_i64(input).map_err(read_failed);
+            try core.testing.expect_eq_usize(LEB_64_MAX_BYTES, decoded.bytes_read);
+        } else {
+            try core.testing.expect(match decode_sleb128_i64(input) {
+                Result.Err(error) => error == ReadError.VarintOverflow,
+                _ => false
+            });
+        }
+    }
+}
+
+test "reader reports its position and returns borrowed byte ranges" {
+    var reader = Reader::<'_>.new(b"abcd");
+    try core.testing.expect_eq_usize(4, reader.len());
+    try core.testing.expect_eq_usize(0, reader.position());
+    try core.testing.expect_eq_u8(b'a', try reader.peek_u8().map_err(read_failed));
+    try core.testing.expect_eq_usize(0, reader.position());
+    try core.testing.expect_eq_u8(b'a', try reader.read_u8().map_err(read_failed));
+    try core.testing.expect_eq_bytes(b"bc", try reader.read_bytes(2).map_err(read_failed));
+    try core.testing.expect_eq_bytes(b"d", reader.remaining_slice());
+    try core.testing.expect_eq_usize(3, reader.position());
+    try core.testing.expect_eq_usize(1, reader.remaining());
+    try reader.skip(1).map_err(read_failed);
+    try reader.skip(0).map_err(read_failed);
+    try core.testing.expect(reader.is_empty());
+    try core.testing.expect_eq_bytes(b"", try reader.read_bytes(0).map_err(read_failed));
+    try core.testing.expect(match reader.peek_u8() {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect_eq_usize(4, reader.position());
+}
+
+test "reader leaves its cursor in place after short and overflowing reads" {
+    var reader = Reader::<'_>.new(b"x\x80\x80\x80\x80\x80");
+    try reader.skip(1).map_err(read_failed);
+    try core.testing.expect(match reader.skip(max_offset()) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match reader.read_bytes(max_offset()) {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match reader.read_u64_be() {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match reader.read_uleb128_u32() {
+        Result.Err(error) => error == ReadError.VarintOverflow,
+        _ => false
+    });
+    try core.testing.expect(match reader.read_sleb128_i32() {
+        Result.Err(error) => error == ReadError.VarintOverflow,
+        _ => false
+    });
+    try core.testing.expect(match reader.read_uleb128_u64() {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect(match reader.read_sleb128_i64() {
+        Result.Err(error) => error == ReadError.UnexpectedEof,
+        _ => false
+    });
+    try core.testing.expect_eq_usize(1, reader.position());
+    try core.testing.expect_eq_bytes(b"\x80\x80\x80\x80\x80", reader.remaining_slice());
+}
+
+test "writer latches overflow prevents partial writes and saturates attempted bytes" {
+    var bytes: [u8; U32_BYTES] = [UNWRITTEN_BYTE; U32_BYTES];
+    {
+        var writer = Writer::<'_>.new(core.mem.slice_mut_from_array(&mut bytes));
+        try core.testing.expect_eq_usize(U32_BYTES, writer.capacity());
+        try core.testing.expect_eq_usize(0, writer.attempted());
+        try core.testing.expect_eq_usize(0, try writer.status().map_err(write_failed));
+        try writer.write_u8(b'A').map_err(write_failed);
+        try core.testing.expect(match writer.write_u32_le(0) {
+            Result.Err(error) => error == WriteError.InsufficientCapacity,
+            _ => false
+        });
+        try core.testing.expect(match writer.write_u8(b'B') {
+            Result.Err(error) => error == WriteError.InsufficientCapacity,
+            _ => false
+        });
+        try core.testing.expect(match writer.write_bytes(b"") {
+            Result.Err(error) => error == WriteError.InsufficientCapacity,
+            _ => false
+        });
+        try core.testing.expect(writer.overflowed());
+        try core.testing.expect_eq_usize(1, writer.written());
+        try core.testing.expect_eq_usize(U32_BYTES - 1, writer.remaining());
+        try core.testing.expect_eq_usize(U32_BYTES + 2, writer.attempted());
+        try core.testing.expect_eq_bytes(b"A", writer.written_slice());
+        try core.testing.expect(match writer.status() {
+            Result.Err(error) => error == WriteError.InsufficientCapacity,
+            _ => false
+        });
+        try core.testing.expect(match writer.write_zeros(max_offset()) {
+            Result.Err(error) => error == WriteError.InsufficientCapacity,
+            _ => false
+        });
+        try core.testing.expect(match writer.write_zeros(1) {
+            Result.Err(error) => error == WriteError.InsufficientCapacity,
+            _ => false
+        });
+        try core.testing.expect_eq_usize(max_offset(), writer.attempted());
+        writer.reset();
+        try core.testing.expect(!writer.overflowed());
+        try core.testing.expect_eq_usize(0, writer.written());
+        try core.testing.expect_eq_usize(0, writer.attempted());
+        try core.testing.expect_eq_usize(U32_BYTES, writer.remaining());
+        try writer.write_u8(b'C').map_err(write_failed);
+        try core.testing.expect_eq_usize(1, try writer.status().map_err(write_failed));
+    }
+    try core.testing.expect_eq_bytes(b"Cxxx", core.mem.slice_from_array(&bytes));
+}
+
+test "patches stay within the written prefix and preserve writer counters" {
+    var bytes: [u8; PATCH_TEST_CAPACITY] = [UNWRITTEN_BYTE; PATCH_TEST_CAPACITY];
+    var writer = Writer::<'_>.new(core.mem.slice_mut_from_array(&mut bytes));
+    try core.testing.expect(match writer.patch_u32_le(0, 0) {
+        Result.Err(error) => error == WriteError.InvalidOffset,
+        _ => false
+    });
+    try writer.write_zeros(U64_BYTES).map_err(write_failed);
+    try writer.write_zeros(U32_BYTES).map_err(write_failed);
+    const tail = b"tail";
+    try writer.write_bytes(tail).map_err(write_failed);
+    try writer.write_zeros(0).map_err(write_failed);
+    try core.testing.expect_eq_usize(0, writer.remaining());
+    try core.testing.expect_eq_usize(PATCH_TEST_CAPACITY, try writer.status().map_err(write_failed));
+
+    try writer.patch_u64_le(0, 0x1234_5678_9abc_def0).map_err(write_failed);
+    try writer.patch_u32_be(U64_BYTES, 0x1234_5678).map_err(write_failed);
+    try core.testing.expect_eq_bytes(
+        b"\xf0\xde\xbc\x9a\x78\x56\x34\x12\x12\x34\x56\x78tail",
+        writer.written_slice(),
+    );
+    try writer.patch_u64_be(0, 0x1234_5678_9abc_def0).map_err(write_failed);
+    try writer.patch_u32_le(U64_BYTES, 0x1234_5678).map_err(write_failed);
+    try core.testing.expect(match writer.patch_u64_be(PATCH_TEST_CAPACITY - 1, 0) {
+        Result.Err(error) => error == WriteError.InvalidOffset,
+        _ => false
+    });
+    try core.testing.expect(match writer.patch_u32_le(max_offset(), 0) {
+        Result.Err(error) => error == WriteError.InvalidOffset,
+        _ => false
+    });
+    try core.testing.expect(!writer.overflowed());
+    try core.testing.expect_eq_usize(PATCH_TEST_CAPACITY, writer.attempted());
+    try core.testing.expect_eq_usize(PATCH_TEST_CAPACITY, try writer.status().map_err(write_failed));
+    try core.testing.expect_eq_bytes(
+        b"\x12\x34\x56\x78\x9a\xbc\xde\xf0\x78\x56\x34\x12tail",
+        writer.written_slice(),
+    );
+
+    try core.testing.expect(match writer.write_uleb128_u32(128) {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+    try writer.patch_u32_be(U64_BYTES, 0).map_err(write_failed);
+    try core.testing.expect_eq_bytes(b"\x12\x34\x56\x78\x9a\xbc\xde\xf0\0\0\0\0tail", writer.written_slice());
+    try core.testing.expect_eq_usize(PATCH_TEST_CAPACITY + 2, writer.attempted());
+    try core.testing.expect(match writer.status() {
+        Result.Err(error) => error == WriteError.InsufficientCapacity,
+        _ => false
+    });
+}

@@ -1,0 +1,768 @@
+use core;
+
+// Fixed-width wire integers use octets, independent of the target byte order.
+const OCTET_BITS: usize = 8;
+
+const U16_BYTES: usize = 2;
+
+const U32_BYTES: usize = 4;
+
+const U64_BYTES: usize = 8;
+
+// DWARF/Wasm LEB128 uses seven payload bits and a continuation bit per byte.
+const LEB_PAYLOAD_BITS: usize = 7;
+
+const LEB_PAYLOAD_MASK: u8 = 0x7f;
+
+const LEB_CONTINUATION: u8 = 0x80;
+// The high payload bit supplies the sign when a signed encoding terminates.
+const LEB_SIGN: u8 = 0x40;
+
+// Four 7-bit payload groups leave 4 value bits in the 5th byte of a 32-bit LEB128;
+// this mask separates value bits from overflow and signed padding bits during decoding.
+const LEB_32_MAX_BYTES: usize = 5;
+
+const LEB_32_LAST_MASK: u8 = 0x0f;
+
+// Nine 7-bit payload groups leave 1 value bit in the 10th byte of a 64-bit LEB128;
+// this mask separates the value bit from overflow and signed padding bits during decoding.
+const LEB_64_MAX_BYTES: usize = 10;
+
+const LEB_64_LAST_MASK: u8 = 0x01;
+// The decoder accumulates into a u64 regardless of the requested result width.
+const WORD_BITS: usize = 64;
+
+const WORD_ONES: u64 = 0xffff_ffff_ffff_ffff;
+
+pub derive(Eq) enum ReadError { UnexpectedEof, VarintOverflow }
+
+pub derive(Eq) enum WriteError { InsufficientCapacity, InvalidOffset }
+
+pub struct DecodedU32 {
+    pub value: u32,
+    pub bytes_read: usize,
+}
+
+pub struct DecodedU64 {
+    pub value: u64,
+    pub bytes_read: usize,
+}
+
+pub struct DecodedI32 {
+    pub value: i32,
+    pub bytes_read: usize,
+}
+
+pub struct DecodedI64 {
+    pub value: i64,
+    pub bytes_read: usize,
+}
+
+enum ByteOrder { Little, Big }
+
+fn byte_shift(index: usize, width: usize, order: ByteOrder) -> usize {
+    return match order {
+        ByteOrder.Little => index * OCTET_BITS,
+        ByteOrder.Big => (width - 1 - index) * OCTET_BITS,
+    };
+}
+
+fn read_word(bytes: Slice, width: usize, order: ByteOrder) -> Result<u64, ReadError> {
+    if core.mem.len(bytes) < width {
+        return Result.Err(ReadError.UnexpectedEof);
+    }
+    var value: u64 = 0;
+    for index in 0..width {
+        value = value | (core.num.assert_exact(u64, bytes[index]) << byte_shift(index, width, order));
+    }
+    return Result.Ok(value);
+}
+
+fn write_word(
+    output: SliceMut,
+    value: u64,
+    width: usize,
+    order: ByteOrder,
+) -> Result<usize, WriteError> {
+    if core.mem.len(output) < width {
+        return Result.Err(WriteError.InsufficientCapacity);
+    }
+    store_word(move output, value, width, order);
+    return Result.Ok(width);
+}
+
+fn store_word(output: SliceMut, value: u64, width: usize, order: ByteOrder) -> void {
+    for index in 0..width {
+        output[index] = core.num.truncate(u8, value >> byte_shift(index, width, order));
+    }
+}
+
+pub fn read_u16_le(bytes: Slice) -> Result<u16, ReadError> {
+    const word = try read_word(bytes, U16_BYTES, ByteOrder.Little);
+    return Result.Ok(core.num.assert_exact(u16, word));
+}
+
+pub fn read_i16_le(bytes: Slice) -> Result<i16, ReadError> {
+    const bits = try read_u16_le(bytes);
+    return Result.Ok(core.num.truncate(i16, bits));
+}
+
+pub fn write_u16_le(output: SliceMut, value: u16) -> Result<usize, WriteError> {
+    return write_word(move output, core.num.assert_exact(u64, value), U16_BYTES, ByteOrder.Little);
+}
+
+pub fn write_i16_le(output: SliceMut, value: i16) -> Result<usize, WriteError> {
+    return write_u16_le(move output, core.num.truncate(u16, value));
+}
+
+pub fn read_u32_le(bytes: Slice) -> Result<u32, ReadError> {
+    const word = try read_word(bytes, U32_BYTES, ByteOrder.Little);
+    return Result.Ok(core.num.assert_exact(u32, word));
+}
+
+pub fn read_i32_le(bytes: Slice) -> Result<i32, ReadError> {
+    const bits = try read_u32_le(bytes);
+    return Result.Ok(core.num.truncate(i32, bits));
+}
+
+pub fn write_u32_le(output: SliceMut, value: u32) -> Result<usize, WriteError> {
+    return write_word(move output, core.num.assert_exact(u64, value), U32_BYTES, ByteOrder.Little);
+}
+
+pub fn write_i32_le(output: SliceMut, value: i32) -> Result<usize, WriteError> {
+    return write_u32_le(move output, core.num.truncate(u32, value));
+}
+
+pub fn read_u64_le(bytes: Slice) -> Result<u64, ReadError> {
+    return read_word(bytes, U64_BYTES, ByteOrder.Little);
+}
+
+pub fn read_i64_le(bytes: Slice) -> Result<i64, ReadError> {
+    const bits = try read_u64_le(bytes);
+    return Result.Ok(core.num.truncate(i64, bits));
+}
+
+pub fn write_u64_le(output: SliceMut, value: u64) -> Result<usize, WriteError> {
+    return write_word(move output, value, U64_BYTES, ByteOrder.Little);
+}
+
+pub fn write_i64_le(output: SliceMut, value: i64) -> Result<usize, WriteError> {
+    return write_u64_le(move output, core.num.truncate(u64, value));
+}
+
+pub fn read_u16_be(bytes: Slice) -> Result<u16, ReadError> {
+    const word = try read_word(bytes, U16_BYTES, ByteOrder.Big);
+    return Result.Ok(core.num.assert_exact(u16, word));
+}
+
+pub fn read_i16_be(bytes: Slice) -> Result<i16, ReadError> {
+    const bits = try read_u16_be(bytes);
+    return Result.Ok(core.num.truncate(i16, bits));
+}
+
+pub fn write_u16_be(output: SliceMut, value: u16) -> Result<usize, WriteError> {
+    return write_word(move output, core.num.assert_exact(u64, value), U16_BYTES, ByteOrder.Big);
+}
+
+pub fn write_i16_be(output: SliceMut, value: i16) -> Result<usize, WriteError> {
+    return write_u16_be(move output, core.num.truncate(u16, value));
+}
+
+pub fn read_u32_be(bytes: Slice) -> Result<u32, ReadError> {
+    const word = try read_word(bytes, U32_BYTES, ByteOrder.Big);
+    return Result.Ok(core.num.assert_exact(u32, word));
+}
+
+pub fn read_i32_be(bytes: Slice) -> Result<i32, ReadError> {
+    const bits = try read_u32_be(bytes);
+    return Result.Ok(core.num.truncate(i32, bits));
+}
+
+pub fn write_u32_be(output: SliceMut, value: u32) -> Result<usize, WriteError> {
+    return write_word(move output, core.num.assert_exact(u64, value), U32_BYTES, ByteOrder.Big);
+}
+
+pub fn write_i32_be(output: SliceMut, value: i32) -> Result<usize, WriteError> {
+    return write_u32_be(move output, core.num.truncate(u32, value));
+}
+
+pub fn read_u64_be(bytes: Slice) -> Result<u64, ReadError> {
+    return read_word(bytes, U64_BYTES, ByteOrder.Big);
+}
+
+pub fn read_i64_be(bytes: Slice) -> Result<i64, ReadError> {
+    const bits = try read_u64_be(bytes);
+    return Result.Ok(core.num.truncate(i64, bits));
+}
+
+pub fn write_u64_be(output: SliceMut, value: u64) -> Result<usize, WriteError> {
+    return write_word(move output, value, U64_BYTES, ByteOrder.Big);
+}
+
+pub fn write_i64_be(output: SliceMut, value: i64) -> Result<usize, WriteError> {
+    return write_u64_be(move output, core.num.truncate(u64, value));
+}
+
+enum LebKind { Unsigned, Signed }
+
+fn leb_next(bits: u64, kind: LebKind) -> u64 {
+    const next = bits >> LEB_PAYLOAD_BITS;
+    match kind {
+        LebKind.Unsigned => { return next; }
+        LebKind.Signed => {
+            // Fill the vacated high bits explicitly for a negative two's-complement word.
+            if bits >> (WORD_BITS - 1) == 1 {
+                return next | (WORD_ONES ^ (WORD_ONES >> LEB_PAYLOAD_BITS));
+            }
+            return next;
+        }
+    }
+}
+
+fn leb_finished(byte: u8, next: u64, kind: LebKind) -> bool {
+    return match kind {
+        LebKind.Unsigned => next == 0,
+        LebKind.Signed => (next == 0 && (byte & LEB_SIGN) == 0) || (next == WORD_ONES && (byte & LEB_SIGN) != 0),
+    };
+}
+
+fn leb_payload(bits: u64) -> u8 {
+    return core.num.truncate(u8, bits) & LEB_PAYLOAD_MASK;
+}
+
+fn leb_len(bits: u64, kind: LebKind) -> usize {
+    var rest = bits;
+    var next = leb_next(rest, kind);
+    var count: usize = 1;
+    while !leb_finished(leb_payload(rest), next, kind) {
+        rest = next;
+        next = leb_next(rest, kind);
+        count = count + 1;
+    }
+    return count;
+}
+
+fn encode_leb(output: SliceMut, bits: u64, kind: LebKind, count: usize) -> Result<usize, WriteError> {
+    if core.mem.len(output) < count {
+        return Result.Err(WriteError.InsufficientCapacity);
+    }
+    store_leb(move output, bits, kind, count);
+    return Result.Ok(count);
+}
+
+fn store_leb(output: SliceMut, bits: u64, kind: LebKind, count: usize) -> void {
+    var rest = bits;
+    for index in 0..count - 1 {
+        output[index] = leb_payload(rest) | LEB_CONTINUATION;
+        rest = leb_next(rest, kind);
+    }
+    output[count - 1] = leb_payload(rest);
+}
+
+fn leb_last_valid(byte: u8, last_mask: u8, kind: LebKind) -> bool {
+    if (byte & LEB_CONTINUATION) != 0 {
+        return false;
+    }
+    return match kind {
+        LebKind.Unsigned => byte <= last_mask,
+        LebKind.Signed => {
+            const sign_and_padding = LEB_PAYLOAD_MASK ^ (last_mask >> 1);
+            const upper = byte & sign_and_padding;
+            upper == 0 || upper == sign_and_padding
+        },
+    };
+}
+
+fn decode_leb(
+    bytes: Slice,
+    kind: LebKind,
+    limit: usize,
+    last_mask: u8,
+) -> Result<DecodedU64, ReadError> {
+    var bits: u64 = 0;
+    for index in 0..limit {
+        if index >= core.mem.len(bytes) {
+            return Result.Err(ReadError.UnexpectedEof);
+        }
+        const byte = bytes[index];
+        const shift = index * LEB_PAYLOAD_BITS;
+        const count = index + 1;
+        if count == limit {
+            if !leb_last_valid(byte, last_mask, kind) {
+                return Result.Err(ReadError.VarintOverflow);
+            }
+            bits = bits | (core.num.assert_exact(u64, byte & last_mask) << shift);
+            return Result.Ok(DecodedU64 { value: bits, bytes_read: count });
+        }
+        bits = bits | (core.num.assert_exact(u64, byte & LEB_PAYLOAD_MASK) << shift);
+        if (byte & LEB_CONTINUATION) == 0 {
+            match kind {
+                LebKind.Unsigned => {
+                }
+                LebKind.Signed => {
+                    if (byte & LEB_SIGN) != 0 {
+                        const sign_width = WORD_BITS - shift - LEB_PAYLOAD_BITS;
+                        bits = bits | (WORD_ONES ^ (WORD_ONES >> sign_width));
+                    }
+                }
+            }
+            return Result.Ok(DecodedU64 { value: bits, bytes_read: count });
+        }
+    }
+    return Result.Err(ReadError.VarintOverflow);
+}
+
+pub fn uleb128_u32_len(value: u32) -> usize {
+    return leb_len(core.num.assert_exact(u64, value), LebKind.Unsigned);
+}
+
+pub fn encode_uleb128_u32(output: SliceMut, value: u32) -> Result<usize, WriteError> {
+    return encode_leb(
+        move output,
+        core.num.assert_exact(u64, value),
+        LebKind.Unsigned,
+        uleb128_u32_len(value),
+    );
+}
+
+pub fn decode_uleb128_u32(bytes: Slice) -> Result<DecodedU32, ReadError> {
+    const decoded = try decode_leb(bytes, LebKind.Unsigned, LEB_32_MAX_BYTES, LEB_32_LAST_MASK);
+    return Result.Ok(DecodedU32 {
+        value: core.num.assert_exact(u32, decoded.value),
+        bytes_read: decoded.bytes_read,
+    });
+}
+
+pub fn uleb128_u64_len(value: u64) -> usize {
+    return leb_len(value, LebKind.Unsigned);
+}
+
+pub fn encode_uleb128_u64(output: SliceMut, value: u64) -> Result<usize, WriteError> {
+    return encode_leb(move output, value, LebKind.Unsigned, uleb128_u64_len(value));
+}
+
+pub fn decode_uleb128_u64(bytes: Slice) -> Result<DecodedU64, ReadError> {
+    return decode_leb(bytes, LebKind.Unsigned, LEB_64_MAX_BYTES, LEB_64_LAST_MASK);
+}
+
+pub fn sleb128_i32_len(value: i32) -> usize {
+    return leb_len(core.num.truncate(u64, core.num.assert_exact(i64, value)), LebKind.Signed);
+}
+
+pub fn encode_sleb128_i32(output: SliceMut, value: i32) -> Result<usize, WriteError> {
+    return encode_leb(
+        move output,
+        core.num.truncate(u64, core.num.assert_exact(i64, value)),
+        LebKind.Signed,
+        sleb128_i32_len(value),
+    );
+}
+
+pub fn decode_sleb128_i32(bytes: Slice) -> Result<DecodedI32, ReadError> {
+    const decoded = try decode_leb(bytes, LebKind.Signed, LEB_32_MAX_BYTES, LEB_32_LAST_MASK);
+    return Result.Ok(DecodedI32 {
+        value: core.num.truncate(i32, decoded.value),
+        bytes_read: decoded.bytes_read,
+    });
+}
+
+pub fn sleb128_i64_len(value: i64) -> usize {
+    return leb_len(core.num.truncate(u64, value), LebKind.Signed);
+}
+
+pub fn encode_sleb128_i64(output: SliceMut, value: i64) -> Result<usize, WriteError> {
+    return encode_leb(
+        move output,
+        core.num.truncate(u64, value),
+        LebKind.Signed,
+        sleb128_i64_len(value),
+    );
+}
+
+pub fn decode_sleb128_i64(bytes: Slice) -> Result<DecodedI64, ReadError> {
+    const decoded = try decode_leb(bytes, LebKind.Signed, LEB_64_MAX_BYTES, LEB_64_LAST_MASK);
+    return Result.Ok(DecodedI64 {
+        value: core.num.truncate(i64, decoded.value),
+        bytes_read: decoded.bytes_read,
+    });
+}
+
+pub struct Reader<'a> {
+    bytes: Slice<'a>,
+    offset: usize,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(bytes: Slice<'a>) -> Reader<'a> {
+        return Reader { bytes, offset: 0 };
+    }
+
+    pub fn position(self: &Self) -> usize {
+        return (*self).offset;
+    }
+
+    pub fn len(self: &Self) -> usize {
+        return core.mem.len((*self).bytes);
+    }
+
+    pub fn remaining(self: &Self) -> usize {
+        return self.len() - self.position();
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return self.remaining() == 0;
+    }
+
+    pub fn remaining_slice(self: &'a Self) -> Slice<'a> {
+        return core.mem.subslice((*self).bytes, self.position(), self.remaining());
+    }
+
+    pub fn peek_u8(self: &Self) -> Result<u8,
+    ReadError> {
+        if self.is_empty() {
+            return Result.Err(ReadError.UnexpectedEof);
+        }
+        return Result.Ok((*self).bytes[self.position()]);
+    }
+
+    pub fn skip(self: &mut Self, count: usize) -> Result<void,
+    ReadError> {
+        if count > self.remaining() {
+            return Result.Err(ReadError.UnexpectedEof);
+        }
+        (*self).offset = (*self).offset + count;
+        return Result.Ok();
+    }
+
+    pub fn read_u8(self: &mut Self) -> Result<u8,
+    ReadError> {
+        const value = try self.peek_u8();
+        (*self).offset = (*self).offset + 1;
+        return Result.Ok(value);
+    }
+
+    pub fn read_bytes(self: &'a mut Self, count: usize) -> Result<Slice<'a>,
+    ReadError> {
+        const start = self.position();
+        try self.skip(count);
+        return Result.Ok(core.mem.subslice((*self).bytes, start, count));
+    }
+
+    pub fn read_u16_le(self: &mut Self) -> Result<u16,
+    ReadError> {
+        return read_u16_le(try self.read_bytes(U16_BYTES));
+    }
+
+    pub fn read_i16_le(self: &mut Self) -> Result<i16,
+    ReadError> {
+        return read_i16_le(try self.read_bytes(U16_BYTES));
+    }
+
+    pub fn read_u32_le(self: &mut Self) -> Result<u32,
+    ReadError> {
+        return read_u32_le(try self.read_bytes(U32_BYTES));
+    }
+
+    pub fn read_i32_le(self: &mut Self) -> Result<i32,
+    ReadError> {
+        return read_i32_le(try self.read_bytes(U32_BYTES));
+    }
+
+    pub fn read_u64_le(self: &mut Self) -> Result<u64,
+    ReadError> {
+        return read_u64_le(try self.read_bytes(U64_BYTES));
+    }
+
+    pub fn read_i64_le(self: &mut Self) -> Result<i64,
+    ReadError> {
+        return read_i64_le(try self.read_bytes(U64_BYTES));
+    }
+
+    pub fn read_u16_be(self: &mut Self) -> Result<u16,
+    ReadError> {
+        return read_u16_be(try self.read_bytes(U16_BYTES));
+    }
+
+    pub fn read_i16_be(self: &mut Self) -> Result<i16,
+    ReadError> {
+        return read_i16_be(try self.read_bytes(U16_BYTES));
+    }
+
+    pub fn read_u32_be(self: &mut Self) -> Result<u32,
+    ReadError> {
+        return read_u32_be(try self.read_bytes(U32_BYTES));
+    }
+
+    pub fn read_i32_be(self: &mut Self) -> Result<i32,
+    ReadError> {
+        return read_i32_be(try self.read_bytes(U32_BYTES));
+    }
+
+    pub fn read_u64_be(self: &mut Self) -> Result<u64,
+    ReadError> {
+        return read_u64_be(try self.read_bytes(U64_BYTES));
+    }
+
+    pub fn read_i64_be(self: &mut Self) -> Result<i64,
+    ReadError> {
+        return read_i64_be(try self.read_bytes(U64_BYTES));
+    }
+
+    pub fn read_uleb128_u32(self: &mut Self) -> Result<u32,
+    ReadError> {
+        const decoded = try decode_uleb128_u32(self.remaining_slice());
+        (*self).offset = (*self).offset + decoded.bytes_read;
+        return Result.Ok(decoded.value);
+    }
+
+    pub fn read_uleb128_u64(self: &mut Self) -> Result<u64,
+    ReadError> {
+        const decoded = try decode_uleb128_u64(self.remaining_slice());
+        (*self).offset = (*self).offset + decoded.bytes_read;
+        return Result.Ok(decoded.value);
+    }
+
+    pub fn read_sleb128_i32(self: &mut Self) -> Result<i32,
+    ReadError> {
+        const decoded = try decode_sleb128_i32(self.remaining_slice());
+        (*self).offset = (*self).offset + decoded.bytes_read;
+        return Result.Ok(decoded.value);
+    }
+
+    pub fn read_sleb128_i64(self: &mut Self) -> Result<i64,
+    ReadError> {
+        const decoded = try decode_sleb128_i64(self.remaining_slice());
+        (*self).offset = (*self).offset + decoded.bytes_read;
+        return Result.Ok(decoded.value);
+    }
+}
+
+pub struct Writer<'a> {
+    bytes: SliceMut<'a>,
+    offset: usize,
+    attempted: usize,
+    overflowed: bool,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(bytes: SliceMut<'a>) -> Writer<'a> {
+        return Writer { bytes: move bytes, offset: 0, attempted: 0, overflowed: false };
+    }
+
+    pub fn written(self: &Self) -> usize {
+        return (*self).offset;
+    }
+
+    pub fn attempted(self: &Self) -> usize {
+        return (*self).attempted;
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return core.mem.len((*self).bytes);
+    }
+
+    pub fn remaining(self: &Self) -> usize {
+        return self.capacity() - self.written();
+    }
+
+    pub fn overflowed(self: &Self) -> bool {
+        return (*self).overflowed;
+    }
+
+    pub fn reset(self: &mut Self) -> void {
+        (*self).offset = 0;
+        (*self).attempted = 0;
+        (*self).overflowed = false;
+    }
+
+    pub fn written_slice(self: &Self) -> Slice {
+        return core.mem.subslice(core.mem.slice_as_const(&(*self).bytes), 0, self.written());
+    }
+
+    pub fn status(self: &Self) -> Result<usize,
+    WriteError> {
+        if self.overflowed() {
+            return Result.Err(WriteError.InsufficientCapacity);
+        }
+        return Result.Ok(self.written());
+    }
+
+    fn reserve(self: &mut Self, count: usize) -> Result<usize,
+    WriteError> {
+        const sum = core.num.checked_add(self.attempted(), count);
+        // Wrapping one below zero gives the largest usize on either Wasm target or host.
+        const zero: usize = 0;
+        const max = core.num.wrapping_sub(zero, 1);
+        (*self).attempted = core.num.value_or(sum, max);
+        if self.overflowed() || count > self.remaining() {
+            (*self).overflowed = true;
+            return Result.Err(WriteError.InsufficientCapacity);
+        }
+        const start = self.written();
+        (*self).offset = start + count;
+        return Result.Ok(start);
+    }
+
+    pub fn write_u8(self: &mut Self, value: u8) -> Result<void,
+    WriteError> {
+        const start = try self.reserve(1);
+        (*self).bytes[start] = value;
+        return Result.Ok();
+    }
+
+    pub fn write_bytes(self: &mut Self, src: Slice) -> Result<void,
+    WriteError> {
+        const count = core.mem.len(src);
+        const start = try self.reserve(count);
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, count);
+        core.mem.copy(move output, src);
+        return Result.Ok();
+    }
+
+    pub fn write_zeros(self: &mut Self, count: usize) -> Result<void,
+    WriteError> {
+        const start = try self.reserve(count);
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, count);
+        core.mem.fill(move output, 0);
+        return Result.Ok();
+    }
+
+    fn write_fixed(
+        self: &mut Self,
+        value: u64,
+        width: usize,
+        order: ByteOrder,
+    ) -> Result<void,
+    WriteError> {
+        const start = try self.reserve(width);
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, width);
+        store_word(move output, value, width, order);
+        return Result.Ok();
+    }
+
+    pub fn write_u16_le(self: &mut Self, value: u16) -> Result<void,
+    WriteError> {
+        return self.write_fixed(core.num.assert_exact(u64, value), U16_BYTES, ByteOrder.Little);
+    }
+
+    pub fn write_i16_le(self: &mut Self, value: i16) -> Result<void,
+    WriteError> {
+        return self.write_u16_le(core.num.truncate(u16, value));
+    }
+
+    pub fn write_u32_le(self: &mut Self, value: u32) -> Result<void,
+    WriteError> {
+        return self.write_fixed(core.num.assert_exact(u64, value), U32_BYTES, ByteOrder.Little);
+    }
+
+    pub fn write_i32_le(self: &mut Self, value: i32) -> Result<void,
+    WriteError> {
+        return self.write_u32_le(core.num.truncate(u32, value));
+    }
+
+    pub fn write_u64_le(self: &mut Self, value: u64) -> Result<void,
+    WriteError> {
+        return self.write_fixed(value, U64_BYTES, ByteOrder.Little);
+    }
+
+    pub fn write_i64_le(self: &mut Self, value: i64) -> Result<void,
+    WriteError> {
+        return self.write_u64_le(core.num.truncate(u64, value));
+    }
+
+    pub fn write_u16_be(self: &mut Self, value: u16) -> Result<void,
+    WriteError> {
+        return self.write_fixed(core.num.assert_exact(u64, value), U16_BYTES, ByteOrder.Big);
+    }
+
+    pub fn write_i16_be(self: &mut Self, value: i16) -> Result<void,
+    WriteError> {
+        return self.write_u16_be(core.num.truncate(u16, value));
+    }
+
+    pub fn write_u32_be(self: &mut Self, value: u32) -> Result<void,
+    WriteError> {
+        return self.write_fixed(core.num.assert_exact(u64, value), U32_BYTES, ByteOrder.Big);
+    }
+
+    pub fn write_i32_be(self: &mut Self, value: i32) -> Result<void,
+    WriteError> {
+        return self.write_u32_be(core.num.truncate(u32, value));
+    }
+
+    pub fn write_u64_be(self: &mut Self, value: u64) -> Result<void,
+    WriteError> {
+        return self.write_fixed(value, U64_BYTES, ByteOrder.Big);
+    }
+
+    pub fn write_i64_be(self: &mut Self, value: i64) -> Result<void,
+    WriteError> {
+        return self.write_u64_be(core.num.truncate(u64, value));
+    }
+
+    fn write_leb(self: &mut Self, bits: u64, kind: LebKind) -> Result<void,
+    WriteError> {
+        const count = leb_len(bits, kind);
+        const start = try self.reserve(count);
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, count);
+        store_leb(move output, bits, kind, count);
+        return Result.Ok();
+    }
+
+    pub fn write_uleb128_u32(self: &mut Self, value: u32) -> Result<void,
+    WriteError> {
+        return self.write_leb(core.num.assert_exact(u64, value), LebKind.Unsigned);
+    }
+
+    pub fn write_uleb128_u64(self: &mut Self, value: u64) -> Result<void,
+    WriteError> {
+        return self.write_leb(value, LebKind.Unsigned);
+    }
+
+    pub fn write_sleb128_i32(self: &mut Self, value: i32) -> Result<void,
+    WriteError> {
+        return self.write_leb(core.num.truncate(u64, core.num.assert_exact(i64, value)), LebKind.Signed);
+    }
+
+    pub fn write_sleb128_i64(self: &mut Self, value: i64) -> Result<void,
+    WriteError> {
+        return self.write_leb(core.num.truncate(u64, value), LebKind.Signed);
+    }
+
+    fn patch_fixed(
+        self: &mut Self,
+        at: usize,
+        value: u64,
+        width: usize,
+        order: ByteOrder,
+    ) -> Result<void,
+    WriteError> {
+        const end = core.num.checked_add(at, width);
+        if !core.num.is_ok(end) || core.num.value_or(end, 0) > self.written() {
+            return Result.Err(WriteError.InvalidOffset);
+        }
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), at, width);
+        store_word(move output, value, width, order);
+        return Result.Ok();
+    }
+
+    pub fn patch_u32_le(self: &mut Self, at: usize, value: u32) -> Result<void,
+    WriteError> {
+        return self.patch_fixed(at, core.num.assert_exact(u64, value), U32_BYTES, ByteOrder.Little);
+    }
+
+    pub fn patch_u32_be(self: &mut Self, at: usize, value: u32) -> Result<void,
+    WriteError> {
+        return self.patch_fixed(at, core.num.assert_exact(u64, value), U32_BYTES, ByteOrder.Big);
+    }
+
+    pub fn patch_u64_le(self: &mut Self, at: usize, value: u64) -> Result<void,
+    WriteError> {
+        return self.patch_fixed(at, value, U64_BYTES, ByteOrder.Little);
+    }
+
+    pub fn patch_u64_be(self: &mut Self, at: usize, value: u64) -> Result<void,
+    WriteError> {
+        return self.patch_fixed(at, value, U64_BYTES, ByteOrder.Big);
+    }
+}

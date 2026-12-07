@@ -1,0 +1,42 @@
+use core;
+use core.binary;
+
+// The sample record fits a u32 length and a two-byte signed varint.
+const RECORD_CAPACITY: usize = 6;
+
+const HEADER_BYTES: usize = 4;
+
+fn read_failed(error: binary.ReadError) -> i32 {
+    return 1;
+}
+
+fn write_failed(error: binary.WriteError) -> i32 {
+    return 1;
+}
+
+test "external Core consumer composes binary cursors over stack storage" {
+    var storage: [u8; RECORD_CAPACITY] = [0; RECORD_CAPACITY];
+    var writer = binary.Writer::<'_>.new(core.mem.slice_mut_from_array(&mut storage));
+    try writer.write_zeros(HEADER_BYTES).map_err(write_failed);
+    try writer.write_sleb128_i64(-65).map_err(write_failed);
+    const length = try writer.status().map_err(write_failed);
+    try writer.patch_u32_be(0, core.num.assert_exact(u32, length - HEADER_BYTES)).map_err(write_failed);
+    const record = writer.written_slice();
+    try core.testing.expect_eq_bytes(b"\0\0\0\x02\xbf\x7f", record);
+
+    var reader = binary.Reader::<'_>.new(record);
+    try core.testing.expect_eq_u32(2, try reader.read_u32_be().map_err(read_failed));
+    try core.testing.expect_eq_i64(-65, try reader.read_sleb128_i64().map_err(read_failed));
+    try core.testing.expect_eq_usize(RECORD_CAPACITY, reader.position());
+    try core.testing.expect(reader.is_empty());
+}
+
+test "external Core consumer sees decoded length and public overflow error" {
+    const padded = try binary.decode_uleb128_u32(b"\x81\x00x").map_err(read_failed);
+    try core.testing.expect_eq_u32(1, padded.value);
+    try core.testing.expect_eq_usize(2, padded.bytes_read);
+    try core.testing.expect(match binary.decode_uleb128_u32(b"\x80\x80\x80\x80\x10") {
+        Result.Err(error) => error == binary.ReadError.VarintOverflow,
+        Result.Ok(value) => false,
+    });
+}
