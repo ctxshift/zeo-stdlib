@@ -26,6 +26,13 @@ measured median Zeo/C throughput of 63,953/64,652 requests per second on
 Windows and 65,613/67,416 on WSL. That is a baseline for a future migration,
 not a measurement of a new backend: this review leaves the reactor unchanged.
 
+## Unix primitives
+
+The Unix adapter translates portable flags and owns the native layouts for
+`poll`, `mmap`, and socket control messages. Zeo owns public validation,
+linear handles, and typed errors. The [Unix interop guide](unix-interop.md)
+describes descriptor transfer, mapping borrows, and the platform matrix.
+
 ## Hosted HTTP client
 
 `packages/http/src/client/client.zeo` owns the public request and response

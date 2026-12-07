@@ -1,0 +1,785 @@
+use std;
+
+// Public descriptor limit, shared with ZUNIX_MAX_FDS in native/unix.c.
+pub const MAX_SCM_RIGHTS_FDS: usize = 64;
+
+// Native adapter status for targets without these primitives.
+const UNSUPPORTED: i32 = -1;
+// Native adapter status for a path that cannot fit in sun_path.
+const INVALID_PATH: i32 = -2;
+// Native adapter status for a rejected ancillary descriptor batch.
+const TRUNCATED_CONTROL: i32 = -3;
+
+// poll(2) convention for a wait with no deadline.
+const WAIT_FOREVER: i32 = -1;
+
+// Native adapter poll mask for input readiness.
+const POLL_READABLE: u32 = 1;
+// Native adapter poll mask for output readiness.
+const POLL_WRITABLE: u32 = 2;
+// Native adapter poll mask for an error on the descriptor.
+const POLL_ERROR: u32 = 4;
+// Native adapter poll mask for a disconnected peer.
+const POLL_HANGUP: u32 = 8;
+// Native adapter poll mask for an invalid descriptor.
+const POLL_INVALID: u32 = 16;
+
+// Native adapter mmap mask for readable pages.
+const PROT_READ: u32 = 1;
+// Native adapter mmap mask for writable pages.
+const PROT_WRITE: u32 = 2;
+// Native adapter mmap mask for executable pages.
+const PROT_EXECUTE: u32 = 4;
+
+// Native adapter mmap visibility for private copy-on-write updates.
+const MAP_PRIVATE: u32 = 0;
+// Native adapter mmap visibility for shared updates.
+const MAP_SHARED: u32 = 1;
+
+repr(C) struct NativeFd {
+    pub fd: i32,
+    pub code: i32,
+}
+
+repr(C) struct NativePair {
+    pub first: i32,
+    pub second: i32,
+    pub code: i32,
+}
+
+repr(C) struct NativeIo {
+    pub count: usize,
+    pub code: i32,
+}
+
+repr(C) struct NativeMap {
+    pub address: RawPointer,
+    pub code: i32,
+}
+
+repr(C) struct NativeMessage {
+    pub bytes: usize,
+    pub fds: usize,
+    pub code: i32,
+}
+
+extern C fn zstd_unix_dup(fd: i32) -> NativeFd;
+
+extern C fn zstd_unix_close(fd: i32) -> i32;
+
+extern C fn zstd_unix_check_cloexec(fd: i32) -> i32;
+
+extern C fn zstd_unix_pipe() -> NativePair;
+
+extern C fn zstd_unix_read(fd: i32, target: RawPointer, length: usize) -> NativeIo;
+
+extern C fn zstd_unix_write(fd: i32, source: RawPointer, length: usize) -> NativeIo;
+
+extern C fn zstd_unix_poll(entries: RawPointer, count: usize, timeout: i32) -> NativeIo;
+
+extern C fn zstd_unix_map_anonymous(length: usize, prot: u32, visibility: u32) -> NativeMap;
+
+extern C fn zstd_unix_map_fd(
+    fd: i32,
+    length: usize,
+    offset: u64,
+    prot: u32,
+    visibility: u32,
+) -> NativeMap;
+
+extern C fn zstd_unix_unmap(address: RawPointer, length: usize) -> i32;
+
+extern C fn zstd_unix_fionread() -> usize;
+
+extern C fn zstd_unix_bind(path: RawPointer, length: usize, backlog: i32) -> NativeFd;
+
+extern C fn zstd_unix_connect(path: RawPointer, length: usize) -> NativeFd;
+
+extern C fn zstd_unix_accept(fd: i32) -> NativeFd;
+
+extern C fn zstd_unix_socketpair() -> NativePair;
+
+extern C fn zstd_unix_send(
+    fd: i32,
+    source: RawPointer,
+    length: usize,
+    fds: RawPointer,
+    count: usize,
+) -> NativeIo;
+
+extern C fn zstd_unix_recv(
+    fd: i32,
+    target: RawPointer,
+    length: usize,
+    fds: RawPointer,
+    capacity: usize,
+) -> NativeMessage;
+
+pub derive(Eq) enum ErrorKind {
+    Unsupported,
+    InvalidPath,
+    InvalidRange,
+    InvalidTimeout,
+    InvalidBacklog,
+    Protection,
+    ExternalMapping,
+    EmptyPayload,
+    TooManyFds,
+    TruncatedControl,
+    Native,
+}
+
+pub struct UnixError {
+    pub kind: ErrorKind,
+    pub native_code: i32,
+    pub transferred: usize,
+}
+
+fn failure(kind: ErrorKind) -> UnixError {
+    return UnixError { kind: kind, native_code: 0, transferred: 0 };
+}
+
+fn native_error(code: i32, transferred: usize) -> UnixError {
+    if code == UNSUPPORTED {
+        return failure(ErrorKind.Unsupported);
+    }
+    if code == INVALID_PATH {
+        return failure(ErrorKind.InvalidPath);
+    }
+    if code == TRUNCATED_CONTROL {
+        return UnixError { kind: ErrorKind.TruncatedControl, native_code: 0, transferred: transferred };
+    }
+    return UnixError { kind: ErrorKind.Native, native_code: code, transferred: transferred };
+}
+
+fn status(code: i32) -> Result<void, UnixError> {
+    if code != 0 {
+        return Result.Err(native_error(code, 0));
+    }
+    return Result.Ok();
+}
+
+fn io_result(result: NativeIo) -> Result<usize, UnixError> {
+    try status(result.code);
+    return Result.Ok(result.count);
+}
+
+pub fn supported() -> bool {
+    return std.comptime.is_linux() || std.comptime.is_macos();
+}
+
+fn require_unix() -> Result<void, UnixError> {
+    if !supported() {
+        return Result.Err(failure(ErrorKind.Unsupported));
+    }
+    return Result.Ok();
+}
+
+pub resource struct Fd {
+    descriptor: i32,
+}
+
+// A descriptor borrow for passing rights. The lease keeps its source owner live.
+pub struct FdRef<'a> {
+    descriptor: i32,
+    lease: Lease<'a>,
+}
+
+pub fn raw_borrowed(fd: FdRef) -> i32 {
+    return fd.descriptor;
+}
+
+pub struct Pipe {
+    pub reader: Fd,
+    pub writer: Fd,
+}
+
+// Duplicate a live descriptor as a new CLOEXEC owner. The source stays with its caller.
+pub fn from_raw(descriptor: i32) -> Result<Fd, UnixError> {
+    var result: NativeFd;
+    // SAFETY: dup validates the number in the kernel and returns independent ownership.
+    unsafe {
+        result = zstd_unix_dup(descriptor);
+    }
+    try status(result.code);
+    return Result.Ok(Fd { descriptor: result.fd });
+}
+
+pub fn raw(fd: &Fd) -> i32 {
+    return (*fd).descriptor;
+}
+
+pub fn borrow_fd<'a>(fd: &'a Fd) -> FdRef<'a> {
+    return FdRef { descriptor: raw(fd), lease: std.mem.lease(fd) };
+}
+
+pub fn check_cloexec(fd: FdRef) -> Result<void, UnixError> {
+    // SAFETY: the lease keeps the descriptor open throughout the synchronous query.
+    unsafe {
+        return status(zstd_unix_check_cloexec(fd.descriptor));
+    }
+}
+
+fn close_raw(descriptor: i32) -> Result<void, UnixError> {
+    // SAFETY: the caller transfers the descriptor and never retries close on this number.
+    unsafe {
+        return status(zstd_unix_close(descriptor));
+    }
+}
+
+pub fn into_raw(fd: Fd) -> i32 {
+    const descriptor = fd.descriptor;
+    // SAFETY: the returned number transfers the close obligation to the caller.
+    unsafe {
+        std.ownership.assume_released(move fd);
+    }
+    return descriptor;
+}
+
+pub fn close(fd: Fd) -> Result<void, UnixError> {
+    return close_raw(into_raw(move fd));
+}
+
+pub fn pipe() -> Result<Pipe, UnixError> {
+    var result: NativePair;
+    // SAFETY: the shim transfers both descriptors only on success.
+    unsafe {
+        result = zstd_unix_pipe();
+    }
+    try status(result.code);
+    return Result.Ok(Pipe {
+        reader: Fd { descriptor: result.first },
+        writer: Fd { descriptor: result.second },
+    });
+}
+
+pub fn read(fd: &Fd, target: SliceMut) -> Result<usize, UnixError> {
+    // SAFETY: read writes at most the length of the borrowed target and retains no pointer.
+    unsafe {
+        return io_result(zstd_unix_read(raw(fd), std.mem.raw_slice_mut(&target), std.mem.len(target)));
+    }
+}
+
+pub fn write(fd: &Fd, source: Slice) -> Result<usize, UnixError> {
+    // SAFETY: write reads at most the length of the borrowed source and retains no pointer.
+    unsafe {
+        return io_result(zstd_unix_write(raw(fd), std.mem.raw_slice(source), std.mem.len(source)));
+    }
+}
+
+pub enum PollInterest {
+    Status,
+    Read,
+    Write,
+    ReadWrite,
+}
+
+pub enum PollEvent {
+    Readable,
+    Writable,
+    Error,
+    Hangup,
+    Invalid,
+}
+
+pub enum PollTimeout {
+    Immediate,
+    Milliseconds(u32),
+    Infinite,
+}
+
+// poll snapshots the descriptor number. Keep its owner live until poll returns.
+pub repr(C) struct PollFd {
+    fd: i32,
+    interests: u32,
+    events: u32,
+}
+
+impl PollFd {
+    pub fn new(fd: FdRef, interest: PollInterest) -> PollFd {
+        return PollFd {
+            fd: fd.descriptor,
+            interests: match interest {
+                PollInterest.Status => 0,
+                PollInterest.Read => POLL_READABLE,
+                PollInterest.Write => POLL_WRITABLE,
+                PollInterest.ReadWrite => POLL_READABLE | POLL_WRITABLE,
+            },
+            events: 0,
+        };
+    }
+
+    pub fn has(entry: &Self, event: PollEvent) -> bool {
+        const bit = match event {
+            PollEvent.Readable => POLL_READABLE,
+            PollEvent.Writable => POLL_WRITABLE,
+            PollEvent.Error => POLL_ERROR,
+            PollEvent.Hangup => POLL_HANGUP,
+            PollEvent.Invalid => POLL_INVALID,
+        };
+        return ((*entry).events & bit) != 0;
+    }
+}
+
+pub fn poll(entries: SliceMut<PollFd>, timeout: PollTimeout) -> Result<usize, UnixError> {
+    try require_unix();
+    const delay = match timeout {
+        PollTimeout.Immediate => 0,
+        PollTimeout.Milliseconds(ms) => {
+            match std.num.exact(i32, ms) {
+                Option.Some(value) => value,
+                Option.None => { return Result.Err(failure(ErrorKind.InvalidTimeout)); }
+            }
+        }
+        PollTimeout.Infinite => WAIT_FOREVER,
+    };
+    // SAFETY: entries have the adapter's C layout. It updates only event fields during the call.
+    unsafe {
+        return io_result(zstd_unix_poll(std.mem.raw_slice_mut(&entries), std.mem.len(entries), delay));
+    }
+}
+
+pub enum Prot {
+    None,
+    Read,
+    ReadWrite,
+    ReadExecute,
+    ReadWriteExecute,
+}
+
+pub enum MapVisibility {
+    Private,
+    Shared,
+}
+
+enum MappingBacking {
+    Anonymous,
+    File,
+}
+
+pub resource struct Mapping {
+    address: RawPointer,
+    length: usize,
+    protection: Prot,
+    backing: MappingBacking,
+}
+
+fn native_prot(prot: Prot) -> u32 {
+    return match prot {
+        Prot.None => 0,
+        Prot.Read => PROT_READ,
+        Prot.ReadWrite => PROT_READ | PROT_WRITE,
+        Prot.ReadExecute => PROT_READ | PROT_EXECUTE,
+        Prot.ReadWriteExecute => PROT_READ | PROT_WRITE | PROT_EXECUTE,
+    };
+}
+
+fn native_visibility(visibility: MapVisibility) -> u32 {
+    return match visibility {
+        MapVisibility.Private => MAP_PRIVATE,
+        MapVisibility.Shared => MAP_SHARED,
+    };
+}
+
+fn validate_length(length: usize) -> Result<void, UnixError> {
+    try require_unix();
+    if length == 0 || !std.num.is_ok(std.num.exact(isize, length)) {
+        return Result.Err(failure(ErrorKind.InvalidRange));
+    }
+    return Result.Ok();
+}
+
+fn mapped(
+    native: NativeMap,
+    length: usize,
+    protection: Prot,
+    backing: MappingBacking,
+) -> Result<Mapping, UnixError> {
+    try status(native.code);
+    return Result.Ok(Mapping {
+        address: native.address,
+        length: length,
+        protection: protection,
+        backing: backing,
+    });
+}
+
+pub fn map_anonymous(
+    length: usize,
+    protection: Prot,
+    visibility: MapVisibility,
+) -> Result<Mapping, UnixError> {
+    try validate_length(length);
+    var native: NativeMap;
+    // SAFETY: the length is positive and representable by a checked slice. The result owns the range.
+    unsafe {
+        native = zstd_unix_map_anonymous(length, native_prot(protection), native_visibility(visibility));
+    }
+    return mapped(native, length, protection, MappingBacking.Anonymous);
+}
+
+// The file must be addressed at a page boundary. Use raw access for externally backed pages.
+pub fn map_fd(
+    fd: &Fd,
+    length: usize,
+    offset: u64,
+    protection: Prot,
+    visibility: MapVisibility,
+) -> Result<Mapping, UnixError> {
+    try validate_length(length);
+    match std.num.checked_add(offset, std.num.assert_exact(u64, length)) {
+        Option.Some(end) => {
+            if !std.num.is_ok(std.num.exact(i64, end)) {
+                return Result.Err(failure(ErrorKind.InvalidRange));
+            }
+        }
+        Option.None => { return Result.Err(failure(ErrorKind.InvalidRange)); }
+    }
+    var native: NativeMap;
+    // SAFETY: the fd is live and the shim checks the offset before mmap; no pages are accessed here.
+    unsafe {
+        native = zstd_unix_map_fd(
+            raw(fd),
+            length,
+            offset,
+            native_prot(protection),
+            native_visibility(visibility),
+        );
+    }
+    return mapped(native, length, protection, MappingBacking.File);
+}
+
+pub fn mapping_len(mapping: &Mapping) -> usize {
+    return (*mapping).length;
+}
+
+// Before dereferencing, ensure mapping lifetime, protection, backing size, and aliasing permit access.
+pub fn mapping_address(mapping: &Mapping) -> RawPointer {
+    return (*mapping).address;
+}
+
+fn validate_view(mapping: &Mapping, required: u32) -> Result<void, UnixError> {
+    match (*mapping).backing {
+        MappingBacking.File => { return Result.Err(failure(ErrorKind.ExternalMapping)); }
+        MappingBacking.Anonymous => {
+        }
+    }
+    if (native_prot((*mapping).protection) & required) != required {
+        return Result.Err(failure(ErrorKind.Protection));
+    }
+    return Result.Ok();
+}
+
+pub fn as_slice<'a>(mapping: &'a Mapping) -> Result<Slice<'a>, UnixError> {
+    try validate_view(mapping, PROT_READ);
+    // SAFETY: this range is initialized, readable, and stays mapped for the shared borrow.
+    unsafe {
+        return Result.Ok(std.mem.slice_from_raw(std.mem.lease(mapping), (*mapping).address, (*mapping).length));
+    }
+}
+
+pub fn as_slice_mut<'a>(mapping: &'a mut Mapping) -> Result<SliceMut<'a>, UnixError> {
+    try validate_view(&*mapping, PROT_READ | PROT_WRITE);
+    const address = (*mapping).address;
+    const length = (*mapping).length;
+    // SAFETY: an exclusive lease covers the entire initialized, writable anonymous range.
+    unsafe {
+        return Result.Ok(std.mem.slice_mut_from_raw(std.mem.lease_mut(&mut *mapping), address, length));
+    }
+}
+
+pub struct UnmapError {
+    pub mapping: Mapping,
+    pub error: UnixError,
+}
+
+// A failed unmap returns the owner so the caller can retry.
+pub fn unmap(mapping: Mapping) -> Result<void, UnmapError> {
+    var code: i32;
+    // SAFETY: the move into unmap ends all leases and the owner identifies the full mapping.
+    unsafe {
+        code = zstd_unix_unmap(mapping.address, mapping.length);
+    }
+    if code != 0 {
+        return Result.Err(UnmapError { mapping: move mapping, error: native_error(code, 0) });
+    }
+    // SAFETY: munmap succeeded and released the owned range.
+    unsafe {
+        std.ownership.assume_released(move mapping);
+    }
+    return Result.Ok();
+}
+
+pub repr(C) struct IoctlResult {
+    value: i32,
+    code: i32,
+}
+
+impl IoctlResult {
+    pub fn result(call: Self) -> Result<i32,
+    UnixError> {
+        try status(call.code);
+        return Result.Ok(call.value);
+    }
+}
+
+// SAFETY: the caller must supply a live fd and a request with a pointer argument.
+// The argument must meet the request's layout, alignment, lifetime, and read/write contract.
+pub extern C fn ioctl_ptr(fd: i32, request: usize, arg: RawPointer) -> IoctlResult;
+
+// SAFETY: the caller must supply a live fd and a request with an int argument.
+// The value and any device-specific side effects must meet that request's contract.
+pub extern C fn ioctl_int(fd: i32, request: usize, arg: i32) -> IoctlResult;
+
+pub fn fionread_request() -> Result<usize, UnixError> {
+    try require_unix();
+    // SAFETY: this function returns the platform's request constant and has no side effects.
+    unsafe {
+        return Result.Ok(zstd_unix_fionread());
+    }
+}
+
+pub resource struct UnixListener {
+    descriptor: i32,
+}
+
+pub resource struct UnixStream {
+    descriptor: i32,
+}
+
+pub struct StreamPair {
+    pub first: UnixStream,
+    pub second: UnixStream,
+}
+
+// Owned descriptors stay here until taken in wire order or closed by release_received.
+pub resource struct ReceivedFds {
+    descriptors: [i32; MAX_SCM_RIGHTS_FDS],
+    next: usize,
+    end: usize,
+}
+
+pub struct Received {
+    pub bytes: usize,
+    pub fds: ReceivedFds,
+}
+
+pub fn remaining_fds(fds: &ReceivedFds) -> usize {
+    return (*fds).end - (*fds).next;
+}
+
+pub fn take_fd(fds: &mut ReceivedFds) -> Option<Fd> {
+    if (*fds).next == (*fds).end {
+        return Option.None;
+    }
+    const descriptor = (*fds).descriptors[(*fds).next];
+    (*fds).next = (*fds).next + 1;
+    return Option.Some(Fd { descriptor: descriptor });
+}
+
+pub fn release_received(fds: ReceivedFds) -> Result<void, UnixError> {
+    var error: Option<UnixError> = Option.None;
+    for index in fds.next..fds.end {
+        const closed = close_raw(fds.descriptors[index]);
+        match closed {
+            Result.Ok => {
+            }
+            Result.Err(problem) => { error = Option.Some(problem); }
+        }
+    }
+    // SAFETY: all remaining descriptors were passed to close even when a close reported an error.
+    unsafe {
+        std.ownership.assume_released(move fds);
+    }
+    return match error {
+        Option.Some(problem) => Result.Err(problem),
+        Option.None => Result.Ok(),
+    };
+}
+
+fn path_bytes<'a>(path: Text<'a>) -> Result<Slice<'a>, UnixError> {
+    try require_unix();
+    const bytes = std.text.bytes(path);
+    const length = std.mem.len(bytes);
+    if length == 0 {
+        return Result.Err(failure(ErrorKind.InvalidPath));
+    }
+    for index in 0..length {
+        if bytes[index] == 0 {
+            return Result.Err(failure(ErrorKind.InvalidPath));
+        }
+    }
+    return Result.Ok(bytes);
+}
+
+pub fn bind(path: Text, backlog: u32) -> Result<UnixListener, UnixError> {
+    const bytes = try path_bytes(path);
+    const pending = match std.num.exact(i32, backlog) {
+        Option.Some(value) => value,
+        Option.None => { return Result.Err(failure(ErrorKind.InvalidBacklog)); }
+    };
+    var listener: NativeFd;
+    // SAFETY: the adapter validates sun_path capacity and copies the borrowed bytes before returning.
+    unsafe {
+        listener = zstd_unix_bind(std.mem.raw_slice(bytes), std.mem.len(bytes), pending);
+    }
+    try status(listener.code);
+    return Result.Ok(UnixListener { descriptor: listener.fd });
+}
+
+pub fn connect(path: Text) -> Result<UnixStream, UnixError> {
+    const bytes = try path_bytes(path);
+    var stream: NativeFd;
+    // SAFETY: the adapter validates sun_path capacity and copies the borrowed bytes before returning.
+    unsafe {
+        stream = zstd_unix_connect(std.mem.raw_slice(bytes), std.mem.len(bytes));
+    }
+    try status(stream.code);
+    return Result.Ok(UnixStream { descriptor: stream.fd });
+}
+
+pub fn socketpair() -> Result<StreamPair, UnixError> {
+    var result: NativePair;
+    // SAFETY: the adapter transfers both connected descriptors only on success.
+    unsafe {
+        result = zstd_unix_socketpair();
+    }
+    try status(result.code);
+    return Result.Ok(StreamPair {
+        first: UnixStream { descriptor: result.first },
+        second: UnixStream { descriptor: result.second },
+    });
+}
+
+impl UnixListener {
+    pub fn borrow_fd<'a>(listener: &'a Self) -> FdRef<'a> {
+        return FdRef { descriptor: (*listener).descriptor, lease: std.mem.lease(listener) };
+    }
+
+    pub fn accept(listener: &Self) -> Result<UnixStream,
+    UnixError> {
+        var stream: NativeFd;
+        // SAFETY: the listener is borrowed through the call, which transfers only the accepted descriptor.
+        unsafe {
+            stream = zstd_unix_accept((*listener).descriptor);
+        }
+        try status(stream.code);
+        return Result.Ok(UnixStream { descriptor: stream.fd });
+    }
+
+    pub fn close(listener: Self) -> Result<void,
+    UnixError> {
+        const descriptor = listener.descriptor;
+        // SAFETY: the close obligation is transferred to close_raw.
+        unsafe {
+            std.ownership.assume_released(move listener);
+        }
+        return close_raw(descriptor);
+    }
+}
+
+impl UnixStream {
+    pub fn borrow_fd<'a>(stream: &'a Self) -> FdRef<'a> {
+        return FdRef { descriptor: (*stream).descriptor, lease: std.mem.lease(stream) };
+    }
+
+    pub fn close(stream: Self) -> Result<void,
+    UnixError> {
+        const descriptor = stream.descriptor;
+        // SAFETY: the close obligation is transferred to close_raw.
+        unsafe {
+            std.ownership.assume_released(move stream);
+        }
+        return close_raw(descriptor);
+    }
+
+    pub fn read(stream: &Self, target: SliceMut) -> Result<usize,
+    UnixError> {
+        // SAFETY: read writes only into target and retains no pointer.
+        unsafe {
+            return io_result(zstd_unix_read((*stream).descriptor, std.mem.raw_slice_mut(&target), std.mem.len(target)));
+        }
+    }
+
+    pub fn write(stream: &Self, source: Slice) -> Result<usize,
+    UnixError> {
+        // SAFETY: send reads only from source; no descriptor array is supplied with count zero.
+        unsafe {
+            return io_result(zstd_unix_send(
+                (*stream).descriptor,
+                std.mem.raw_slice(source),
+                std.mem.len(source),
+                std.mem.raw_null(),
+                0,
+            ));
+        }
+    }
+
+    // Carry descriptors with at least one data byte. The caller retains all sent owners.
+    pub fn send_with_fds<'a>(
+        stream: &'a Self,
+        source: Slice<'a>,
+        fds: Slice<'a,
+        FdRef<'a>>,
+    ) -> Result<usize,
+    UnixError> {
+        try require_unix();
+        const count = std.mem.len(fds);
+        if count > MAX_SCM_RIGHTS_FDS {
+            return Result.Err(failure(ErrorKind.TooManyFds));
+        }
+        if std.mem.len(source) == 0 {
+            return Result.Err(failure(ErrorKind.EmptyPayload));
+        }
+        var descriptors: [i32; MAX_SCM_RIGHTS_FDS] = [0; MAX_SCM_RIGHTS_FDS];
+        for index in 0..count {
+            descriptors[index] = fds[index].descriptor;
+        }
+        // SAFETY: fds keeps every descriptor live; the shim only reads the supplied byte and fd ranges.
+        unsafe {
+            return io_result(zstd_unix_send(
+                (*stream).descriptor,
+                std.mem.raw_slice(source),
+                std.mem.len(source),
+                std.mem.raw_slice(std.mem.slice_from_array(&descriptors)),
+                count,
+            ));
+        }
+    }
+
+    // Supply at least one byte of target storage. A truncated control record consumes its data.
+    pub fn recv_with_fds(
+        stream: &Self,
+        target: SliceMut,
+        capacity: usize,
+    ) -> Result<Received,
+    UnixError> {
+        try require_unix();
+        if capacity > MAX_SCM_RIGHTS_FDS {
+            return Result.Err(failure(ErrorKind.TooManyFds));
+        }
+        if std.mem.len(target) == 0 {
+            return Result.Err(failure(ErrorKind.EmptyPayload));
+        }
+        var descriptors: [i32; MAX_SCM_RIGHTS_FDS] = [0; MAX_SCM_RIGHTS_FDS];
+        const storage = std.mem.slice_mut_from_array(&mut descriptors);
+        var native: NativeMessage;
+        // SAFETY: writable ranges cover both capacities; failure transfers no descriptors.
+        unsafe {
+            native = zstd_unix_recv(
+                (*stream).descriptor,
+                std.mem.raw_slice_mut(&target),
+                std.mem.len(target),
+                std.mem.raw_slice_mut(&storage),
+                capacity,
+            );
+        }
+        if native.code != 0 {
+            return Result.Err(native_error(native.code, native.bytes));
+        }
+        return Result.Ok(Received {
+            bytes: native.bytes,
+            fds: ReceivedFds { descriptors: descriptors, next: 0, end: native.fds },
+        });
+    }
+}

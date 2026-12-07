@@ -1,5 +1,5 @@
 manifest-version = 1
-native-sources = ["src/native/console_test.c", "src/native/file_test.c"]
+native-sources = ["src/native/console_test.c", "src/native/file_test.c", "src/native/unix_test.c"]
 
 [package]
 name = "stdlib-consumer"
@@ -85,4 +85,9 @@ integration-test = true
 [targets.test_time]
 kind = "executable"
 root-module = "tests.time"
+integration-test = true
+
+[targets.test_unix]
+kind = "executable"
+root-module = "tests.unix"
 integration-test = true

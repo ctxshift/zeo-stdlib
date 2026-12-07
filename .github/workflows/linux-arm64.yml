@@ -38,7 +38,7 @@ jobs:
           archive="packages/std/src/native/assets/linux-arm64/libuv.a"
           test -f "$archive"
           file "$archive"
-          readelf -h "$archive" | grep -m1 'Machine:' | grep -q 'AArch64'
+          readelf -h "$archive" | awk '$1 == "Machine:" { found = 1; if ($2 != "AArch64") wrong = 1 } END { exit (!found || wrong) }'
           sha256sum "$archive"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -86,30 +86,37 @@ jobs:
           archive="packages/std/src/native/assets/linux-arm64/libuv.a"
           test -f "$archive"
           file "$archive"
-          readelf -h "$archive" | grep -m1 'Machine:' | grep -q 'AArch64'
+          readelf -h "$archive" | awk '$1 == "Machine:" { found = 1; if ($2 != "AArch64") wrong = 1 } END { exit (!found || wrong) }'
           (cd packages/std/src/native && sha256sum -c assets.sha256)
           cat <<'EOF' > /tmp/probe.c
           #include <assert.h>
           #include <stdint.h>
           #include <stdlib.h>
 
+          typedef struct ZLoop ZLoop;
+          /* reactor.c shares this open-result layout across several handle types. */
           typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
           typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
           typedef struct { uintptr_t count; int32_t code; } NativeFill;
+          typedef struct { int32_t first, second, code; } UnixPair;
 
           extern ZOpen zstd_loop_open(void);
-          extern int32_t zstd_loop_wait(void *loop, uint64_t maximum_ms);
+          extern int32_t zstd_loop_wait(ZLoop *loop, uint64_t maximum_ms);
           extern uint64_t zstd_time_monotonic_ns(void);
-          extern int32_t zstd_loop_close(void *loop);
+          extern int32_t zstd_loop_close(ZLoop *loop);
           extern ProcessRead zstd_process_arg_count(void);
           extern NativeFill zstd_random_fill_once(uint8_t *target, uintptr_t length);
+          extern UnixPair zstd_unix_pipe(void);
+          extern int32_t zstd_unix_check_cloexec(int32_t fd);
+          extern int32_t zstd_unix_close(int32_t fd);
 
           int main(void) {
               ZOpen loop = zstd_loop_open();
               assert(loop.code == 0 && loop.handle != NULL);
-              assert(zstd_loop_wait(loop.handle, 1) == 0);
+              ZLoop *handle = loop.handle;
+              assert(zstd_loop_wait(handle, 1) == 0);
               assert(zstd_time_monotonic_ns() > 0);
-              assert(zstd_loop_close(loop.handle) == 0);
+              assert(zstd_loop_close(handle) == 0);
 
               ProcessRead args = zstd_process_arg_count();
               assert(args.code == 0 && args.count >= 1);
@@ -117,9 +124,16 @@ jobs:
               uint8_t buf[32] = {0};
               NativeFill fill = zstd_random_fill_once(buf, sizeof(buf));
               assert(fill.code == 0 && fill.count == 32);
+              UnixPair pipe = zstd_unix_pipe();
+              assert(pipe.code == 0);
+              assert(zstd_unix_check_cloexec(pipe.first) == 0);
+              assert(zstd_unix_check_cloexec(pipe.second) == 0);
+              assert(zstd_unix_close(pipe.first) == 0);
+              assert(zstd_unix_close(pipe.second) == 0);
               return 0;
           }
           EOF
+          cc -std=c11 -Wall -Wextra -Werror -Wpedantic -c packages/std/src/native/unix.c -o /tmp/zeo-unix.o
           cc -std=c11 -I packages/std/src/native \
             /tmp/probe.c \
             packages/std/src/native/console.c \
@@ -130,6 +144,7 @@ jobs:
             packages/std/src/native/filesystem.c \
             packages/std/src/native/testing.c \
             packages/std/src/native/reactor.c \
+            /tmp/zeo-unix.o \
             packages/std/src/native/assets/linux-arm64/libuv.a \
             -lpthread -ldl -lm -o /tmp/probe
           /tmp/probe
@@ -145,13 +160,19 @@ jobs:
           archive_path = "build/releases/zeo-std-0.2.8.tar.gz"
           with tarfile.open(archive_path, "r:gz") as tf:
               names = tf.getnames()
-          assert "src/native/assets/linux-arm64/libuv.a" in names, names
+          for required in (
+              "src/native/assets/linux-arm64/libuv.a",
+              "src/native/unix.c",
+              "src/native/wasi/unix.c",
+              "src/unix/unix.zeo",
+          ):
+              assert required in names, required
           print("Verified linux-arm64/libuv.a present in", archive_path)
           PY
           ../zeo/target/release/zeo --version
-          ../zeo/target/release/zeo test tests/consumer/package.toml --target test_console --locked
-          ../zeo/target/release/zeo test tests/consumer/package.toml --target test_console_failure --locked
-          ../zeo/target/release/zeo test tests/consumer/package.toml --target test_ownership --locked
+          ../zeo/target/release/zeo test packages/core/package.toml --profile iteration --locked
+          ../zeo/target/release/zeo test packages/std/package.toml --profile iteration --locked
+          ../zeo/target/release/zeo test tests/consumer/package.toml --profile iteration --locked
           python3 - <<'PY'
           from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
           from pathlib import Path

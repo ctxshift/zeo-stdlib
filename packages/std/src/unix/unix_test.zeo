@@ -1,0 +1,83 @@
+use std;
+
+fn release_test_mapping(mapping: Mapping) -> bool {
+    match unmap(move mapping) {
+        Result.Ok => { return true; }
+        Result.Err(problem) => {
+            // The failing test process will exit and the OS will reclaim the range.
+            std.ownership.leak(move problem.mapping);
+            return false;
+        }
+    }
+}
+
+test "Unix portable poll and protection flags have the expected adapter masks" {
+    const entry = PollFd {
+        fd: 0,
+        interests: POLL_READABLE | POLL_WRITABLE,
+        events: POLL_HANGUP | POLL_ERROR,
+    };
+    try std.testing.expect(entry.has(PollEvent.Hangup));
+    try std.testing.expect(entry.has(PollEvent.Error));
+    try std.testing.expect(!entry.has(PollEvent.Readable));
+    try std.testing.expect(native_prot(Prot.ReadWrite) == PROT_READ | PROT_WRITE);
+}
+
+test "Unix anonymous mapping rejects invalid ranges" {
+    const result = map_anonymous(0, Prot.Read, MapVisibility.Private);
+    match move result {
+        Result.Ok(mapping) => {
+            _ = release_test_mapping(move mapping);
+            try std.testing.expect(false);
+        }
+        Result.Err(problem) => {
+            if supported() {
+                try std.testing.expect(problem.kind == ErrorKind.InvalidRange);
+            } else {
+                try std.testing.expect(problem.kind == ErrorKind.Unsupported);
+            }
+        }
+    }
+}
+
+test "Unix failed unmap returns the live mapping for retry" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        var mapping = match map_anonymous(1, Prot.Read, MapVisibility.Private) {
+            Result.Ok(value) => move value,
+            Result.Err(problem) => { return Result.Err(1); }
+        };
+        const original_length = mapping.length;
+        const original_address = mapping.address;
+        // The kernel rejects a zero length without changing the mapping.
+        mapping.length = 0;
+        match unmap(move mapping) {
+            Result.Ok => { try std.testing.expect(false); }
+            Result.Err(problem) => {
+                var restored = move problem.mapping;
+                restored.length = original_length;
+                var released = false;
+                {
+                    defer {
+                        released = release_test_mapping(move restored);
+                    }
+                    try std.testing.expect(problem.error.kind == ErrorKind.Native);
+                    try std.testing.expect(problem.error.native_code != 0);
+                    var same_address: bool;
+                    // SAFETY: compare address values without dereferencing either pointer.
+                    unsafe {
+                        same_address = std.mem.raw_addr(restored.address) == std.mem.raw_addr(original_address);
+                    }
+                    try std.testing.expect(same_address);
+                    match as_slice(&restored) {
+                        Result.Ok(view) => {
+                            try std.testing.expect_eq_usize(original_length, std.mem.len(view));
+                            try std.testing.expect_eq_u8(0, view[0]);
+                        }
+                        Result.Err(failure) => { try std.testing.expect(false); }
+                    }
+                }
+                try std.testing.expect(released);
+            }
+        }
+    }
+}

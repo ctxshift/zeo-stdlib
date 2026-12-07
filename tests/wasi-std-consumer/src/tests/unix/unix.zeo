@@ -1,0 +1,46 @@
+use std;
+use std.testing as testing;
+use std.unix as unix;
+
+test "WASI Unix operations report Unsupported" {
+    try testing.expect(!unix.supported());
+    match unix.pipe() {
+        Result.Ok(pipe) => {
+            _ = unix.close(move pipe.reader);
+            _ = unix.close(move pipe.writer);
+            try testing.expect(false);
+        }
+        Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+    }
+    match unix.map_anonymous(1, unix.Prot.Read, unix.MapVisibility.Private) {
+        Result.Ok(mapping) => {
+            match unix.unmap(move mapping) {
+                Result.Ok => {
+                }
+                Result.Err(problem) => {
+                    // The failing guest will exit and the runtime will reclaim the range.
+                    std.ownership.leak(move problem.mapping);
+                }
+            }
+            try testing.expect(false);
+        }
+        Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+    }
+    match unix.socketpair() {
+        Result.Ok(pair) => {
+            _ = unix.UnixStream.close(move pair.first);
+            _ = unix.UnixStream.close(move pair.second);
+            try testing.expect(false);
+        }
+        Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+    }
+    var result: unix.IoctlResult;
+    // SAFETY: the WASI shim rejects the request without using the descriptor or argument.
+    unsafe {
+        result = unix.ioctl_int(0, 0, 0);
+    }
+    match result.result() {
+        Result.Ok(value) => { try testing.expect(false); }
+        Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+    }
+}

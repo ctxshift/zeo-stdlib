@@ -103,6 +103,8 @@ def main() -> None:
         "--profile", "iteration",
     )
     assert "2 passed; 0 failed" in runner.stdout, runner.stdout
+    unix = run(zeo, "test", "package.toml", "--target", "test_unix", "--locked")
+    assert "1 passed; 0 failed" in unix.stdout, unix.stdout
     denied_udp = run(
         zeo, "test", "package.toml", "--target", "test_udp", "--locked",
         "--filter", "UDP sends a datagram", "--profile", "iteration",

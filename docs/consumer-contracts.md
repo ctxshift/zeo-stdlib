@@ -17,6 +17,10 @@ C-compatible string. The hosted console tests exercise UTF-8 stdout and stderr
 and an observable native write failure. The hosted file consumer exercises
 streaming I/O and bounded whole-file reads.
 
+The hosted Unix consumer checks pipes, polling, mapping, and socket descriptor
+passing on Unix. Windows and WASI consumers check the typed unsupported result.
+See the [Unix interop guide](unix-interop.md) for the public contracts.
+
 The independent Core consumer also parses JSON through `core.json`. A caller
 supplies an empty `json.Value` backed by fixed storage or creates one with
 `json.heap(allocator, node_capacity, text_capacity)`. `json.parse` consumes

@@ -76,6 +76,9 @@ receive result includes the sender address length and port. A short payload
 buffer reports a typed truncation error, and sender-address storage is checked
 before receiving a datagram.
 
+The [Unix interop guide](docs/unix-interop.md) covers file descriptors,
+mapped memory, and local sockets with descriptor passing.
+
 For async commands, `std.reactor.run::<Task<root>>()` opens and drives a
 caller-defined root with signature `async fn root(&std.reactor.Loop, CancelToken)
 -> T`. `std.reactor.run_with::<Task<root>, Config>(&config)` also passes borrowed

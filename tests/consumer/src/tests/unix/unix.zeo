@@ -1,0 +1,538 @@
+use std;
+use std.testing as testing;
+use std.unix as unix;
+
+extern C fn zstd_test_unix_file() -> i32;
+
+extern C fn zstd_test_unix_close(fd: i32) -> i32;
+
+extern C fn zstd_test_unix_socket_path(path: RawPointer, capacity: usize) -> usize;
+
+extern C fn zstd_test_unix_remove_socket(path: RawPointer) -> void;
+
+extern C fn zstd_test_unix_send_excess(socket: i32, fd: i32, count: usize) -> i32;
+
+extern C fn zstd_test_unix_enable_passpidfd(fd: i32) -> i32;
+
+extern C fn zstd_test_unix_count_open_fds() -> i32;
+
+// Single payload byte required by SCM_RIGHTS message transfers.
+const SIGNAL_BYTES: usize = 1;
+
+// One descriptor above the public SCM_RIGHTS cap to trigger truncation cleanup.
+const EXCESS_FDS: usize = unix.MAX_SCM_RIGHTS_FDS + 1;
+
+// Fixture status when SO_PASSPIDFD was enabled on the receiving socket.
+const PASS_PIDFD_ENABLED: i32 = 0;
+
+// Fixture status when the host kernel rejects SO_PASSPIDFD as unsupported.
+const PASS_PIDFD_UNSUPPORTED: i32 = 1;
+
+// Descriptor capacity accepting up to one transferred FD per receive call.
+const ONE_FD_CAPACITY: usize = 1;
+
+// Zero descriptor capacity forcing TruncatedControl when SCM_RIGHTS is present.
+const ZERO_FD_CAPACITY: usize = 0;
+// Largest offset representable by the public API.
+const MAX_OFFSET: u64 = 0xffff_ffff_ffff_ffff;
+// Enough room for the fixture's temporary directory and socket names.
+const TEST_PATH_CAPACITY: usize = 64;
+// Only a single client connects before accept.
+const TEST_BACKLOG: u32 = 1;
+// Above the capacity of both Linux and Darwin sun_path fields.
+const OVERLONG_PATH: Text = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+fn unix_failed(problem: unix.UnixError) -> i32 {
+    if problem.native_code != 0 {
+        return problem.native_code;
+    }
+    return 1;
+}
+
+test "Unix pipe supports poll, CLOEXEC, and ioctl FIONREAD" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        const pipe = try unix.pipe().map_err(unix_failed);
+        const reader = move pipe.reader;
+        const writer = move pipe.writer;
+        defer {
+            _ = unix.close(move reader);
+        }
+        defer {
+            _ = unix.close(move writer);
+        }
+        const duplicate = try unix.from_raw(unix.raw(&reader)).map_err(unix_failed);
+        defer {
+            _ = unix.close(move duplicate);
+        }
+        try unix.check_cloexec(unix.borrow_fd(&reader)).map_err(unix_failed);
+        try unix.check_cloexec(unix.borrow_fd(&writer)).map_err(unix_failed);
+        try unix.check_cloexec(unix.borrow_fd(&duplicate)).map_err(unix_failed);
+
+        var descriptors = [
+            unix.PollFd.new(unix.borrow_fd(&reader), unix.PollInterest.Read),
+            unix.PollFd.new(unix.borrow_fd(&writer), unix.PollInterest.Write),
+        ];
+        try testing.expect_eq_usize(
+            1,
+            try unix.poll(std.mem.slice_mut_from_array(&mut descriptors), unix.PollTimeout.Immediate).map_err(unix_failed),
+        );
+        try testing.expect(!descriptors[0].has(unix.PollEvent.Readable));
+        try testing.expect(descriptors[1].has(unix.PollEvent.Writable));
+
+        const payload = b"data";
+        try testing.expect_eq_usize(std.mem.len(payload), try unix.write(&writer, payload).map_err(unix_failed));
+        try testing.expect_eq_usize(
+            2,
+            try unix.poll(std.mem.slice_mut_from_array(&mut descriptors), unix.PollTimeout.Immediate).map_err(unix_failed),
+        );
+        try testing.expect(descriptors[0].has(unix.PollEvent.Readable));
+        const request = try unix.fionread_request().map_err(unix_failed);
+        var available: i32 = 0;
+        var call: unix.IoctlResult;
+        // SAFETY: FIONREAD writes one native int to initialized, aligned storage.
+        unsafe {
+            call = unix.ioctl_ptr(unix.raw(&reader), request, std.mem.raw_ref_mut(&mut available));
+        }
+        try call.result().map_err(unix_failed);
+        try testing.expect_eq_usize(std.mem.len(payload), std.num.assert_exact(usize, available));
+        var output: [u8; 4] = [0; 4];
+        try testing.expect_eq_usize(
+            std.mem.len(payload),
+            try unix.read(&duplicate, std.mem.slice_mut_from_array(&mut output)).map_err(unix_failed),
+        );
+        try testing.expect_eq_bytes(payload, std.mem.slice_from_array(&output));
+    } else {
+        match unix.pipe() {
+            Result.Ok(pipe) => {
+                _ = unix.close(move pipe.reader);
+                _ = unix.close(move pipe.writer);
+                try testing.expect(false);
+            }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+        var result: unix.IoctlResult;
+        // SAFETY: this target's shim rejects the request without dereferencing the argument.
+        unsafe {
+            result = unix.ioctl_ptr(0, 0, std.mem.raw_null());
+        }
+        match result.result() {
+            Result.Ok(value) => { try testing.expect(false); }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+    }
+}
+
+fn release_mapping(mapping: unix.Mapping) -> bool {
+    match unix.unmap(move mapping) {
+        Result.Ok => { return true; }
+        Result.Err(problem) => {
+            // The failing test process will exit and the OS will reclaim the range.
+            std.ownership.leak(move problem.mapping);
+            return false;
+        }
+    }
+}
+
+test "Unix anonymous and fd-backed mappings honor range and protection" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        var released = true;
+        {
+            const payload = b"mapped bytes";
+            const length = std.mem.len(payload);
+            var mapping = try unix.map_anonymous(length, unix.Prot.ReadWrite, unix.MapVisibility.Private).map_err(unix_failed);
+            defer {
+                released = release_mapping(move mapping) && released;
+            }
+            {
+                const view = try unix.as_slice_mut(&mut mapping).map_err(unix_failed);
+                try testing.expect_eq_usize(length, std.mem.len(view));
+                try testing.expect_eq_u8(0, view[0]);
+                std.mem.copy(move view, payload);
+            }
+            const view = try unix.as_slice(&mapping).map_err(unix_failed);
+            try testing.expect_eq_bytes(payload, view);
+
+            var read_only = try unix.map_anonymous(length, unix.Prot.Read, unix.MapVisibility.Private).map_err(unix_failed);
+            defer {
+                released = release_mapping(move read_only) && released;
+            }
+            match unix.as_slice_mut(&mut read_only) {
+                Result.Ok(view) => { try testing.expect(false); }
+                Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Protection); }
+            }
+
+            var fd: i32;
+            // SAFETY: the fixture returns a new descriptor for an unlinked file initialized with payload.
+            unsafe {
+                fd = zstd_test_unix_file();
+            }
+            try testing.expect(fd >= 0);
+            defer {
+                // SAFETY: the fixture descriptor remains open independently of its duplicate.
+                unsafe {
+                    _ = zstd_test_unix_close(fd);
+                }
+            }
+            const source = try unix.from_raw(fd).map_err(unix_failed);
+            defer {
+                _ = unix.close(move source);
+            }
+            const file = try unix.map_fd(&source, length, 0, unix.Prot.Read, unix.MapVisibility.Private).map_err(unix_failed);
+            defer {
+                released = release_mapping(move file) && released;
+            }
+            try testing.expect_eq_usize(length, unix.mapping_len(&file));
+            const address = unix.mapping_address(&file);
+            var actual: Slice;
+            // SAFETY: this unlinked fixture is never modified or truncated and file owns the range.
+            unsafe {
+                actual = std.mem.slice_from_raw(std.mem.lease(&file), address, length);
+            }
+            try testing.expect_eq_bytes(payload, actual);
+            match unix.map_fd(
+                &source,
+                length,
+                MAX_OFFSET,
+                unix.Prot.Read,
+                unix.MapVisibility.Private,
+            ) {
+                Result.Ok(unexpected) => {
+                    _ = release_mapping(move unexpected);
+                    try testing.expect(false);
+                }
+                Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.InvalidRange); }
+            }
+        }
+        try testing.expect(released);
+    } else {
+        match unix.map_anonymous(1, unix.Prot.Read, unix.MapVisibility.Private) {
+            Result.Ok(mapping) => {
+                _ = release_mapping(move mapping);
+                try testing.expect(false);
+            }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+    }
+}
+
+test "Unix listener validates paths and transports bytes" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        const paths: [Text; 3] = [OVERLONG_PATH, "bad\0path", ""];
+        for index in 0..3 {
+            const path = paths[index];
+            match unix.bind(path, TEST_BACKLOG) {
+                Result.Ok(listener) => {
+                    _ = unix.UnixListener.close(move listener);
+                    try testing.expect(false);
+                }
+                Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.InvalidPath); }
+            }
+        }
+        var backing: [u8; TEST_PATH_CAPACITY] = [0; TEST_PATH_CAPACITY];
+        var length: usize;
+        // SAFETY: the fixture writes a terminated path within the supplied storage.
+        unsafe {
+            const storage = std.mem.slice_mut_from_array(&mut backing);
+            length = zstd_test_unix_socket_path(std.mem.raw_slice_mut(&storage), TEST_PATH_CAPACITY);
+        }
+        try testing.expect(length > 0);
+        defer {
+            // SAFETY: all path borrows have ended and the fixture owns the directory.
+            unsafe {
+                const storage = std.mem.slice_mut_from_array(&mut backing);
+                zstd_test_unix_remove_socket(std.mem.raw_slice_mut(&storage));
+            }
+        }
+        const path = match std.text.validate(std.mem.subslice(std.mem.slice_from_array(&backing), 0, length)) {
+            Result.Ok(path) => path,
+            Result.Err(problem) => { return Result.Err(1); }
+        };
+        const listener = try unix.bind(path, TEST_BACKLOG).map_err(unix_failed);
+        defer {
+            _ = unix.UnixListener.close(move listener);
+        }
+        const client = try unix.connect(path).map_err(unix_failed);
+        defer {
+            _ = unix.UnixStream.close(move client);
+        }
+        const peer = try listener.accept().map_err(unix_failed);
+        defer {
+            _ = unix.UnixStream.close(move peer);
+        }
+        try unix.check_cloexec(listener.borrow_fd()).map_err(unix_failed);
+        try unix.check_cloexec(client.borrow_fd()).map_err(unix_failed);
+        try unix.check_cloexec(peer.borrow_fd()).map_err(unix_failed);
+        const payload = b"x";
+        try testing.expect_eq_usize(SIGNAL_BYTES, try client.write(payload).map_err(unix_failed));
+        var received: [u8; SIGNAL_BYTES] = [0; SIGNAL_BYTES];
+        try testing.expect_eq_usize(
+            SIGNAL_BYTES,
+            try peer.read(std.mem.slice_mut_from_array(&mut received)).map_err(unix_failed),
+        );
+        try testing.expect_eq_bytes(payload, std.mem.slice_from_array(&received));
+    } else {
+        match unix.bind("", TEST_BACKLOG) {
+            Result.Ok(listener) => {
+                _ = unix.UnixListener.close(move listener);
+                try testing.expect(false);
+            }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+    }
+}
+
+test "Unix socketpair transfers usable descriptors with CLOEXEC" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        const pair = try unix.socketpair().map_err(unix_failed);
+        const sender = move pair.first;
+        const receiver = move pair.second;
+        defer {
+            _ = unix.UnixStream.close(move sender);
+        }
+        defer {
+            _ = unix.UnixStream.close(move receiver);
+        }
+        try unix.check_cloexec(sender.borrow_fd()).map_err(unix_failed);
+        try unix.check_cloexec(receiver.borrow_fd()).map_err(unix_failed);
+        const pipe = try unix.pipe().map_err(unix_failed);
+        const reader = move pipe.reader;
+        const writer = move pipe.writer;
+        defer {
+            _ = unix.close(move reader);
+        }
+        defer {
+            _ = unix.close(move writer);
+        }
+        const rights = [unix.borrow_fd(&writer)];
+        const payload = b"r";
+        try testing.expect_eq_usize(
+            SIGNAL_BYTES,
+            try sender.send_with_fds(payload, std.mem.slice_from_array(&rights)).map_err(unix_failed),
+        );
+        var output: [u8; SIGNAL_BYTES] = [0; SIGNAL_BYTES];
+        const received = try receiver.recv_with_fds(std.mem.slice_mut_from_array(&mut output), 1).map_err(unix_failed);
+        var fds = move received.fds;
+        defer {
+            _ = unix.release_received(move fds);
+        }
+        try testing.expect_eq_usize(SIGNAL_BYTES, received.bytes);
+        try testing.expect_eq_bytes(payload, std.mem.slice_from_array(&output));
+        try testing.expect_eq_usize(1, unix.remaining_fds(&fds));
+        match unix.take_fd(&mut fds) {
+            Option.None => { try testing.expect(false); }
+            Option.Some(transferred) => {
+                defer {
+                    _ = unix.close(move transferred);
+                }
+                try unix.check_cloexec(unix.borrow_fd(&transferred)).map_err(unix_failed);
+                try testing.expect_eq_usize(SIGNAL_BYTES, try unix.write(&transferred, payload).map_err(unix_failed));
+                try testing.expect_eq_usize(
+                    SIGNAL_BYTES,
+                    try unix.read(&reader, std.mem.slice_mut_from_array(&mut output)).map_err(unix_failed),
+                );
+                try testing.expect_eq_bytes(payload, std.mem.slice_from_array(&output));
+            }
+        }
+        try testing.expect_eq_usize(0, unix.remaining_fds(&fds));
+    } else {
+        match unix.socketpair() {
+            Result.Ok(pair) => {
+                _ = unix.UnixStream.close(move pair.first);
+                _ = unix.UnixStream.close(move pair.second);
+                try testing.expect(false);
+            }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+    }
+}
+
+fn take_truncated(receiver: &unix.UnixStream, reader: &unix.Fd, capacity: usize) -> Result<void, i32> {
+    var output: [u8; SIGNAL_BYTES] = [0; SIGNAL_BYTES];
+    match receiver.recv_with_fds(std.mem.slice_mut_from_array(&mut output), capacity) {
+        Result.Ok(message) => {
+            _ = unix.release_received(move message.fds);
+            try testing.expect(false);
+        }
+        Result.Err(problem) => {
+            try testing.expect(problem.kind == unix.ErrorKind.TruncatedControl);
+            try testing.expect_eq_usize(SIGNAL_BYTES, problem.transferred);
+        }
+    }
+    // Any leaked received writer would keep the pipe open.
+    var entry = [unix.PollFd.new(unix.borrow_fd(reader), unix.PollInterest.Read)];
+    try testing.expect_eq_usize(
+        1,
+        try unix.poll(std.mem.slice_mut_from_array(&mut entry), unix.PollTimeout.Immediate).map_err(unix_failed),
+    );
+    try testing.expect(entry[0].has(unix.PollEvent.Hangup));
+    try testing.expect_eq_usize(
+        0,
+        try unix.read(reader, std.mem.slice_mut_from_array(&mut output)).map_err(unix_failed),
+    );
+    return Result.Ok();
+}
+
+test "Unix undersized descriptor capacity closes received rights and rejects bad message sizes" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        const pair = try unix.socketpair().map_err(unix_failed);
+        const sender = move pair.first;
+        const receiver = move pair.second;
+        defer {
+            _ = unix.UnixStream.close(move sender);
+        }
+        defer {
+            _ = unix.UnixStream.close(move receiver);
+        }
+        const pipe = try unix.pipe().map_err(unix_failed);
+        const reader = move pipe.reader;
+        defer {
+            _ = unix.close(move reader);
+        }
+        {
+            const writer = move pipe.writer;
+            defer {
+                _ = unix.close(move writer);
+            }
+            const right = unix.borrow_fd(&writer);
+            const rights = [right];
+            match sender.send_with_fds(b"", std.mem.slice_from_array(&rights)) {
+                Result.Ok(count) => { try testing.expect(false); }
+                Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.EmptyPayload); }
+            }
+            const excess = [right; EXCESS_FDS];
+            match sender.send_with_fds(b"x", std.mem.slice_from_array(&excess)) {
+                Result.Ok(count) => { try testing.expect(false); }
+                Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.TooManyFds); }
+            }
+            try testing.expect_eq_usize(
+                SIGNAL_BYTES,
+                try sender.send_with_fds(b"x", std.mem.slice_from_array(&rights)).map_err(unix_failed),
+            );
+        }
+        try take_truncated(&receiver, &reader, 0);
+    }
+}
+
+test "Unix oversized kernel control record closes every delivered descriptor" {
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        const pair = try unix.socketpair().map_err(unix_failed);
+        const sender = move pair.first;
+        const receiver = move pair.second;
+        defer {
+            _ = unix.UnixStream.close(move sender);
+        }
+        defer {
+            _ = unix.UnixStream.close(move receiver);
+        }
+        const pipe = try unix.pipe().map_err(unix_failed);
+        const reader = move pipe.reader;
+        defer {
+            _ = unix.close(move reader);
+        }
+        {
+            const writer = move pipe.writer;
+            defer {
+                _ = unix.close(move writer);
+            }
+            var sent: i32;
+            // SAFETY: both descriptors are live throughout the fixture's synchronous send.
+            unsafe {
+                sent = zstd_test_unix_send_excess(unix.raw_borrowed(sender.borrow_fd()), unix.raw(&writer), EXCESS_FDS);
+            }
+            try testing.expect_eq_i32(0, sent);
+        }
+        try take_truncated(&receiver, &reader, unix.MAX_SCM_RIGHTS_FDS);
+    }
+}
+
+test "Unix opt-in Linux SO_PASSPIDFD descriptors are closed without leaking" {
+    comptime if std.comptime.is_linux() {
+        const pair = try unix.socketpair().map_err(unix_failed);
+        const sender = move pair.first;
+        const receiver = move pair.second;
+        defer {
+            _ = unix.UnixStream.close(move sender);
+        }
+        defer {
+            _ = unix.UnixStream.close(move receiver);
+        }
+        const pipe = try unix.pipe().map_err(unix_failed);
+        const reader = move pipe.reader;
+        defer {
+            _ = unix.close(move reader);
+        }
+        const writer = move pipe.writer;
+        defer {
+            _ = unix.close(move writer);
+        }
+
+        var enabled: i32;
+        // SAFETY: receiver stays open for the synchronous setsockopt call.
+        unsafe {
+            enabled = zstd_test_unix_enable_passpidfd(unix.raw_borrowed(receiver.borrow_fd()));
+        }
+        try testing.expect(enabled == PASS_PIDFD_ENABLED || enabled == PASS_PIDFD_UNSUPPORTED);
+        if enabled == PASS_PIDFD_ENABLED {
+            var before: i32;
+            // SAFETY: /proc/self/fd enumeration has no aliasing preconditions.
+            unsafe {
+                before = zstd_test_unix_count_open_fds();
+            }
+            try testing.expect(before > 0);
+
+            var output: [u8; SIGNAL_BYTES] = [0; SIGNAL_BYTES];
+            try testing.expect_eq_usize(SIGNAL_BYTES, try sender.write(b"a").map_err(unix_failed));
+            {
+                const plain = try receiver.recv_with_fds(std.mem.slice_mut_from_array(&mut output), ONE_FD_CAPACITY).map_err(unix_failed);
+                const plain_fds = move plain.fds;
+                defer {
+                    _ = unix.release_received(move plain_fds);
+                }
+                try testing.expect_eq_usize(SIGNAL_BYTES, plain.bytes);
+                try testing.expect_eq_usize(0, unix.remaining_fds(&plain_fds));
+            }
+
+            const right = unix.borrow_fd(&writer);
+            const rights = [right];
+            try testing.expect_eq_usize(
+                SIGNAL_BYTES,
+                try sender.send_with_fds(b"b", std.mem.slice_from_array(&rights)).map_err(unix_failed),
+            );
+            {
+                const with_right = try receiver.recv_with_fds(std.mem.slice_mut_from_array(&mut output), ONE_FD_CAPACITY).map_err(unix_failed);
+                var fds = move with_right.fds;
+                defer {
+                    _ = unix.release_received(move fds);
+                }
+                try testing.expect_eq_usize(SIGNAL_BYTES, with_right.bytes);
+                try testing.expect_eq_usize(1, unix.remaining_fds(&fds));
+                match unix.take_fd(&mut fds) {
+                    Option.None => { try testing.expect(false); }
+                    Option.Some(received_fd) => { try unix.close(move received_fd).map_err(unix_failed); }
+                }
+            }
+
+            try testing.expect_eq_usize(
+                SIGNAL_BYTES,
+                try sender.send_with_fds(b"c", std.mem.slice_from_array(&rights)).map_err(unix_failed),
+            );
+            match receiver.recv_with_fds(std.mem.slice_mut_from_array(&mut output), ZERO_FD_CAPACITY) {
+                Result.Ok(message) => {
+                    _ = unix.release_received(move message.fds);
+                    try testing.expect(false);
+                }
+                Result.Err(problem) => {
+                    try testing.expect(problem.kind == unix.ErrorKind.TruncatedControl);
+                    try testing.expect_eq_usize(SIGNAL_BYTES, problem.transferred);
+                }
+            }
+
+            var after: i32;
+            // SAFETY: /proc/self/fd enumeration has no aliasing preconditions.
+            unsafe {
+                after = zstd_test_unix_count_open_fds();
+            }
+            try testing.expect_eq_i32(before, after);
+        }
+    }
+}
