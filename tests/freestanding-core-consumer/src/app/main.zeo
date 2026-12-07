@@ -1,5 +1,11 @@
 use checks;
 
+// verify_core uses distinct return codes to identify failed checks in Node.
+const ASSERTION_FAILURE: i32 = 7;
+
+// Rendering has its own exit code so buffer failures are distinguishable.
+const RENDER_FAILURE: i32 = 8;
+
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
         return 1;
@@ -19,8 +25,15 @@ export C fn verify_core() -> i32 {
     if !checks.utc_round_trip() {
         return 6;
     }
-    if !checks.testing_results() {
-        return 7;
+    match checks.testing_results() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return ASSERTION_FAILURE; }
+    }
+    match checks.testing_render() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return RENDER_FAILURE; }
     }
     return 0;
 }

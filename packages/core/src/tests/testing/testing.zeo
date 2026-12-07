@@ -55,3 +55,18 @@ test "generic assertions compare borrowed values and owned errors" {
         Result.Err(code) => { try core.testing.expect(code != 0); }
     }
 }
+
+test "public equality and inequality helpers compare values and views" {
+    const first: i32 = 7;
+    const second: i32 = 8;
+    try core.testing.expect_eq::<i32>(&first, &first);
+    try core.testing.expect_ne::<i32>(&first, &second);
+    try core.testing.expect_eq_i32(first, first);
+    try core.testing.expect_ne_i32(first, second);
+    try core.testing.expect_eq_bytes(b"a\0b", b"a\0b");
+    try core.testing.expect_ne_bytes(b"a\0b", b"a\0");
+    try core.testing.expect_eq_text("naïve", "naïve");
+    try core.testing.expect_ne_text("naïve", "naive");
+    try core.testing.expect_eq_slice::<u8>(b"a\0b", b"a\0b");
+    try core.testing.expect_ne_slice::<u8>(b"a\0b", b"a\0c");
+}

@@ -26,5 +26,9 @@ test "UTC leap day parses and formats into caller storage" {
 }
 
 test "Core assertions return success and failure results" {
-    try core.testing.expect(checks.testing_results());
+    try checks.testing_results();
+}
+
+test "Core assertion values render into caller storage" {
+    try checks.testing_render();
 }

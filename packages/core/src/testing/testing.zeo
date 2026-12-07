@@ -1,6 +1,11 @@
+use core;
+use bytes as byte_ops;
+
+// The test runner reports this code for a failed assertion.
 const EXPECTATION_FAILED: i32 = 1;
 
-use core;
+// Base ten determines the width and digits of rendered integers.
+const DECIMAL_RADIX: u64 = 10;
 
 pub interface TestValue {
     fn same(left: &Self, right: &Self) -> bool;
@@ -9,15 +14,120 @@ pub interface TestValue {
 }
 
 fn write_literal(output: SliceMut, source: Slice) -> usize {
-    if core.mem.len(output) < core.mem.len(source) {
+    const length = core.mem.len(source);
+    if core.mem.len(output) < length {
         return 0;
     }
-    var index: usize = 0;
-    while index < core.mem.len(source) {
+    for index in 0..length {
         output[index] = source[index];
-        index = index + 1;
     }
-    return index;
+    return length;
+}
+
+fn render_decimal(magnitude: u64, prefix: Slice, output: SliceMut) -> usize {
+    const prefix_length = core.mem.len(prefix);
+    var digits: usize = 1;
+    var remaining = magnitude;
+    while remaining >= DECIMAL_RADIX {
+        remaining = remaining / DECIMAL_RADIX;
+        digits = digits + 1;
+    }
+    const length = prefix_length + digits;
+    if core.mem.len(output) < length {
+        return 0;
+    }
+    for index in 0..prefix_length {
+        output[index] = prefix[index];
+    }
+    remaining = magnitude;
+    for index in 0..digits {
+        output[length - 1 - index] = core.num.assert_exact(u8, remaining % DECIMAL_RADIX) + b'0';
+        remaining = remaining / DECIMAL_RADIX;
+    }
+    return length;
+}
+
+fn render_u64(value: u64, output: SliceMut) -> usize {
+    return render_decimal(value, b"", move output);
+}
+
+fn render_i64(value: i64, output: SliceMut) -> usize {
+    if value < 0 {
+        // Shift toward zero before negating so the signed minimum fits.
+        const magnitude = core.num.assert_exact(u64, -(value + 1)) + 1;
+        return render_decimal(magnitude, b"-", move output);
+    }
+    return render_u64(core.num.assert_exact(u64, value), move output);
+}
+
+impl TestValue for u8 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_u64(core.num.assert_exact(u64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for u16 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_u64(core.num.assert_exact(u64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for u32 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_u64(core.num.assert_exact(u64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for u64 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_u64(*value, move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for usize {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_u64(core.num.assert_exact(u64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for i8 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_i64(core.num.assert_exact(i64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for i16 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_i64(core.num.assert_exact(i64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
 }
 
 impl TestValue for i32 {
@@ -25,37 +135,27 @@ impl TestValue for i32 {
         return *left == *right;
     }
     fn render(value: &Self, output: SliceMut) -> usize {
-        const negative = *value < 0;
-        var magnitude = core.num.assert_exact(i64, *value);
-        if negative {
-            magnitude = -magnitude;
-        }
-        var remaining = magnitude;
-        var length: usize = 1;
-        while remaining >= 10 {
-            remaining = remaining / 10;
-            length = length + 1;
-        }
-        if negative {
-            length = length + 1;
-        }
-        if core.mem.len(output) < length {
-            return 0;
-        }
-        remaining = magnitude;
-        var index = length;
-        while index > 0 {
-            if negative && index == 1 {
-                break;
-            }
-            index = index - 1;
-            output[index] = core.num.assert_exact(u8, remaining % 10) + b'0';
-            remaining = remaining / 10;
-        }
-        if negative {
-            output[0] = b'-';
-        }
-        return length;
+        return render_i64(core.num.assert_exact(i64, *value), move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for i64 {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_i64(*value, move output);
+    }
+    fn discard(value: Self) -> void {}
+}
+
+impl TestValue for isize {
+    fn same(left: &Self, right: &Self) -> bool {
+        return *left == *right;
+    }
+    fn render(value: &Self, output: SliceMut) -> usize {
+        return render_i64(core.num.assert_exact(i64, *value), move output);
     }
     fn discard(value: Self) -> void {}
 }
@@ -81,7 +181,140 @@ pub fn expect(condition: bool) -> Result<void, i32> {
 }
 
 pub fn expect_equal<T: TestValue>(expected: &T, actual: &T) -> Result<void, i32> {
+    return expect_eq::<T>(expected, actual);
+}
+
+pub fn expect_eq<T: TestValue>(expected: &T, actual: &T) -> Result<void, i32> {
     return expect(expected.same(actual));
+}
+
+pub fn expect_ne<T: TestValue>(unexpected: &T, actual: &T) -> Result<void, i32> {
+    return expect(!unexpected.same(actual));
+}
+
+pub fn expect_eq_bool(expected: bool, actual: bool) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_bool(unexpected: bool, actual: bool) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_u8(expected: u8, actual: u8) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_u8(unexpected: u8, actual: u8) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_u16(expected: u16, actual: u16) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_u16(unexpected: u16, actual: u16) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_u32(expected: u32, actual: u32) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_u32(unexpected: u32, actual: u32) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_u64(expected: u64, actual: u64) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_u64(unexpected: u64, actual: u64) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_usize(expected: usize, actual: usize) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_usize(unexpected: usize, actual: usize) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_i8(expected: i8, actual: i8) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_i8(unexpected: i8, actual: i8) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_i16(expected: i16, actual: i16) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_i16(unexpected: i16, actual: i16) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_i32(expected: i32, actual: i32) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_i32(unexpected: i32, actual: i32) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_i64(expected: i64, actual: i64) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_i64(unexpected: i64, actual: i64) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_isize(expected: isize, actual: isize) -> Result<void, i32> {
+    return expect(expected == actual);
+}
+
+pub fn expect_ne_isize(unexpected: isize, actual: isize) -> Result<void, i32> {
+    return expect(unexpected != actual);
+}
+
+pub fn expect_eq_bytes(expected: Slice, actual: Slice) -> Result<void, i32> {
+    return expect(byte_ops.equal(expected, actual));
+}
+
+pub fn expect_ne_bytes(unexpected: Slice, actual: Slice) -> Result<void, i32> {
+    return expect(!byte_ops.equal(unexpected, actual));
+}
+
+pub fn expect_eq_text(expected: Text, actual: Text) -> Result<void, i32> {
+    return expect_eq_bytes(core.text.bytes(expected), core.text.bytes(actual));
+}
+
+pub fn expect_ne_text(unexpected: Text, actual: Text) -> Result<void, i32> {
+    return expect_ne_bytes(core.text.bytes(unexpected), core.text.bytes(actual));
+}
+
+fn same_slice<T: TestValue>(left: Slice<T>, right: Slice<T>) -> bool {
+    const length = core.mem.len(left);
+    if length != core.mem.len(right) {
+        return false;
+    }
+    for index in 0..length {
+        if !(&left[index]).same(&right[index]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn expect_eq_slice<T: TestValue>(expected: Slice<T>, actual: Slice<T>) -> Result<void, i32> {
+    return expect(same_slice::<T>(expected, actual));
+}
+
+pub fn expect_ne_slice<T: TestValue>(unexpected: Slice<T>, actual: Slice<T>) -> Result<void, i32> {
+    return expect(!same_slice::<T>(unexpected, actual));
 }
 
 pub fn expect_error<T: TestValue, E: TestValue>(
@@ -103,7 +336,7 @@ pub fn expect_error<T: TestValue, E: TestValue>(
 }
 
 pub fn expect_equal_i32(expected: i32, actual: i32) -> Result<void, i32> {
-    return expect(expected == actual);
+    return expect_eq_i32(expected, actual);
 }
 
 pub fn expect_error_code(actual: Result<void, i32>, expected: i32) -> Result<void, i32> {

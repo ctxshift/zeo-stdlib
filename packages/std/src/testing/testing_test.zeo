@@ -48,3 +48,73 @@ test "generic assertions explicitly dispose owned Result payloads" {
         Result.Err(code) => { try expect(code == 1); }
     }
 }
+
+test "hosted equality and inequality mirror Core scalars" {
+    try expect_eq_bool(true, true);
+    try expect_ne_bool(true, false);
+    try expect_eq_u8(1, 1);
+    try expect_ne_u8(1, 2);
+    try expect_eq_u16(1, 1);
+    try expect_ne_u16(1, 2);
+    try expect_eq_u32(1, 1);
+    try expect_ne_u32(1, 2);
+    try expect_eq_u64(1, 1);
+    try expect_ne_u64(1, 2);
+    try expect_eq_usize(1, 1);
+    try expect_ne_usize(1, 2);
+    try expect_eq_i8(-1, -1);
+    try expect_ne_i8(-1, 2);
+    try expect_eq_i16(-1, -1);
+    try expect_ne_i16(-1, 2);
+    try expect_eq_i32(-1, -1);
+    try expect_ne_i32(-1, 2);
+    try expect_eq_i64(-1, -1);
+    try expect_ne_i64(-1, 2);
+    try expect_eq_isize(-1, -1);
+    try expect_ne_isize(-1, 2);
+}
+
+test "hosted borrowed assertions return the assertion error on failure" {
+    const expected: i64 = -9_223_372_036_854_775_808;
+    const different: i64 = 0;
+    try expect_eq::<i64>(&expected, &expected);
+    try expect_ne::<i64>(&expected, &different);
+    try expect_error_code(expect_eq::<i64>(&expected, &different), 1);
+    try expect_error_code(expect_ne::<i64>(&expected, &expected), 1);
+    try expect_error_code(expect_eq_i32(1, 2), 1);
+    try expect_error_code(expect_ne_bool(false, false), 1);
+}
+
+test "hosted byte assertions compare length and the bytes after embedded zeros" {
+    try expect_eq_bytes(b"a\0b", b"a\0b");
+    try expect_ne_bytes(b"a\0b", b"a\0c");
+    try expect_ne_bytes(b"a\0b", b"a\0");
+    try expect_error_code(expect_eq_bytes(b"a\0b", b"a\0"), 1);
+    try expect_error_code(expect_eq_bytes(b"a\0b", b"a\0c"), 1);
+    try expect_error_code(expect_ne_bytes(b"", b""), 1);
+}
+
+test "hosted text assertions compare full UTF-8 and handle empty values" {
+    try expect_eq_text("", "");
+    try expect_eq_text("café", "café");
+    try expect_ne_text("café", "cafe");
+    try expect_ne_text("", "é");
+    try expect_error_code(expect_eq_text("café", "cafe"), 1);
+    try expect_error_code(expect_eq_text("", "é"), 1);
+    try expect_error_code(expect_ne_text("café", "café"), 1);
+    try expect_error_code(expect_ne_text("", ""), 1);
+}
+
+test "hosted typed slice assertions compare length and elements" {
+    const values: [i32; 3] = [1, -2, -3];
+    const different: [i32; 3] = [1, 2, 3];
+    const values_view = std.mem.slice_from_array(&values);
+    const different_view = std.mem.slice_from_array(&different);
+    const shorter = std.mem.subslice(values_view, 0, 1);
+    try expect_eq_slice::<i32>(values_view, values_view);
+    try expect_ne_slice::<i32>(values_view, different_view);
+    try expect_ne_slice::<i32>(values_view, shorter);
+    try expect_error_code(expect_eq_slice::<i32>(values_view, different_view), 1);
+    try expect_error_code(expect_eq_slice::<i32>(values_view, shorter), 1);
+    try expect_error_code(expect_ne_slice::<i32>(values_view, values_view), 1);
+}

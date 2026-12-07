@@ -1,0 +1,109 @@
+use core;
+
+// Failed assertions propagate this error code to zeo test.
+const FAILURE_CODE: i32 = 1;
+
+// The decimal spelling of the widest signed or unsigned test value fits in 20 bytes.
+const DECIMAL_CAPACITY: usize = 20;
+
+fn check_comparisons<T: TestValue>(value: T, other: T) -> Result<void, i32> {
+    defer T.discard(move value);
+    defer T.discard(move other);
+    try expect_eq::<T>(&value, &value);
+    try expect_ne::<T>(&value, &other);
+    try expect_error_code(expect_eq::<T>(&value, &other), FAILURE_CODE);
+    try expect_error_code(expect_ne::<T>(&value, &value), FAILURE_CODE);
+    return Result.Ok;
+}
+
+test "borrowed equality and inequality support every scalar TestValue" {
+    try check_comparisons::<bool>(false, true);
+    try check_comparisons::<u8>(0, 1);
+    try check_comparisons::<u16>(0, 1);
+    try check_comparisons::<u32>(0, 1);
+    try check_comparisons::<u64>(0, 1);
+    try check_comparisons::<usize>(0, 1);
+    try check_comparisons::<i8>(0, 1);
+    try check_comparisons::<i16>(0, 1);
+    try check_comparisons::<i32>(0, 1);
+    try check_comparisons::<i64>(0, 1);
+    try check_comparisons::<isize>(0, 1);
+}
+
+fn expect_rendered<T: TestValue>(value: &T, expected: Slice) -> Result<void, i32> {
+    var output: [u8; DECIMAL_CAPACITY] = [0; DECIMAL_CAPACITY];
+    const length = value.render(core.mem.slice_mut_from_array(&mut output));
+    const rendered = core.mem.subslice(core.mem.slice_from_array(&output), 0, length);
+    return expect_eq_bytes(expected, rendered);
+}
+
+test "TestValue renders integer boundaries and boolean literals" {
+    const zero: u64 = 0;
+    const max_byte: u8 = 255;
+    const max_unsigned: u64 = 18_446_744_073_709_551_615;
+    const min_byte: i8 = -128;
+    const min_signed: i64 = -9_223_372_036_854_775_808;
+    const max_signed: i64 = 9_223_372_036_854_775_807;
+    const true_value = true;
+    const false_value = false;
+    try expect_rendered::<u64>(&zero, b"0");
+    try expect_rendered::<u8>(&max_byte, b"255");
+    try expect_rendered::<u64>(&max_unsigned, b"18446744073709551615");
+    try expect_rendered::<i8>(&min_byte, b"-128");
+    try expect_rendered::<i64>(&min_signed, b"-9223372036854775808");
+    try expect_rendered::<i64>(&max_signed, b"9223372036854775807");
+    try expect_rendered::<bool>(&true_value, b"true");
+    try expect_rendered::<bool>(&false_value, b"false");
+}
+
+test "TestValue leaves undersized output unchanged" {
+    const min_signed: i64 = -9_223_372_036_854_775_808;
+    const max_unsigned: u64 = 18_446_744_073_709_551_615;
+    const false_value = false;
+    var output: [u8; 1] = [b'?'];
+    try expect_eq_usize(0, (&min_signed).render(core.mem.slice_mut_from_array(&mut output)));
+    try expect_eq_usize(0, (&max_unsigned).render(core.mem.slice_mut_from_array(&mut output)));
+    try expect_eq_usize(0, (&false_value).render(core.mem.slice_mut_from_array(&mut output)));
+    try expect_eq_u8(b'?', output[0]);
+}
+
+test "byte assertions compare exact lengths and embedded zeros" {
+    try expect_eq_bytes(b"", b"");
+    try expect_error_code(expect_ne_bytes(b"", b""), FAILURE_CODE);
+    try expect_eq_bytes(b"a\0b", b"a\0b");
+    try expect_error_code(expect_ne_bytes(b"a\0b", b"a\0b"), FAILURE_CODE);
+    try expect_ne_bytes(b"a\0b", b"a\0");
+    try expect_ne_bytes(b"a\0b", b"a\0c");
+    try expect_error_code(expect_eq_bytes(b"a\0b", b"a\0"), FAILURE_CODE);
+    try expect_error_code(expect_eq_bytes(b"a\0b", b"a\0c"), FAILURE_CODE);
+}
+
+test "text assertions compare full UTF-8 encodings" {
+    try expect_eq_text("", "");
+    try expect_error_code(expect_ne_text("", ""), FAILURE_CODE);
+    try expect_eq_text("café 🌍", "café 🌍");
+    try expect_error_code(expect_ne_text("café 🌍", "café 🌍"), FAILURE_CODE);
+    try expect_ne_text("café 🌍", "café 🌎");
+    try expect_error_code(expect_eq_text("café 🌍", "café 🌎"), FAILURE_CODE);
+    try expect_ne_text("é", "é");
+}
+
+test "typed slice assertions compare lengths and elements" {
+    const values: [i32; 2] = [1, -2];
+    const equal_values: [i32; 2] = [1, -2];
+    const different_values: [i32; 2] = [1, 2];
+    const shorter_values: [i32; 1] = [1];
+    const values_view = core.mem.slice_from_array(&values);
+    const equal_view = core.mem.slice_from_array(&equal_values);
+    const different_view = core.mem.slice_from_array(&different_values);
+    const shorter_view = core.mem.slice_from_array(&shorter_values);
+    const empty = core.mem.subslice(values_view, 0, 0);
+    try expect_eq_slice::<i32>(empty, empty);
+    try expect_error_code(expect_ne_slice::<i32>(empty, empty), FAILURE_CODE);
+    try expect_eq_slice::<i32>(values_view, equal_view);
+    try expect_error_code(expect_ne_slice::<i32>(values_view, equal_view), FAILURE_CODE);
+    try expect_ne_slice::<i32>(values_view, shorter_view);
+    try expect_ne_slice::<i32>(values_view, different_view);
+    try expect_error_code(expect_eq_slice::<i32>(values_view, shorter_view), FAILURE_CODE);
+    try expect_error_code(expect_eq_slice::<i32>(values_view, different_view), FAILURE_CODE);
+}

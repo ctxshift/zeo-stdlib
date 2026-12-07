@@ -11,6 +11,12 @@ const URL_LENGTH: usize = 38;
 
 const UTC_LENGTH: usize = 30;
 
+// The public assertion contract uses this code for failure.
+const ASSERTION_FAILURE_CODE: i32 = 1;
+
+// The widest signed or unsigned decimal spelling takes 20 bytes.
+const DECIMAL_CAPACITY: usize = 20;
+
 pub fn ascii_classification() -> bool {
     return ascii.is_digit(b'9') && !ascii.is_digit(b':') && ascii.to_lower(b'Z') == b'z';
 }
@@ -85,14 +91,103 @@ pub fn utc_round_trip() -> bool {
     }
 }
 
-pub fn testing_results() -> bool {
-    match core.testing.expect_equal_i32(3, 1 + 2) {
-        Result.Ok => {
-            match core.testing.expect_error_code(core.testing.expect(false), 1) {
-                Result.Ok => { return true; }
-                Result.Err(error) => { return false; }
-            }
-        }
-        Result.Err(error) => { return false; }
-    }
+pub fn testing_results() -> Result<void, i32> {
+    const expected: i32 = -1;
+    const different: i32 = 2;
+    try core.testing.expect(true);
+    try core.testing.expect_equal_i32(expected, expected);
+    try core.testing.expect_error_code(core.testing.expect(false), ASSERTION_FAILURE_CODE);
+    try core.testing.expect_eq::<i32>(&expected, &expected);
+    try core.testing.expect_ne::<i32>(&expected, &different);
+    try core.testing.expect_error_code(core.testing.expect_eq::<i32>(&expected, &different), ASSERTION_FAILURE_CODE);
+    try core.testing.expect_error_code(core.testing.expect_ne::<i32>(&expected, &expected), ASSERTION_FAILURE_CODE);
+    try scalar_assertions();
+
+    try core.testing.expect_eq_bytes(b"a\0b", b"a\0b");
+    try core.testing.expect_ne_bytes(b"a\0b", b"a\0c");
+    try core.testing.expect_error_code(core.testing.expect_eq_bytes(b"a\0b", b"a\0"), ASSERTION_FAILURE_CODE);
+    try core.testing.expect_error_code(core.testing.expect_ne_bytes(b"", b""), ASSERTION_FAILURE_CODE);
+    try core.testing.expect_eq_text("café", "café");
+    try core.testing.expect_ne_text("café", "cafe");
+    try core.testing.expect_error_code(core.testing.expect_eq_text("café", "cafe"), ASSERTION_FAILURE_CODE);
+    try core.testing.expect_error_code(core.testing.expect_ne_text("café", "café"), ASSERTION_FAILURE_CODE);
+    return slice_assertions();
+}
+
+fn scalar_assertions() -> Result<void, i32> {
+    try core.testing.expect_eq_bool(true, true);
+    try core.testing.expect_ne_bool(true, false);
+    try core.testing.expect_eq_u8(1, 1);
+    try core.testing.expect_ne_u8(1, 2);
+    try core.testing.expect_eq_u16(1, 1);
+    try core.testing.expect_ne_u16(1, 2);
+    try core.testing.expect_eq_u32(1, 1);
+    try core.testing.expect_ne_u32(1, 2);
+    try core.testing.expect_eq_u64(1, 1);
+    try core.testing.expect_ne_u64(1, 2);
+    try core.testing.expect_eq_usize(1, 1);
+    try core.testing.expect_ne_usize(1, 2);
+    try core.testing.expect_eq_i8(-1, -1);
+    try core.testing.expect_ne_i8(-1, 2);
+    try core.testing.expect_eq_i16(-1, -1);
+    try core.testing.expect_ne_i16(-1, 2);
+    try core.testing.expect_eq_i32(-1, -1);
+    try core.testing.expect_ne_i32(-1, 2);
+    try core.testing.expect_eq_i64(-1, -1);
+    try core.testing.expect_ne_i64(-1, 2);
+    try core.testing.expect_eq_isize(-1, -1);
+    try core.testing.expect_ne_isize(-1, 2);
+    try core.testing.expect_error_code(core.testing.expect_eq_u64(1, 2), ASSERTION_FAILURE_CODE);
+    try core.testing.expect_error_code(core.testing.expect_ne_i64(-1, -1), ASSERTION_FAILURE_CODE);
+    return Result.Ok;
+}
+
+fn slice_assertions() -> Result<void, i32> {
+    const values: [i32; 2] = [1, -2];
+    const equal: [i32; 2] = [1, -2];
+    const different: [i32; 2] = [1, 2];
+    const values_view = core.mem.slice_from_array(&values);
+    const equal_view = core.mem.slice_from_array(&equal);
+    const different_view = core.mem.slice_from_array(&different);
+    const empty = core.mem.subslice(values_view, 0, 0);
+    try core.testing.expect_eq_slice::<i32>(empty, empty);
+    try core.testing.expect_eq_slice::<i32>(values_view, equal_view);
+    try core.testing.expect_ne_slice::<i32>(values_view, different_view);
+    try core.testing.expect_ne_slice::<i32>(values_view, empty);
+    try core.testing.expect_error_code(
+        core.testing.expect_eq_slice::<i32>(values_view, different_view),
+        ASSERTION_FAILURE_CODE,
+    );
+    try core.testing.expect_error_code(
+        core.testing.expect_ne_slice::<i32>(values_view, equal_view),
+        ASSERTION_FAILURE_CODE,
+    );
+    return Result.Ok;
+}
+
+fn expect_rendered<T: core.testing.TestValue>(value: &T, expected: Slice) -> Result<void, i32> {
+    var output: [u8; DECIMAL_CAPACITY] = [0; DECIMAL_CAPACITY];
+    const length = value.render(core.mem.slice_mut_from_array(&mut output));
+    const rendered = core.mem.subslice(core.mem.slice_from_array(&output), 0, length);
+    return core.testing.expect_eq_bytes(expected, rendered);
+}
+
+pub fn testing_render() -> Result<void, i32> {
+    const max_unsigned: u64 = 18_446_744_073_709_551_615;
+    const min_signed: i64 = -9_223_372_036_854_775_808;
+    const max_signed: i64 = 9_223_372_036_854_775_807;
+    const pointer_unsigned: usize = 4_294_967_295;
+    const pointer_signed: isize = -2_147_483_648;
+    const enabled = true;
+    try expect_rendered::<u64>(&max_unsigned, b"18446744073709551615");
+    try expect_rendered::<i64>(&min_signed, b"-9223372036854775808");
+    try expect_rendered::<i64>(&max_signed, b"9223372036854775807");
+    try expect_rendered::<usize>(&pointer_unsigned, b"4294967295");
+    try expect_rendered::<isize>(&pointer_signed, b"-2147483648");
+    try expect_rendered::<bool>(&enabled, b"true");
+
+    var short: [u8; 1] = [b'?'];
+    try core.testing.expect_eq_usize(0, (&min_signed).render(core.mem.slice_mut_from_array(&mut short)));
+    try core.testing.expect_eq_u8(b'?', short[0]);
+    return Result.Ok;
 }

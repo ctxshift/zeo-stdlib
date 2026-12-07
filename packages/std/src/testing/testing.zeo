@@ -125,7 +125,7 @@ pub fn release_fixture(fixture: Fixture) -> Result<void, FixtureError> {
 }
 
 pub fn expect(condition: bool) -> Result<void, i32> {
-    return core.testing.expect(condition);
+    return core_testing.expect(condition);
 }
 
 fn report_line(label: Text, value: Text) -> void {
@@ -137,7 +137,7 @@ fn report_line(label: Text, value: Text) -> void {
     std.console_native.write(newline, 2);
 }
 
-fn report<T: core.testing.TestValue>(label: Text, value: &T) -> void {
+fn report<T: core_testing.TestValue>(label: Text, value: &T) -> void {
     var backing: [u8; 128] = [0; 128];
     var allocator = std.mem.fixed(&mut backing);
     defer std.mem.end(move allocator);
@@ -155,16 +155,183 @@ fn report<T: core.testing.TestValue>(label: Text, value: &T) -> void {
     }
 }
 
-pub fn expect_equal<T: core.testing.TestValue>(expected: &T, actual: &T) -> Result<void, i32> {
+pub fn expect_equal<T: core_testing.TestValue>(expected: &T, actual: &T) -> Result<void, i32> {
+    return expect_eq::<T>(expected, actual);
+}
+
+pub fn expect_eq<T: core_testing.TestValue>(expected: &T, actual: &T) -> Result<void, i32> {
     if expected.same(actual) {
         return Result.Ok;
     }
     report::<T>("expected: ", expected);
     report::<T>("  actual: ", actual);
-    return core.testing.expect(false);
+    return core_testing.expect(false);
 }
 
-pub fn expect_error<T: core.testing.TestValue, E: core.testing.TestValue>(
+pub fn expect_ne<T: core_testing.TestValue>(unexpected: &T, actual: &T) -> Result<void, i32> {
+    if !unexpected.same(actual) {
+        return Result.Ok;
+    }
+    report::<T>("unexpected equal value: ", actual);
+    return core_testing.expect(false);
+}
+
+pub fn expect_eq_bool(expected: bool, actual: bool) -> Result<void, i32> {
+    return expect_eq::<bool>(&expected, &actual);
+}
+
+pub fn expect_ne_bool(unexpected: bool, actual: bool) -> Result<void, i32> {
+    return expect_ne::<bool>(&unexpected, &actual);
+}
+
+pub fn expect_eq_u8(expected: u8, actual: u8) -> Result<void, i32> {
+    return expect_eq::<u8>(&expected, &actual);
+}
+
+pub fn expect_ne_u8(unexpected: u8, actual: u8) -> Result<void, i32> {
+    return expect_ne::<u8>(&unexpected, &actual);
+}
+
+pub fn expect_eq_u16(expected: u16, actual: u16) -> Result<void, i32> {
+    return expect_eq::<u16>(&expected, &actual);
+}
+
+pub fn expect_ne_u16(unexpected: u16, actual: u16) -> Result<void, i32> {
+    return expect_ne::<u16>(&unexpected, &actual);
+}
+
+pub fn expect_eq_u32(expected: u32, actual: u32) -> Result<void, i32> {
+    return expect_eq::<u32>(&expected, &actual);
+}
+
+pub fn expect_ne_u32(unexpected: u32, actual: u32) -> Result<void, i32> {
+    return expect_ne::<u32>(&unexpected, &actual);
+}
+
+pub fn expect_eq_u64(expected: u64, actual: u64) -> Result<void, i32> {
+    return expect_eq::<u64>(&expected, &actual);
+}
+
+pub fn expect_ne_u64(unexpected: u64, actual: u64) -> Result<void, i32> {
+    return expect_ne::<u64>(&unexpected, &actual);
+}
+
+pub fn expect_eq_usize(expected: usize, actual: usize) -> Result<void, i32> {
+    return expect_eq::<usize>(&expected, &actual);
+}
+
+pub fn expect_ne_usize(unexpected: usize, actual: usize) -> Result<void, i32> {
+    return expect_ne::<usize>(&unexpected, &actual);
+}
+
+pub fn expect_eq_i8(expected: i8, actual: i8) -> Result<void, i32> {
+    return expect_eq::<i8>(&expected, &actual);
+}
+
+pub fn expect_ne_i8(unexpected: i8, actual: i8) -> Result<void, i32> {
+    return expect_ne::<i8>(&unexpected, &actual);
+}
+
+pub fn expect_eq_i16(expected: i16, actual: i16) -> Result<void, i32> {
+    return expect_eq::<i16>(&expected, &actual);
+}
+
+pub fn expect_ne_i16(unexpected: i16, actual: i16) -> Result<void, i32> {
+    return expect_ne::<i16>(&unexpected, &actual);
+}
+
+pub fn expect_eq_i32(expected: i32, actual: i32) -> Result<void, i32> {
+    return expect_eq::<i32>(&expected, &actual);
+}
+
+pub fn expect_ne_i32(unexpected: i32, actual: i32) -> Result<void, i32> {
+    return expect_ne::<i32>(&unexpected, &actual);
+}
+
+pub fn expect_eq_i64(expected: i64, actual: i64) -> Result<void, i32> {
+    return expect_eq::<i64>(&expected, &actual);
+}
+
+pub fn expect_ne_i64(unexpected: i64, actual: i64) -> Result<void, i32> {
+    return expect_ne::<i64>(&unexpected, &actual);
+}
+
+pub fn expect_eq_isize(expected: isize, actual: isize) -> Result<void, i32> {
+    return expect_eq::<isize>(&expected, &actual);
+}
+
+pub fn expect_ne_isize(unexpected: isize, actual: isize) -> Result<void, i32> {
+    return expect_ne::<isize>(&unexpected, &actual);
+}
+
+pub fn expect_eq_bytes(expected: Slice, actual: Slice) -> Result<void, i32> {
+    return expect_eq_slice::<u8>(expected, actual);
+}
+
+pub fn expect_ne_bytes(unexpected: Slice, actual: Slice) -> Result<void, i32> {
+    return expect_ne_slice::<u8>(unexpected, actual);
+}
+
+pub fn expect_eq_text(expected: Text, actual: Text) -> Result<void, i32> {
+    match core_testing.expect_eq_text(expected, actual) {
+        Result.Ok => { return Result.Ok; }
+        Result.Err(code) => {
+        }
+    }
+    report_line("expected: ", expected);
+    report_line("  actual: ", actual);
+    return core_testing.expect(false);
+}
+
+pub fn expect_ne_text(unexpected: Text, actual: Text) -> Result<void, i32> {
+    match core_testing.expect_ne_text(unexpected, actual) {
+        Result.Ok => { return Result.Ok; }
+        Result.Err(code) => {
+        }
+    }
+    report_line("unexpected equal: ", actual);
+    return core_testing.expect(false);
+}
+
+pub fn expect_eq_slice<T: core_testing.TestValue>(
+    expected: Slice<T>,
+    actual: Slice<T>,
+) -> Result<void, i32> {
+    const expected_length = std.mem.len(expected);
+    const actual_length = std.mem.len(actual);
+    if expected_length != actual_length {
+        report::<usize>("expected length: ", &expected_length);
+        report::<usize>("  actual length: ", &actual_length);
+        return core_testing.expect(false);
+    }
+    for index in 0..expected_length {
+        const expected_value = &expected[index];
+        const actual_value = &actual[index];
+        if !expected_value.same(actual_value) {
+            report::<usize>("mismatch index: ", &index);
+            report::<T>("expected: ", expected_value);
+            report::<T>("  actual: ", actual_value);
+            return core_testing.expect(false);
+        }
+    }
+    return Result.Ok;
+}
+
+pub fn expect_ne_slice<T: core_testing.TestValue>(
+    unexpected: Slice<T>,
+    actual: Slice<T>,
+) -> Result<void, i32> {
+    match core_testing.expect_ne_slice::<T>(unexpected, actual) {
+        Result.Ok => { return Result.Ok; }
+        Result.Err(code) => {
+        }
+    }
+    const length = std.mem.len(actual);
+    report::<usize>("unexpected equal length: ", &length);
+    return core_testing.expect(false);
+}
+
+pub fn expect_error<T: core_testing.TestValue, E: core_testing.TestValue>(
     actual: Result<T,
     E>,
     expected: &E,
@@ -174,7 +341,7 @@ pub fn expect_error<T: core.testing.TestValue, E: core.testing.TestValue>(
             report::<E>("expected error: ", expected);
             report::<T>("actual success: ", &value);
             T.discard(move value);
-            return core.testing.expect(false);
+            return core_testing.expect(false);
         }
         Result.Err(value) => {
             const equal = (&value).same(expected);
@@ -183,15 +350,15 @@ pub fn expect_error<T: core.testing.TestValue, E: core.testing.TestValue>(
                 report::<E>("  actual error: ", &value);
             }
             E.discard(move value);
-            return core.testing.expect(equal);
+            return core_testing.expect(equal);
         }
     }
 }
 
 pub fn expect_equal_i32(expected: i32, actual: i32) -> Result<void, i32> {
-    return core.testing.expect_equal_i32(expected, actual);
+    return core_testing.expect_equal_i32(expected, actual);
 }
 
 pub fn expect_error_code(actual: Result<void, i32>, expected: i32) -> Result<void, i32> {
-    return core.testing.expect_error_code(actual, expected);
+    return core_testing.expect_error_code(actual, expected);
 }
