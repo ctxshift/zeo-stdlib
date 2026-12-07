@@ -20,7 +20,7 @@ fetch writes `package.lock` with exact source hashes. Commit the lockfile and us
 when needed:
 
 ```toml
-http = { registry = "zeo", package = "zeo-http", version = "0.2.5" }
+http = { registry = "zeo", package = "zeo-http", version = "0.2.6" }
 ```
 
 The [0.2.5 HTTP preview record](docs/releases/0.2.5-http-command-exit.md) covers

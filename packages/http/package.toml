@@ -10,7 +10,7 @@ link-inputs = ["src/native/assets/linux-x64/libcurl.a", "src/native/assets/linux
 
 [package]
 name = "zeo-http"
-version = "0.2.5"
+version = "0.2.6"
 source-root = "src"
 minimum-compiler-version = "0.2.0"
 

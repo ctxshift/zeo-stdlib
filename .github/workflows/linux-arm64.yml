@@ -156,8 +156,11 @@ jobs:
           python3 scripts/build-preview-archives.py
           python3 - <<'PY'
           import tarfile
+          import tomllib
+          from pathlib import Path
 
-          archive_path = "build/releases/zeo-std-0.2.8.tar.gz"
+          std_version = tomllib.loads(Path("packages/std/package.toml").read_text())["package"]["version"]
+          archive_path = f"build/releases/zeo-std-{std_version}.tar.gz"
           with tarfile.open(archive_path, "r:gz") as tf:
               names = tf.getnames()
           for required in (
@@ -181,9 +184,12 @@ jobs:
           import subprocess
           import tempfile
           import threading
+          import tomllib
 
           root = Path.cwd()
           zeo = str((root.parent / "zeo/target/release/zeo").resolve())
+          core_version = tomllib.loads((root / "packages/core/package.toml").read_text())["package"]["version"]
+          std_version = tomllib.loads((root / "packages/std/package.toml").read_text())["package"]["version"]
 
           with tempfile.TemporaryDirectory(prefix="zeo-std-arm64-smoke-") as tmp:
               tmp_path = Path(tmp)
@@ -191,12 +197,12 @@ jobs:
               (registry / "zeo/zeo-core").mkdir(parents=True)
               (registry / "zeo/zeo-std").mkdir(parents=True)
               shutil.copyfile(
-                  root / "build/releases/zeo-core-0.2.4.tar.gz",
-                  registry / "zeo/zeo-core/0.2.4.tar.gz",
+                  root / f"build/releases/zeo-core-{core_version}.tar.gz",
+                  registry / f"zeo/zeo-core/{core_version}.tar.gz",
               )
               shutil.copyfile(
-                  root / "build/releases/zeo-std-0.2.8.tar.gz",
-                  registry / "zeo/zeo-std/0.2.8.tar.gz",
+                  root / f"build/releases/zeo-std-{std_version}.tar.gz",
+                  registry / f"zeo/zeo-std/{std_version}.tar.gz",
               )
 
               class Handler(SimpleHTTPRequestHandler):
@@ -216,10 +222,10 @@ jobs:
                       manifest = project / "package.toml"
                       updated = re.sub(
                           r'(package = "zeo-std",\s*version = ")0\.2\.\d+(")',
-                          r"\g<1>0.2.8\g<2>",
+                          rf"\g<1>{std_version}\g<2>",
                           manifest.read_text(encoding="utf-8"),
                       )
-                      assert 'version = "0.2.8"' in updated, updated
+                      assert f'version = "{std_version}"' in updated, updated
                       manifest.write_text(updated, encoding="utf-8")
 
                       subprocess.run([zeo, "fetch", "--registry-url", url], cwd=project, check=True)
