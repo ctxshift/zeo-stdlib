@@ -1,6 +1,7 @@
 use core;
 use vector as vectors;
 use string_builder as strings;
+use testing;
 
 struct Ticket {
     id: i32,

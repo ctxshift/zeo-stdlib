@@ -1,0 +1,44 @@
+use core;
+use core.ring;
+use core.testing;
+
+// Eight bytes fit a frame header plus the four-byte sample payload.
+const FRAME_CAPACITY: usize = 8;
+// One typed slot tests that each slot can be used and reused by external callers.
+const TYPED_CAPACITY: usize = 1;
+
+fn ring_failed(error: ring.RingError) -> i32 {
+    return 1;
+}
+
+test "public frame ring round trips a maximum payload through caller storage" {
+    var storage: [u8; FRAME_CAPACITY] = [0; FRAME_CAPACITY];
+    var queue = try ring.FrameRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_failed);
+    const payload = b"Zeo!";
+    try testing.expect_eq_usize(core.mem.len(payload), queue.max_frame_payload());
+    try queue.try_push(payload).map_err(ring_failed);
+    try testing.expect_eq_usize(0, queue.free());
+    var output: [u8; 4] = [0; 4];
+    try testing.expect(match try queue.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_failed) {
+        Option.Some(count) => count == core.mem.len(payload),
+        Option.None => false,
+    });
+    try testing.expect_eq_bytes(payload, core.mem.slice_from_array(&output));
+    try testing.expect(queue.is_empty());
+}
+
+test "public typed ring uses caller storage and reports full distinctly" {
+    var storage: [u32; TYPED_CAPACITY] = [0; TYPED_CAPACITY];
+    var queue = try ring.Ring::<'_,
+    u32>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_failed);
+    try queue.push(42).map_err(ring_failed);
+    try testing.expect(match queue.push(43) {
+        Result.Ok => false,
+        Result.Err(error) => error == ring.RingError.Full,
+    });
+    try testing.expect(match queue.pop() {
+        Option.Some(item) => item == 42,
+        Option.None => false,
+    });
+    try testing.expect(queue.is_empty());
+}

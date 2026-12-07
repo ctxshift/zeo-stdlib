@@ -1,4 +1,5 @@
 use core;
+use testing;
 
 pub fn is_digit(byte: u8) -> bool {
     const first: u8 = b'0';

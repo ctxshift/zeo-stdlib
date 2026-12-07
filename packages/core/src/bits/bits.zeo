@@ -1,0 +1,433 @@
+use core;
+
+// A u32 has 32 bits. This bounds shifts and field ranges for u32 values.
+const WORD_BITS_U32: u32 = 32;
+// A u64 has 64 bits. This bounds shifts and determines the backing word size of bitsets.
+const WORD_BITS_U64: u32 = 64;
+// All u32 bits are set. This supplies the starting pattern for low-bit masks.
+const ALL_BITS_U32: u32 = 0xffff_ffff;
+// All u64 bits are set. This supplies low-bit masks and inverts bitset words.
+const ALL_BITS_U64: u64 = 0xffff_ffff_ffff_ffff;
+
+// BitSet uses u64 words. This divides bit indices into word and bit offsets.
+const BITSET_WORD_BITS: usize = 64;
+
+pub fn is_power_of_two_u32(value: u32) -> bool {
+    return value != 0 && (value & (value - 1)) == 0;
+}
+
+pub fn next_power_of_two_u32(value: u32) -> Option<u32> {
+    if value <= 1 {
+        return Option.Some(1);
+    }
+    const width = WORD_BITS_U32;
+    const shift = width - core.num.leading_zeros(value - 1);
+    if shift == width {
+        return Option.None();
+    }
+    const one: u32 = 1;
+    return Option.Some(one << shift);
+}
+
+pub fn is_aligned_u32(value: u32, align: u32) -> bool {
+    return is_power_of_two_u32(align) && (value & (align - 1)) == 0;
+}
+
+pub fn align_down_u32(value: u32, align: u32) -> Option<u32> {
+    if !is_power_of_two_u32(align) {
+        return Option.None();
+    }
+    return Option.Some(value - (value & (align - 1)));
+}
+
+pub fn align_up_u32(value: u32, align: u32) -> Option<u32> {
+    if !is_power_of_two_u32(align) {
+        return Option.None();
+    }
+    const low_mask = align - 1;
+    const rounded = try core.num.checked_add(value, low_mask);
+    return Option.Some(rounded - (rounded & low_mask));
+}
+
+pub fn is_power_of_two_u64(value: u64) -> bool {
+    return value != 0 && (value & (value - 1)) == 0;
+}
+
+pub fn next_power_of_two_u64(value: u64) -> Option<u64> {
+    if value <= 1 {
+        return Option.Some(1);
+    }
+    const width = WORD_BITS_U64;
+    const shift = width - core.num.leading_zeros(value - 1);
+    if shift == width {
+        return Option.None();
+    }
+    const one: u64 = 1;
+    return Option.Some(one << shift);
+}
+
+pub fn is_aligned_u64(value: u64, align: u64) -> bool {
+    return is_power_of_two_u64(align) && (value & (align - 1)) == 0;
+}
+
+pub fn align_down_u64(value: u64, align: u64) -> Option<u64> {
+    if !is_power_of_two_u64(align) {
+        return Option.None();
+    }
+    return Option.Some(value - (value & (align - 1)));
+}
+
+pub fn align_up_u64(value: u64, align: u64) -> Option<u64> {
+    if !is_power_of_two_u64(align) {
+        return Option.None();
+    }
+    const low_mask = align - 1;
+    const rounded = try core.num.checked_add(value, low_mask);
+    return Option.Some(rounded - (rounded & low_mask));
+}
+
+pub fn is_power_of_two_usize(value: usize) -> bool {
+    return value != 0 && (value & (value - 1)) == 0;
+}
+
+pub fn next_power_of_two_usize(value: usize) -> Option<usize> {
+    if value <= 1 {
+        return Option.Some(1);
+    }
+    const zero: usize = 0;
+    const width = core.num.leading_zeros(zero);
+    const shift = width - core.num.leading_zeros(value - 1);
+    if shift == width {
+        return Option.None();
+    }
+    const one: usize = 1;
+    return Option.Some(one << shift);
+}
+
+pub fn is_aligned_usize(value: usize, align: usize) -> bool {
+    return is_power_of_two_usize(align) && (value & (align - 1)) == 0;
+}
+
+pub fn align_down_usize(value: usize, align: usize) -> Option<usize> {
+    if !is_power_of_two_usize(align) {
+        return Option.None();
+    }
+    return Option.Some(value - (value & (align - 1)));
+}
+
+pub fn align_up_usize(value: usize, align: usize) -> Option<usize> {
+    if !is_power_of_two_usize(align) {
+        return Option.None();
+    }
+    const low_mask = align - 1;
+    const rounded = try core.num.checked_add(value, low_mask);
+    return Option.Some(rounded - (rounded & low_mask));
+}
+
+pub fn mask_u32(width: u32) -> Option<u32> {
+    if width > WORD_BITS_U32 {
+        return Option.None();
+    }
+    if width == 0 {
+        return Option.Some(0);
+    }
+    return Option.Some(ALL_BITS_U32 >> (WORD_BITS_U32 - width));
+}
+
+pub fn sign_extend_i32(value: u32, width: u32) -> Option<i32> {
+    const mask = try mask_u32(width);
+    if width == 0 {
+        return Option.Some(0);
+    }
+    const low_bits = value & mask;
+    if (low_bits >> (width - 1)) == 0 {
+        return core.num.exact(i32, low_bits);
+    }
+    const extended = low_bits | (ALL_BITS_U32 ^ mask);
+    return Option.Some(core.num.truncate(i32, extended));
+}
+
+pub fn extract_u32(value: u32, offset: u32, width: u32) -> Option<u32> {
+    if offset > WORD_BITS_U32 || width > WORD_BITS_U32 - offset {
+        return Option.None();
+    }
+    if width == 0 {
+        return Option.Some(0);
+    }
+    const mask = try mask_u32(width);
+    return Option.Some((value >> offset) & mask);
+}
+
+pub fn extract_signed_i32(value: u32, offset: u32, width: u32) -> Option<i32> {
+    return sign_extend_i32(try extract_u32(value, offset, width), width);
+}
+
+pub fn insert_u32(target: u32, field: u32, offset: u32, width: u32) -> Option<u32> {
+    if offset > WORD_BITS_U32 || width > WORD_BITS_U32 - offset {
+        return Option.None();
+    }
+    if width == 0 {
+        return Option.Some(target);
+    }
+    const mask = try mask_u32(width);
+    const cleared = target & (ALL_BITS_U32 ^ (mask << offset));
+    return Option.Some(cleared | ((field & mask) << offset));
+}
+
+pub fn mask_u64(width: u32) -> Option<u64> {
+    if width > WORD_BITS_U64 {
+        return Option.None();
+    }
+    if width == 0 {
+        return Option.Some(0);
+    }
+    return Option.Some(ALL_BITS_U64 >> (WORD_BITS_U64 - width));
+}
+
+pub fn sign_extend_i64(value: u64, width: u32) -> Option<i64> {
+    const mask = try mask_u64(width);
+    if width == 0 {
+        return Option.Some(0);
+    }
+    const low_bits = value & mask;
+    if (low_bits >> (width - 1)) == 0 {
+        return core.num.exact(i64, low_bits);
+    }
+    const extended = low_bits | (ALL_BITS_U64 ^ mask);
+    return Option.Some(core.num.truncate(i64, extended));
+}
+
+pub fn extract_u64(value: u64, offset: u32, width: u32) -> Option<u64> {
+    if offset > WORD_BITS_U64 || width > WORD_BITS_U64 - offset {
+        return Option.None();
+    }
+    if width == 0 {
+        return Option.Some(0);
+    }
+    const mask = try mask_u64(width);
+    return Option.Some((value >> offset) & mask);
+}
+
+pub fn extract_signed_i64(value: u64, offset: u32, width: u32) -> Option<i64> {
+    return sign_extend_i64(try extract_u64(value, offset, width), width);
+}
+
+pub fn insert_u64(target: u64, field: u64, offset: u32, width: u32) -> Option<u64> {
+    if offset > WORD_BITS_U64 || width > WORD_BITS_U64 - offset {
+        return Option.None();
+    }
+    if width == 0 {
+        return Option.Some(target);
+    }
+    const mask = try mask_u64(width);
+    const cleared = target & (ALL_BITS_U64 ^ (mask << offset));
+    return Option.Some(cleared | ((field & mask) << offset));
+}
+
+pub struct BitSet64 {
+    bits: u64,
+}
+
+impl BitSet64 {
+    pub fn new() -> BitSet64 {
+        return BitSet64.from_raw(0);
+    }
+
+    pub fn from_raw(bits: u64) -> BitSet64 {
+        return BitSet64 { bits };
+    }
+
+    pub fn raw(self: &Self) -> u64 {
+        return (*self).bits;
+    }
+
+    pub fn test(self: &Self, bit: u32) -> bool {
+        return bit < WORD_BITS_U64 && (self.raw() & bit_mask(bit)) != 0;
+    }
+
+    pub fn set(self: &mut Self, bit: u32) -> bool {
+        if bit >= WORD_BITS_U64 {
+            return false;
+        }
+        (*self).bits = self.raw() | bit_mask(bit);
+        return true;
+    }
+
+    pub fn clear(self: &mut Self, bit: u32) -> bool {
+        if bit >= WORD_BITS_U64 {
+            return false;
+        }
+        (*self).bits = self.raw() & (ALL_BITS_U64 ^ bit_mask(bit));
+        return true;
+    }
+
+    pub fn toggle(self: &mut Self, bit: u32) -> bool {
+        if bit >= WORD_BITS_U64 {
+            return false;
+        }
+        (*self).bits = self.raw() ^ bit_mask(bit);
+        return true;
+    }
+
+    pub fn clear_all(self: &mut Self) -> void {
+        (*self).bits = 0;
+    }
+
+    pub fn count_ones(self: &Self) -> u32 {
+        return core.num.count_ones(self.raw());
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return self.raw() == 0;
+    }
+
+    pub fn first_set(self: &Self) -> Option<u32> {
+        return first_one(self.raw());
+    }
+
+    pub fn first_clear(self: &Self) -> Option<u32> {
+        return first_one(ALL_BITS_U64 ^ self.raw());
+    }
+
+    pub fn union_with(self: &mut Self, other: BitSet64) -> void {
+        (*self).bits = self.raw() | other.raw();
+    }
+
+    pub fn intersect_with(self: &mut Self, other: BitSet64) -> void {
+        (*self).bits = self.raw() & other.raw();
+    }
+}
+
+fn bit_mask(bit: u32) -> u64 {
+    const one: u64 = 1;
+    return one << bit;
+}
+
+fn first_one(word: u64) -> Option<u32> {
+    if word == 0 {
+        return Option.None();
+    }
+    return Option.Some(core.num.trailing_zeros(word));
+}
+
+fn word_count(bit_len: usize) -> usize {
+    const full_words = bit_len / BITSET_WORD_BITS;
+    if bit_len % BITSET_WORD_BITS == 0 {
+        return full_words;
+    }
+    return full_words + 1;
+}
+
+fn word_bit(bit: usize) -> u32 {
+    return core.num.assert_exact(u32, bit % BITSET_WORD_BITS);
+}
+
+pub struct BitSet<'a> {
+    words: SliceMut<'a,
+    u64>,
+    bit_len: usize,
+}
+
+impl BitSet {
+    pub fn new<'a>(words: SliceMut<'a, u64>, bit_len: usize) -> Option<BitSet<'a>> {
+        const needed = word_count(bit_len);
+        if core.mem.len(words) < needed {
+            return Option.None();
+        }
+        var set = BitSet { words: move words, bit_len };
+        const trailing = word_bit(bit_len);
+        if trailing != 0 {
+            const valid_bits = try mask_u64(trailing);
+            set.words[needed - 1] = set.words[needed - 1] & valid_bits;
+        }
+        return Option.Some(move set);
+    }
+
+    pub fn len(self: &Self) -> usize {
+        return (*self).bit_len;
+    }
+
+    pub fn test(self: &Self, bit: usize) -> bool {
+        return bit < self.len() && ((*self).words[bit / BITSET_WORD_BITS] & bit_mask(word_bit(bit))) != 0;
+    }
+
+    pub fn set(self: &mut Self, bit: usize) -> bool {
+        if bit >= self.len() {
+            return false;
+        }
+        const word = bit / BITSET_WORD_BITS;
+        (*self).words[word] = (*self).words[word] | bit_mask(word_bit(bit));
+        return true;
+    }
+
+    pub fn clear(self: &mut Self, bit: usize) -> bool {
+        if bit >= self.len() {
+            return false;
+        }
+        const word = bit / BITSET_WORD_BITS;
+        (*self).words[word] = (*self).words[word] & (ALL_BITS_U64 ^ bit_mask(word_bit(bit)));
+        return true;
+    }
+
+    pub fn toggle(self: &mut Self, bit: usize) -> bool {
+        if bit >= self.len() {
+            return false;
+        }
+        const word = bit / BITSET_WORD_BITS;
+        (*self).words[word] = (*self).words[word] ^ bit_mask(word_bit(bit));
+        return true;
+    }
+
+    pub fn clear_all(self: &mut Self) -> void {
+        for word in 0..word_count(self.len()) {
+            (*self).words[word] = 0;
+        }
+    }
+
+    pub fn count_ones(self: &Self) -> usize {
+        var total: usize = 0;
+        for word in 0..word_count(self.len()) {
+            total = total + core.num.assert_exact(usize, core.num.count_ones((*self).words[word]));
+        }
+        return total;
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return match self.first_set() {
+            Option.Some(bit) => false,
+            Option.None => true,
+        };
+    }
+
+    pub fn first_set(self: &Self) -> Option<usize> {
+        return self.first_matching_bit(BitValue.Set);
+    }
+
+    pub fn first_clear(self: &Self) -> Option<usize> {
+        return self.first_matching_bit(BitValue.Clear);
+    }
+
+    fn first_matching_bit(self: &Self, value: BitValue) -> Option<usize> {
+        for word in 0..word_count(self.len()) {
+            const stored = (*self).words[word];
+            const candidates = match value {
+                BitValue.Set => stored,
+                BitValue.Clear => ALL_BITS_U64 ^ stored,
+            };
+            if candidates != 0 {
+                const first = core.num.assert_exact(usize, core.num.trailing_zeros(candidates));
+                const bit = word * BITSET_WORD_BITS + first;
+                if bit < self.len() {
+                    return Option.Some(bit);
+                }
+                return Option.None();
+            }
+        }
+        return Option.None();
+    }
+}
+
+enum BitValue {
+    Set,
+    Clear,
+}

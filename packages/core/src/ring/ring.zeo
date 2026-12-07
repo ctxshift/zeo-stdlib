@@ -1,0 +1,409 @@
+use core;
+use binary;
+use bits;
+
+// Half the u32 cursor space bounds the distance between wrapping SPSC cursors.
+const MAX_CAPACITY: u32 = 0x8000_0000;
+// Frame lengths are encoded as little-endian u32 values, so each header takes four bytes.
+const FRAME_HEADER_BYTES: usize = 4;
+// Eight bytes is the smallest power of two that leaves room for payload after the header.
+const MIN_FRAME_CAPACITY: usize = 8;
+
+pub derive(Eq) enum RingError {
+    InvalidCapacity,
+    Full,
+    Empty,
+    InsufficientCapacity,
+    FrameTooLarge,
+}
+
+pub struct SpscIndex {
+    head: AtomicU32,
+    tail: AtomicU32,
+    capacity: u32,
+    mask: u32,
+}
+
+impl SpscIndex {
+    pub fn new(capacity: usize) -> Result<SpscIndex,
+    RingError> {
+        return match core.num.exact(u32, capacity) {
+            Option.Some(slots) => {
+                if slots <= MAX_CAPACITY && bits.is_power_of_two_u32(slots) {
+                    Result.Ok(SpscIndex.new_at(slots, 0))
+                } else {
+                    Result.Err(RingError.InvalidCapacity)
+                }
+            }
+            Option.None => Result.Err(RingError.InvalidCapacity),
+        };
+    }
+
+    fn new_at(capacity: u32, initial: u32) -> SpscIndex {
+        return SpscIndex {
+            head: core.atomic.u32(initial),
+            tail: core.atomic.u32(initial),
+            capacity,
+            mask: capacity - 1,
+        };
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return core.num.assert_exact(usize, (*self).capacity);
+    }
+
+    pub fn len(self: &Self) -> usize {
+        // An observer can sample across both owners' updates. Retry an inconsistent pair.
+        var used = self.used();
+        while used >(*self).capacity {
+            used = self.used();
+        }
+        return core.num.assert_exact(usize, used);
+    }
+
+    fn used(self: &Self) -> u32 {
+        const tail = self.tail();
+        return core.num.wrapping_sub(self.head(), tail);
+    }
+
+    pub fn free(self: &Self) -> usize {
+        return self.capacity() - self.len();
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return self.len() == 0;
+    }
+
+    pub fn is_full(self: &Self) -> bool {
+        return self.len() == self.capacity();
+    }
+
+    pub fn head(self: &Self) -> u32 {
+        return core.atomic.load(&(*self).head, Ordering.Acquire);
+    }
+
+    pub fn tail(self: &Self) -> u32 {
+        return core.atomic.load(&(*self).tail, Ordering.Acquire);
+    }
+
+    pub fn slot(self: &Self, cursor: u32) -> usize {
+        return core.num.assert_exact(usize, cursor & (*self).mask);
+    }
+
+    // The producer calls this after writing count slots, with count bounded by free().
+    pub fn commit_write(self: &Self, count: u32) -> void {
+        const head = core.num.wrapping_add(self.head(), count);
+        core.atomic.store(&(*self).head, head, Ordering.Release);
+    }
+
+    // The consumer calls this after reading count slots, with count bounded by len().
+    pub fn consume_read(self: &Self, count: u32) -> void {
+        const tail = core.num.wrapping_add(self.tail(), count);
+        core.atomic.store(&(*self).tail, tail, Ordering.Release);
+    }
+
+    pub fn reset(self: &mut Self) -> void {
+        core.atomic.store(&(*self).head, 0, Ordering.Release);
+        core.atomic.store(&(*self).tail, 0, Ordering.Release);
+    }
+}
+
+fn smaller(left: usize, right: usize) -> usize {
+    if left < right {
+        return left;
+    }
+    return right;
+}
+
+fn advance(cursor: u32, count: usize) -> u32 {
+    return core.num.wrapping_add(cursor, core.num.assert_exact(u32, count));
+}
+
+pub struct ByteRing<'a> {
+    storage: SliceMut<'a>,
+    index: SpscIndex,
+}
+
+impl ByteRing {
+    pub fn new<'a>(storage: SliceMut<'a>) -> Result<ByteRing<'a>,
+    RingError> {
+        const index = try SpscIndex.new(core.mem.len(storage));
+        return Result.Ok(ByteRing { storage: move storage, index: move index });
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return (*self).index.capacity();
+    }
+
+    pub fn len(self: &Self) -> usize {
+        return (*self).index.len();
+    }
+
+    pub fn free(self: &Self) -> usize {
+        return (*self).index.free();
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return (*self).index.is_empty();
+    }
+
+    pub fn is_full(self: &Self) -> bool {
+        return (*self).index.is_full();
+    }
+
+    pub fn clear(self: &mut Self) -> void {
+        (*self).index.reset();
+    }
+
+    pub fn push_byte(self: &mut Self, byte: u8) -> Result<void,
+    RingError> {
+        if self.is_full() {
+            return Result.Err(RingError.Full);
+        }
+        const slot = (*self).index.slot((*self).index.head());
+        (*self).storage[slot] = byte;
+        (*self).index.commit_write(1);
+        return Result.Ok();
+    }
+
+    pub fn pop_byte(self: &mut Self) -> Option<u8> {
+        if self.is_empty() {
+            return Option.None();
+        }
+        const slot = (*self).index.slot((*self).index.tail());
+        const byte = (*self).storage[slot];
+        (*self).index.consume_read(1);
+        return Option.Some(byte);
+    }
+
+    pub fn write(self: &mut Self, src: Slice) -> usize {
+        const count = smaller(self.free(), core.mem.len(src));
+        self.append(core.mem.subslice(src, 0, count));
+        return count;
+    }
+
+    pub fn write_all(self: &mut Self, src: Slice) -> Result<void,
+    RingError> {
+        if core.mem.len(src) > self.free() {
+            return Result.Err(RingError.Full);
+        }
+        self.append(src);
+        return Result.Ok();
+    }
+
+    fn append(self: &mut Self, src: Slice) -> void {
+        const head = (*self).index.head();
+        self.copy_in(head, src);
+        (*self).index.commit_write(core.num.assert_exact(u32, core.mem.len(src)));
+    }
+
+    pub fn read(self: &mut Self, dst: SliceMut) -> usize {
+        const count = self.peek(move dst);
+        (*self).index.consume_read(core.num.assert_exact(u32, count));
+        return count;
+    }
+
+    pub fn peek(self: &Self, dst: SliceMut) -> usize {
+        const count = smaller(self.len(), core.mem.len(dst));
+        const output = core.mem.subslice_mut(move dst, 0, count);
+        self.copy_out((*self).index.tail(), move output);
+        return count;
+    }
+
+    pub fn skip(self: &mut Self, count: usize) -> usize {
+        const skipped = smaller(self.len(), count);
+        (*self).index.consume_read(core.num.assert_exact(u32, skipped));
+        return skipped;
+    }
+
+    fn copy_in(self: &mut Self, cursor: u32, src: Slice) -> void {
+        const start = (*self).index.slot(cursor);
+        const count = core.mem.len(src);
+        const first = smaller(count, self.capacity() - start);
+        {
+            const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).storage), start, first);
+            core.mem.copy(move output, core.mem.subslice(src, 0, first));
+        }
+        if first < count {
+            const rest = count - first;
+            const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).storage), 0, rest);
+            core.mem.copy(move output, core.mem.subslice(src, first, rest));
+        }
+    }
+
+    fn copy_out(self: &Self, cursor: u32, dst: SliceMut) -> void {
+        var destination = move dst;
+        const start = (*self).index.slot(cursor);
+        const count = core.mem.len(destination);
+        const first = smaller(count, self.capacity() - start);
+        const bytes = core.mem.slice_as_const(&(*self).storage);
+        {
+            const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut destination), 0, first);
+            core.mem.copy(move output, core.mem.subslice(bytes, start, first));
+        }
+        if first < count {
+            const rest = count - first;
+            const output = core.mem.subslice_mut(move destination, first, rest);
+            core.mem.copy(move output, core.mem.subslice(bytes, 0, rest));
+        }
+    }
+}
+
+pub struct FrameRing<'a> {
+    ring: ByteRing<'a>,
+}
+
+impl FrameRing {
+    pub fn new<'a>(storage: SliceMut<'a>) -> Result<FrameRing<'a>,
+    RingError> {
+        if core.mem.len(storage) < MIN_FRAME_CAPACITY {
+            return Result.Err(RingError.InvalidCapacity);
+        }
+        const ring = try ByteRing::<'a>.new(move storage);
+        return Result.Ok(FrameRing { ring: move ring });
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return (*self).ring.capacity();
+    }
+
+    pub fn len(self: &Self) -> usize {
+        return (*self).ring.len();
+    }
+
+    pub fn free(self: &Self) -> usize {
+        return (*self).ring.free();
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return (*self).ring.is_empty();
+    }
+
+    pub fn clear(self: &mut Self) -> void {
+        (*self).ring.clear();
+    }
+
+    pub fn max_frame_payload(self: &Self) -> usize {
+        return self.capacity() - FRAME_HEADER_BYTES;
+    }
+
+    pub fn try_push(self: &mut Self, payload: Slice) -> Result<void,
+    RingError> {
+        const payload_len = core.mem.len(payload);
+        if payload_len > self.max_frame_payload() {
+            return Result.Err(RingError.FrameTooLarge);
+        }
+        const frame_len = FRAME_HEADER_BYTES + payload_len;
+        if frame_len > self.free() {
+            return Result.Err(RingError.Full);
+        }
+
+        var header: [u8; FRAME_HEADER_BYTES] = [0; FRAME_HEADER_BYTES];
+        match binary.write_u32_le(
+            core.mem.slice_mut_from_array(&mut header),
+            core.num.assert_exact(u32, payload_len),
+        ) {
+            Result.Ok(written) => {
+            }
+            Result.Err(error) => { return Result.Err(RingError.InsufficientCapacity); }
+        }
+        const ring = &mut (*self).ring;
+        const head = (*ring).index.head();
+        ring.copy_in(head, core.mem.slice_from_array(&header));
+        ring.copy_in(advance(head, FRAME_HEADER_BYTES), payload);
+        (*ring).index.commit_write(core.num.assert_exact(u32, frame_len));
+        return Result.Ok();
+    }
+
+    pub fn next_frame_len(self: &Self) -> Option<usize> {
+        var header: [u8; FRAME_HEADER_BYTES] = [0; FRAME_HEADER_BYTES];
+        if (*self).ring.peek(core.mem.slice_mut_from_array(&mut header)) != FRAME_HEADER_BYTES {
+            return Option.None();
+        }
+        return match binary.read_u32_le(core.mem.slice_from_array(&header)) {
+            Result.Ok(payload_len) => Option.Some(core.num.assert_exact(usize, payload_len)),
+            Result.Err(error) => Option.None(),
+        };
+    }
+
+    pub fn try_pop(self: &mut Self, dst: SliceMut) -> Result<Option<usize>,
+    RingError> {
+        const payload_len = match self.next_frame_len() {
+            Option.Some(count) => count,
+            Option.None => { return Result.Ok(Option.None()); }
+        };
+        if core.mem.len(dst) < payload_len {
+            return Result.Err(RingError.InsufficientCapacity);
+        }
+        const ring = &mut (*self).ring;
+        const tail = (*ring).index.tail();
+        const output = core.mem.subslice_mut(move dst, 0, payload_len);
+        ring.copy_out(advance(tail, FRAME_HEADER_BYTES), move output);
+        (*ring).index.consume_read(core.num.assert_exact(u32, FRAME_HEADER_BYTES + payload_len));
+        return Result.Ok(Option.Some(payload_len));
+    }
+}
+
+pub struct Ring<'a, T: Copy> {
+    storage: SliceMut<'a,
+    T>,
+    index: SpscIndex,
+}
+
+impl<'a, T: Copy> Ring<'a, T> {
+    pub fn new(storage: SliceMut<'a, T>) -> Result<Ring<'a,
+    T>,
+    RingError> {
+        const index = try SpscIndex.new(core.mem.len(storage));
+        return Result.Ok(Ring::<T> { storage: move storage, index: move index });
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return (*self).index.capacity();
+    }
+
+    pub fn len(self: &Self) -> usize {
+        return (*self).index.len();
+    }
+
+    pub fn free(self: &Self) -> usize {
+        return (*self).index.free();
+    }
+
+    pub fn is_empty(self: &Self) -> bool {
+        return (*self).index.is_empty();
+    }
+
+    pub fn is_full(self: &Self) -> bool {
+        return (*self).index.is_full();
+    }
+
+    pub fn clear(self: &mut Self) -> void {
+        (*self).index.reset();
+    }
+
+    pub fn push(self: &mut Self, item: T) -> Result<void,
+    RingError> {
+        if self.is_full() {
+            return Result.Err(RingError.Full);
+        }
+        const slot = (*self).index.slot((*self).index.head());
+        (*self).storage[slot] = item;
+        (*self).index.commit_write(1);
+        return Result.Ok();
+    }
+
+    pub fn pop(self: &mut Self) -> Option<T> {
+        const item = try self.peek();
+        (*self).index.consume_read(1);
+        return Option.Some(item);
+    }
+
+    pub fn peek(self: &Self) -> Option<T> {
+        if self.is_empty() {
+            return Option.None();
+        }
+        const slot = (*self).index.slot((*self).index.tail());
+        return Option.Some((*self).storage[slot]);
+    }
+}

@@ -9,6 +9,15 @@ const RENDER_FAILURE: i32 = 8;
 // A binary frame failure has its own exit code in the shared runner.
 const BINARY_FAILURE: i32 = 9;
 
+// The bits status identifies bit arithmetic or bitset failures in Node.
+const BITS_FAILURE: i32 = 10;
+// The frame-ring status identifies wire-format and wrap failures separately from typed items.
+const FRAME_RING_FAILURE: i32 = 11;
+// The typed-ring status identifies FIFO failures in the u32 specialization.
+const TYPED_RING_FAILURE: i32 = 12;
+// The byte-ring status identifies wrapped bulk-copy failures.
+const BYTE_RING_FAILURE: i32 = 13;
+
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
         return 1;
@@ -42,6 +51,26 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return BINARY_FAILURE; }
+    }
+    match checks.bit_operations() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return BITS_FAILURE; }
+    }
+    match checks.byte_ring_round_trip() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return BYTE_RING_FAILURE; }
+    }
+    match checks.frame_ring_round_trip() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return FRAME_RING_FAILURE; }
+    }
+    match checks.typed_ring_round_trip() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return TYPED_RING_FAILURE; }
     }
     return 0;
 }

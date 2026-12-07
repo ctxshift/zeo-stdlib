@@ -1,6 +1,7 @@
 use core;
 use ascii;
 use bytes;
+use testing;
 
 fn check_helpers() -> Result<bool, TextError> {
     if !(ascii.is_digit(b'0') && ascii.is_digit(b'9')) {

@@ -8,8 +8,8 @@ scheduler, or prebuilt native library.
 
 ## Freestanding direct Wasm
 
-Zeo 0.3.2 builds `core.ascii`, `core.binary`, `core.bytes`, `core.text`, `core.path`,
-`core.url`, `core.time`, and `core.testing` for `wasm32-freestanding` and
+Zeo 0.3.2 builds `core.ascii`, `core.binary`, `core.bits`, `core.bytes`, `core.ring`,
+`core.text`, `core.path`, `core.url`, `core.time`, and `core.testing` for `wasm32-freestanding` and
 `wasm64-freestanding` using `--backend direct-wasm`. These operations use Zeo
 source, caller storage where needed, and zero heap allocation. A consumer with
 these imports can emit a relocatable Wasm object with `--emit-object` or build a
@@ -98,6 +98,71 @@ The `patch_u32_le`, `patch_u32_be`, `patch_u64_le`, and `patch_u64_be` methods
 replace bytes within the written prefix. They work even after an append has
 overflowed. A range outside the written prefix returns `WriteError.InvalidOffset`
 and leaves both the bytes and writer state unchanged.
+
+## Bit arithmetic and bitsets
+
+Import `use core.bits;` for power-of-two and alignment operations. The
+`is_power_of_two_*`, `next_power_of_two_*`, `is_aligned_*`, `align_down_*`,
+and `align_up_*` functions have `u32`, `u64`, and `usize` variants.
+`next_power_of_two_*` rounds up inclusively, maps zero to one, and returns
+`None` if the next power is out of range. Alignment requires a nonzero power
+of two. An invalid alignment yields `false` from `is_aligned_*` and `None`
+from either rounding function. `align_up_*` also returns `None` on overflow.
+
+`mask_u32` and `mask_u64` set the given number of low bits. `extract_u32`
+and `extract_u64` read a field at a least-significant-bit offset. The
+`extract_signed_i32` and `extract_signed_i64` variants sign-extend the field,
+as do `sign_extend_i32` and `sign_extend_i64` for fields at offset zero.
+`insert_u32` and `insert_u64` replace the field using the low bits of the
+supplied value. A field must fit the word. Zero-width fields read as zero and
+leave the target unchanged on insertion, even at the end of the word.
+
+`BitSet64.new()` starts with a zeroed word. `from_raw` and `raw` convert
+between a set and its word. `BitSet::<'_>.new(words, bit_len)` takes a mutable
+slice of `u64` words and returns `None` if the backing is too short. It
+preserves valid bits and clears padding in the last used word. Spare words
+beyond the requested length are left untouched.
+
+Both sets provide `test`, `set`, `clear`, `toggle`, `clear_all`,
+`count_ones`, `is_empty`, `first_set`, and `first_clear`. The indexed
+mutation methods return `true` for a valid index. Reads and mutations return
+`false` for an out-of-range index. Searches return an optional index within
+the set's length. `BitSet64` also provides `union_with` and
+`intersect_with`.
+
+## Caller-backed rings
+
+Import `use core.ring;` for fixed-capacity FIFO queues. Constructors take
+an exclusive slice of initialized storage. Capacity must be a power of two
+from one to 2³¹ slots. `FrameRing` requires at least eight byte slots. Invalid
+capacities return `RingError.InvalidCapacity`. The queues start empty, and
+`clear` discards queued entries and reuses all backing slots.
+
+- `ByteRing::<'_>.new(bytes)` takes a mutable byte slice. `push_byte` returns
+  `Full` when the ring is full, and `pop_byte` returns `None` when it is empty.
+  `write`, `read`, `peek`, and `skip` return the number of bytes transferred
+  or skipped. `peek` preserves the read position. `write_all` either appends
+  the entire slice or returns `Full` with no bytes written.
+- `FrameRing::<'_>.new(bytes)` stores each payload after a four-byte
+  little-endian length. `len` and `free` report bytes, including frame headers.
+  `max_frame_payload` is capacity minus four. `try_push` returns `FrameTooLarge`
+  for a payload above that limit and `Full` when a frame that fits the ring
+  exceeds its current free space. `next_frame_len` peeks at the next payload
+  length. `try_pop` returns `Ok(None)` for an empty ring and `Ok(Some(length))`
+  for a frame, including a zero-length payload. `InsufficientCapacity` preserves
+  the queued frame and the contents of the destination.
+- `Ring::<'_, T>.new(slots)` takes a mutable typed slice of copyable values.
+  `push` returns `Full` when every slot is occupied. `pop` and `peek` return
+  an optional value, and `peek` preserves the read position.
+
+`SpscIndex` is the cursor primitive for a single producer and a single
+consumer. The producer uses `head` and `slot` to locate free slots and
+publishes at most `free()` slots with `commit_write`. The consumer uses
+`tail` and `slot` to locate ready slots and releases at most `len()` slots
+with `consume_read`. The cursors wrap as `u32` values. Their atomic loads
+and stores use acquire and release ordering. A frame publishes or consumes
+its header and payload together. The queue wrappers require exclusive
+borrows for mutations, and `SpscIndex.reset` also requires exclusive access.
 
 ## UTF-8 text operations
 

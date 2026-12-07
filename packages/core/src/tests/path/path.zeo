@@ -1,6 +1,7 @@
 use core;
 use path as paths;
 use bytes;
+use testing;
 
 fn check_path_components() -> Result<bool, TextError> {
     const path = "/foo/bar.txt/";

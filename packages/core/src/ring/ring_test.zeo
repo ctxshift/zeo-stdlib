@@ -1,0 +1,276 @@
+use core;
+use testing;
+
+// Eight slots allow both segments of a wrapped transfer to have multiple bytes.
+const WRAP_CAPACITY: usize = 8;
+// Three is not a power of two, so it exercises constructor rejection.
+const NON_POWER_OF_TWO: usize = 3;
+// Four slots advance this cursor to zero and force wrap with one full-capacity cycle.
+const NEAR_WRAP: u32 = 0xffff_fffc;
+// The maximum cursor verifies that wrapping stops at zero instead of trapping.
+const LAST_CURSOR: u32 = 0xffff_ffff;
+// Two typed slots are enough to fill the queue and reuse an occupied slot after pop.
+const TYPED_CAPACITY: usize = 2;
+// Room to spot an accidental write beyond the frame or byte read length.
+const OUTPUT_SENTINEL: u8 = b'?';
+
+fn ring_error_code(error: RingError) -> i32 {
+    return 1;
+}
+
+fn expect_spsc_capacity_error(capacity: usize) -> Result<void, i32> {
+    return testing.expect(match SpscIndex.new(capacity) {
+        Result.Ok(index) => false,
+        Result.Err(error) => error == RingError.InvalidCapacity,
+    });
+}
+
+fn expect_byte(value: Option<u8>, expected: u8) -> Result<void, i32> {
+    return testing.expect(match value {
+        Option.Some(byte) => byte == expected,
+        Option.None => false,
+    });
+}
+
+fn expect_frame_len(value: Option<usize>, expected: usize) -> Result<void, i32> {
+    return testing.expect(match value {
+        Option.Some(length) => length == expected,
+        Option.None => false,
+    });
+}
+
+test "SPSC capacity requires a nonzero power of two up to half the cursor range" {
+    try expect_spsc_capacity_error(0);
+    try expect_spsc_capacity_error(NON_POWER_OF_TWO);
+    const max = core.num.assert_exact(usize, MAX_CAPACITY);
+    try expect_spsc_capacity_error(max + 1);
+    const minimum = try SpscIndex.new(1).map_err(ring_error_code);
+    try testing.expect_eq_usize(1, minimum.capacity());
+    const maximum = try SpscIndex.new(max).map_err(ring_error_code);
+    try testing.expect_eq_usize(max, maximum.free());
+    try testing.expect_eq_usize(max - 1, maximum.slot(LAST_CURSOR));
+}
+
+test "SPSC cursors wrap independently and recover all slots after drain" {
+    const capacity = core.num.assert_exact(u32, WRAP_CAPACITY);
+    var index = SpscIndex.new_at(capacity, NEAR_WRAP);
+    try testing.expect(index.is_empty());
+    try testing.expect_eq_u32(NEAR_WRAP, index.head());
+    try testing.expect_eq_u32(NEAR_WRAP, index.tail());
+    try testing.expect_eq_usize(4, index.slot(index.head()));
+    index.commit_write(3);
+    try testing.expect_eq_u32(LAST_CURSOR, index.head());
+    try testing.expect_eq_usize(3, index.len());
+    index.commit_write(1);
+    try testing.expect_eq_u32(0, index.head());
+    try testing.expect_eq_usize(0, index.slot(index.head()));
+    try testing.expect_eq_usize(4, index.free());
+    index.commit_write(4);
+    try testing.expect(index.is_full());
+
+    index.consume_read(3);
+    try testing.expect_eq_u32(LAST_CURSOR, index.tail());
+    try testing.expect_eq_usize(5, index.len());
+    index.consume_read(1);
+    try testing.expect_eq_u32(0, index.tail());
+    try testing.expect_eq_usize(4, index.len());
+    index.consume_read(4);
+    try testing.expect(index.is_empty());
+    try testing.expect_eq_usize(WRAP_CAPACITY, index.free());
+    index.reset();
+    try testing.expect_eq_u32(0, index.head());
+    try testing.expect_eq_u32(0, index.tail());
+}
+
+test "byte rings reject invalid capacity and use all slots at capacity one" {
+    var invalid: [u8; NON_POWER_OF_TWO] = [0; NON_POWER_OF_TWO];
+    try testing.expect(match ByteRing::<'_>.new(core.mem.slice_mut_from_array(&mut invalid)) {
+        Result.Ok(queue) => false,
+        Result.Err(error) => error == RingError.InvalidCapacity,
+    });
+    var storage: [u8; 1] = [0; 1];
+    var queue = try ByteRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_error_code);
+    try testing.expect_eq_usize(1, queue.capacity());
+    try testing.expect(queue.is_empty());
+    try queue.push_byte(b'a').map_err(ring_error_code);
+    try testing.expect(queue.is_full());
+    try testing.expect(match queue.push_byte(b'b') {
+        Result.Ok => false,
+        Result.Err(error) => error == RingError.Full,
+    });
+    try expect_byte(queue.pop_byte(), b'a');
+    try testing.expect(match queue.pop_byte() {
+        Option.Some(byte) => false,
+        Option.None => true,
+    });
+    try queue.push_byte(b'b').map_err(ring_error_code);
+    queue.clear();
+    try testing.expect(queue.is_empty());
+    try testing.expect_eq_usize(1, queue.free());
+}
+
+test "byte ring transfers a wrapped range and preserves data on rejected writes" {
+    var storage: [u8; WRAP_CAPACITY] = [0; WRAP_CAPACITY];
+    var queue = try ByteRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_error_code);
+    try queue.write_all(b"abcde").map_err(ring_error_code);
+    try testing.expect_eq_usize(4, queue.skip(4));
+    try queue.write_all(b"fghi").map_err(ring_error_code);
+    try testing.expect_eq_usize(5, queue.len());
+    try testing.expect_eq_usize(3, queue.free());
+    try testing.expect(match queue.write_all(b"JKLM") {
+        Result.Ok => false,
+        Result.Err(error) => error == RingError.Full,
+    });
+    try testing.expect_eq_usize(5, queue.len());
+
+    var output: [u8; WRAP_CAPACITY] = [OUTPUT_SENTINEL; WRAP_CAPACITY];
+    try testing.expect_eq_usize(5, queue.peek(core.mem.slice_mut_from_array(&mut output)));
+    try testing.expect_eq_bytes(b"efghi???", core.mem.slice_from_array(&output));
+    try testing.expect_eq_usize(5, queue.len());
+
+    try testing.expect_eq_usize(3, queue.write(b"JKLM"));
+    try testing.expect(queue.is_full());
+    try queue.write_all(b"").map_err(ring_error_code);
+    try testing.expect_eq_usize(0, queue.write(b"Z"));
+    try testing.expect_eq_usize(WRAP_CAPACITY, queue.read(core.mem.slice_mut_from_array(&mut output)));
+    try testing.expect_eq_bytes(b"efghiJKL", core.mem.slice_from_array(&output));
+    try testing.expect_eq_usize(0, queue.read(core.mem.slice_mut_from_array(&mut output)));
+    try testing.expect_eq_usize(0, queue.skip(WRAP_CAPACITY));
+    try queue.write_all(b"ab").map_err(ring_error_code);
+    try testing.expect_eq_usize(2, queue.skip(WRAP_CAPACITY));
+    try testing.expect(queue.is_empty());
+}
+
+test "frame ring wraps the little-endian header and preserves a short-destination frame" {
+    var storage: [u8; WRAP_CAPACITY] = [OUTPUT_SENTINEL; WRAP_CAPACITY];
+    {
+        var queue = try FrameRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_error_code);
+        try testing.expect_eq_usize(WRAP_CAPACITY, queue.capacity());
+        try testing.expect_eq_usize(WRAP_CAPACITY - FRAME_HEADER_BYTES, queue.max_frame_payload());
+        try queue.try_push(b"ab").map_err(ring_error_code);
+        var output: [u8; WRAP_CAPACITY] = [OUTPUT_SENTINEL; WRAP_CAPACITY];
+        try expect_frame_len(
+            try queue.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_error_code),
+            2,
+        );
+        try testing.expect_eq_bytes(b"ab??????", core.mem.slice_from_array(&output));
+
+        try queue.try_push(b"cde").map_err(ring_error_code);
+        try testing.expect_eq_usize(7, queue.len());
+        try testing.expect_eq_usize(1, queue.free());
+        try expect_frame_len(queue.next_frame_len(), 3);
+        try testing.expect(match queue.try_push(b"hello") {
+            Result.Ok => false,
+            Result.Err(error) => error == RingError.FrameTooLarge,
+        });
+        try testing.expect(match queue.try_push(b"") {
+            Result.Ok => false,
+            Result.Err(error) => error == RingError.Full,
+        });
+        var short: [u8; 2] = [OUTPUT_SENTINEL; 2];
+        try testing.expect(match queue.try_pop(core.mem.slice_mut_from_array(&mut short)) {
+            Result.Ok(value) => false,
+            Result.Err(error) => error == RingError.InsufficientCapacity,
+        });
+        try testing.expect_eq_bytes(b"??", core.mem.slice_from_array(&short));
+        try testing.expect_eq_usize(7, queue.len());
+        try expect_frame_len(queue.next_frame_len(), 3);
+        try expect_frame_len(
+            try queue.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_error_code),
+            3,
+        );
+        try testing.expect_eq_bytes(b"cde?????", core.mem.slice_from_array(&output));
+        try testing.expect(queue.is_empty());
+    }
+    try testing.expect_eq_bytes(b"\0\0cdeb\x03\0", core.mem.slice_from_array(&storage));
+}
+
+test "frame ring wraps payloads and distinguishes zero-length frames from empty queues" {
+    var too_small: [u8; FRAME_HEADER_BYTES] = [0; FRAME_HEADER_BYTES];
+    try testing.expect(match FrameRing::<'_>.new(core.mem.slice_mut_from_array(&mut too_small)) {
+        Result.Ok(queue) => false,
+        Result.Err(error) => error == RingError.InvalidCapacity,
+    });
+    var storage: [u8; WRAP_CAPACITY] = [0; WRAP_CAPACITY];
+    var queue = try FrameRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_error_code);
+    var output: [u8; WRAP_CAPACITY] = [0; WRAP_CAPACITY];
+
+    try queue.try_push(b"123").map_err(ring_error_code);
+    try expect_frame_len(
+        try queue.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_error_code),
+        3,
+    );
+    try queue.try_push(b"").map_err(ring_error_code);
+    try expect_frame_len(queue.next_frame_len(), 0);
+    const empty = core.mem.subslice_mut(core.mem.slice_mut_from_array(&mut output), 0, 0);
+    try expect_frame_len(try queue.try_pop(move empty).map_err(ring_error_code), 0);
+    try testing.expect(match queue.next_frame_len() {
+        Option.Some(length) => false,
+        Option.None => true,
+    });
+
+    try queue.try_push(b"abcd").map_err(ring_error_code);
+    try testing.expect_eq_usize(0, queue.free());
+    try expect_frame_len(
+        try queue.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_error_code),
+        4,
+    );
+    const bytes = core.mem.slice_from_array(&output);
+    try testing.expect_eq_bytes(b"abcd", core.mem.subslice(bytes, 0, 4));
+    try testing.expect(match try queue.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_error_code) {
+        Option.Some(length) => false,
+        Option.None => true,
+    });
+    // Two empty frames fit simultaneously and clear discards both.
+    try queue.try_push(b"").map_err(ring_error_code);
+    try queue.try_push(b"").map_err(ring_error_code);
+    try testing.expect_eq_usize(0, queue.free());
+    queue.clear();
+    try testing.expect(queue.is_empty());
+    try testing.expect_eq_usize(WRAP_CAPACITY, queue.free());
+}
+
+struct Item {
+    sequence: u32,
+    tag: u8,
+}
+
+fn expect_item(actual: Option<Item>, sequence: u32, tag: u8) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(item) => item.sequence == sequence && item.tag == tag,
+        Option.None => false,
+    });
+}
+
+test "typed ring reuses freed slots and copies records in FIFO order" {
+    var slots: [Item; TYPED_CAPACITY] = [Item { sequence: 0, tag: 0 }; TYPED_CAPACITY];
+    var queue = try Ring::<'_,
+    Item>.new(core.mem.slice_mut_from_array(&mut slots)).map_err(ring_error_code);
+    try testing.expect_eq_usize(TYPED_CAPACITY, queue.capacity());
+    try testing.expect_eq_usize(TYPED_CAPACITY, queue.free());
+    try testing.expect(queue.is_empty());
+    try queue.push(Item { sequence: 1, tag: b'a' }).map_err(ring_error_code);
+    try queue.push(Item { sequence: 2, tag: b'b' }).map_err(ring_error_code);
+    try testing.expect(queue.is_full());
+    try testing.expect(match queue.push(Item { sequence: 3, tag: b'c' }) {
+        Result.Ok => false,
+        Result.Err(error) => error == RingError.Full,
+    });
+    try expect_item(queue.peek(), 1, b'a');
+    try testing.expect_eq_usize(TYPED_CAPACITY, queue.len());
+    try expect_item(queue.pop(), 1, b'a');
+    try queue.push(Item { sequence: 3, tag: b'c' }).map_err(ring_error_code);
+    try expect_item(queue.pop(), 2, b'b');
+    try expect_item(queue.pop(), 3, b'c');
+    try testing.expect(match queue.pop() {
+        Option.Some(item) => false,
+        Option.None => true,
+    });
+    try queue.push(Item { sequence: 4, tag: b'd' }).map_err(ring_error_code);
+    queue.clear();
+    try testing.expect(queue.is_empty());
+    try testing.expect(match queue.peek() {
+        Option.Some(item) => false,
+        Option.None => true,
+    });
+}

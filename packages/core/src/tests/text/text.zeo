@@ -1,5 +1,6 @@
 use core;
 use text as core_text;
+use testing;
 
 const E_ACUTE_SCALAR: u32 = 233;
 

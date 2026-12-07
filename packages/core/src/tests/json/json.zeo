@@ -2,6 +2,7 @@ use core;
 use json;
 use buffer as bytes;
 use bytes as byte_ops;
+use testing;
 
 fn limits() -> json.Limits {
     return json.Limits { max_input_bytes: 256, max_depth: 8, max_nodes: 16, max_text_bytes: 128 };

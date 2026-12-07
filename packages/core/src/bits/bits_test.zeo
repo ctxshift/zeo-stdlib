@@ -1,0 +1,335 @@
+use core;
+use testing;
+
+// The top u32 bit is the largest alignable power of two without overflow.
+const HIGHEST_U32: u32 = 0x8000_0000;
+// The top u64 bit is the largest alignable power of two without overflow.
+const HIGHEST_U64: u64 = 0x8000_0000_0000_0000;
+// A two-bit tail crosses a word boundary and leaves padding to ignore.
+const PARTIAL_LENGTH: usize = 66;
+// Two required words and one spare distinguish bitset storage from caller padding.
+const BACKING_WORDS: usize = 3;
+
+fn expect_u32(actual: Option<u32>, expected: u32) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => value == expected,
+        Option.None => false,
+    });
+}
+
+fn expect_u64(actual: Option<u64>, expected: u64) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => value == expected,
+        Option.None => false,
+    });
+}
+
+fn expect_usize(actual: Option<usize>, expected: usize) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => value == expected,
+        Option.None => false,
+    });
+}
+
+fn expect_i32(actual: Option<i32>, expected: i32) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => value == expected,
+        Option.None => false,
+    });
+}
+
+fn expect_i64(actual: Option<i64>, expected: i64) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => value == expected,
+        Option.None => false,
+    });
+}
+
+fn expect_no_u32(actual: Option<u32>) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => false,
+        Option.None => true,
+    });
+}
+
+fn expect_no_u64(actual: Option<u64>) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => false,
+        Option.None => true,
+    });
+}
+
+fn expect_no_usize(actual: Option<usize>) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => false,
+        Option.None => true,
+    });
+}
+
+fn expect_no_i32(actual: Option<i32>) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => false,
+        Option.None => true,
+    });
+}
+
+fn expect_no_i64(actual: Option<i64>) -> Result<void, i32> {
+    return testing.expect(match actual {
+        Option.Some(value) => false,
+        Option.None => true,
+    });
+}
+
+test "u32 power-of-two and alignment accept the largest power and detect overflow" {
+    try testing.expect(!is_power_of_two_u32(0));
+    try testing.expect(is_power_of_two_u32(1));
+    try testing.expect(is_power_of_two_u32(HIGHEST_U32));
+    try testing.expect(!is_power_of_two_u32(ALL_BITS_U32));
+    try expect_u32(next_power_of_two_u32(0), 1);
+    try expect_u32(next_power_of_two_u32(1), 1);
+    try expect_u32(next_power_of_two_u32(3), 4);
+    try expect_u32(next_power_of_two_u32(HIGHEST_U32 - 1), HIGHEST_U32);
+    try expect_u32(next_power_of_two_u32(HIGHEST_U32), HIGHEST_U32);
+    try expect_no_u32(next_power_of_two_u32(HIGHEST_U32 + 1));
+    try expect_no_u32(next_power_of_two_u32(ALL_BITS_U32));
+    try testing.expect(is_aligned_u32(0, HIGHEST_U32));
+    try testing.expect(is_aligned_u32(HIGHEST_U32, HIGHEST_U32));
+    try testing.expect(!is_aligned_u32(ALL_BITS_U32, HIGHEST_U32));
+    try expect_u32(align_down_u32(ALL_BITS_U32, HIGHEST_U32), HIGHEST_U32);
+    try expect_u32(align_up_u32(HIGHEST_U32 - 1, HIGHEST_U32), HIGHEST_U32);
+    try expect_u32(align_up_u32(HIGHEST_U32, HIGHEST_U32), HIGHEST_U32);
+    try expect_u32(align_up_u32(ALL_BITS_U32, 1), ALL_BITS_U32);
+    try expect_no_u32(align_up_u32(ALL_BITS_U32, 2));
+    try expect_no_u32(align_up_u32(HIGHEST_U32 + 1, HIGHEST_U32));
+    try testing.expect(!is_aligned_u32(0, 0));
+    try testing.expect(!is_aligned_u32(6, 3));
+    try expect_no_u32(align_down_u32(0, 0));
+    try expect_no_u32(align_down_u32(6, 3));
+    try expect_no_u32(align_up_u32(0, 0));
+    try expect_no_u32(align_up_u32(6, 6));
+}
+
+test "u64 power-of-two and alignment accept the largest power and detect overflow" {
+    try testing.expect(!is_power_of_two_u64(0));
+    try testing.expect(is_power_of_two_u64(1));
+    try testing.expect(is_power_of_two_u64(HIGHEST_U64));
+    try testing.expect(!is_power_of_two_u64(ALL_BITS_U64));
+    try expect_u64(next_power_of_two_u64(0), 1);
+    try expect_u64(next_power_of_two_u64(1), 1);
+    try expect_u64(next_power_of_two_u64(3), 4);
+    try expect_u64(next_power_of_two_u64(HIGHEST_U64 - 1), HIGHEST_U64);
+    try expect_u64(next_power_of_two_u64(HIGHEST_U64), HIGHEST_U64);
+    try expect_no_u64(next_power_of_two_u64(HIGHEST_U64 + 1));
+    try expect_no_u64(next_power_of_two_u64(ALL_BITS_U64));
+    try testing.expect(is_aligned_u64(0, HIGHEST_U64));
+    try testing.expect(is_aligned_u64(HIGHEST_U64, HIGHEST_U64));
+    try testing.expect(!is_aligned_u64(ALL_BITS_U64, HIGHEST_U64));
+    try expect_u64(align_down_u64(ALL_BITS_U64, HIGHEST_U64), HIGHEST_U64);
+    try expect_u64(align_up_u64(HIGHEST_U64 - 1, HIGHEST_U64), HIGHEST_U64);
+    try expect_u64(align_up_u64(HIGHEST_U64, HIGHEST_U64), HIGHEST_U64);
+    try expect_u64(align_up_u64(ALL_BITS_U64, 1), ALL_BITS_U64);
+    try expect_no_u64(align_up_u64(ALL_BITS_U64, 2));
+    try expect_no_u64(align_up_u64(HIGHEST_U64 + 1, HIGHEST_U64));
+    try testing.expect(!is_aligned_u64(0, 0));
+    try testing.expect(!is_aligned_u64(6, 3));
+    try expect_no_u64(align_down_u64(0, 0));
+    try expect_no_u64(align_down_u64(6, 3));
+    try expect_no_u64(align_up_u64(0, 0));
+    try expect_no_u64(align_up_u64(6, 6));
+}
+
+test "usize power-of-two and alignment accept the largest power and detect overflow" {
+    const zero: usize = 0;
+    const max = core.num.wrapping_sub(zero, 1);
+    const highest = (max >> 1) + 1;
+    try testing.expect(!is_power_of_two_usize(0));
+    try testing.expect(is_power_of_two_usize(1));
+    try testing.expect(is_power_of_two_usize(highest));
+    try testing.expect(!is_power_of_two_usize(max));
+    try expect_usize(next_power_of_two_usize(0), 1);
+    try expect_usize(next_power_of_two_usize(1), 1);
+    try expect_usize(next_power_of_two_usize(3), 4);
+    try expect_usize(next_power_of_two_usize(highest - 1), highest);
+    try expect_usize(next_power_of_two_usize(highest), highest);
+    try expect_no_usize(next_power_of_two_usize(highest + 1));
+    try expect_no_usize(next_power_of_two_usize(max));
+    try testing.expect(is_aligned_usize(0, highest));
+    try testing.expect(is_aligned_usize(highest, highest));
+    try testing.expect(!is_aligned_usize(max, highest));
+    try expect_usize(align_down_usize(max, highest), highest);
+    try expect_usize(align_up_usize(highest - 1, highest), highest);
+    try expect_usize(align_up_usize(highest, highest), highest);
+    try expect_usize(align_up_usize(max, 1), max);
+    try expect_no_usize(align_up_usize(max, 2));
+    try expect_no_usize(align_up_usize(highest + 1, highest));
+    try testing.expect(!is_aligned_usize(0, 0));
+    try testing.expect(!is_aligned_usize(6, 3));
+    try expect_no_usize(align_down_usize(0, 0));
+    try expect_no_usize(align_down_usize(6, 3));
+    try expect_no_usize(align_up_usize(0, 0));
+    try expect_no_usize(align_up_usize(6, 6));
+}
+
+test "u32 masks and signed fields cover empty, single, and full widths" {
+    try expect_u32(mask_u32(0), 0);
+    try expect_u32(mask_u32(1), 1);
+    try expect_u32(mask_u32(31), 0x7fff_ffff);
+    try expect_u32(mask_u32(32), ALL_BITS_U32);
+    try expect_no_u32(mask_u32(33));
+    try expect_i32(sign_extend_i32(ALL_BITS_U32, 0), 0);
+    try expect_i32(sign_extend_i32(ALL_BITS_U32, 1), -1);
+    try expect_i32(sign_extend_i32(0xffff_fffa, 3), 2);
+    try expect_i32(sign_extend_i32(0xffff_fffe, 3), -2);
+    try expect_i32(sign_extend_i32(0x4000_0000, 31), -0x4000_0000);
+    try expect_i32(sign_extend_i32(HIGHEST_U32, 32), -0x7fff_ffff - 1);
+    try expect_no_i32(sign_extend_i32(0, 33));
+
+    try expect_u32(extract_u32(ALL_BITS_U32, 32, 0), 0);
+    try expect_u32(extract_u32(HIGHEST_U32, 31, 1), 1);
+    try expect_u32(extract_u32(HIGHEST_U32, 0, 32), HIGHEST_U32);
+    try expect_i32(extract_signed_i32(0xe0, 4, 4), -2);
+    try expect_i32(extract_signed_i32(HIGHEST_U32, 0, 32), -0x7fff_ffff - 1);
+    try expect_no_u32(extract_u32(0, 1, 32));
+    try expect_no_u32(extract_u32(0, ALL_BITS_U32, 0));
+    try expect_no_i32(extract_signed_i32(0, 32, 1));
+
+    try expect_u32(insert_u32(HIGHEST_U32, ALL_BITS_U32, 32, 0), HIGHEST_U32);
+    try expect_u32(insert_u32(0, ALL_BITS_U32, 31, 1), HIGHEST_U32);
+    try expect_u32(insert_u32(ALL_BITS_U32, HIGHEST_U32, 0, 32), HIGHEST_U32);
+    try expect_u32(insert_u32(0xffff, 0x50, 4, 4), 0xff0f);
+    try expect_no_u32(insert_u32(0, 0, 31, 2));
+    try expect_no_u32(insert_u32(0, 0, ALL_BITS_U32, 0));
+}
+
+test "u64 masks and fields support widths on both sides of the u32 boundary" {
+    try expect_u64(mask_u64(0), 0);
+    try expect_u64(mask_u64(1), 1);
+    try expect_u64(mask_u64(31), 0x7fff_ffff);
+    try expect_u64(mask_u64(32), 0xffff_ffff);
+    try expect_u64(mask_u64(33), 0x1_ffff_ffff);
+    try expect_u64(mask_u64(63), 0x7fff_ffff_ffff_ffff);
+    try expect_u64(mask_u64(64), ALL_BITS_U64);
+    try expect_no_u64(mask_u64(65));
+    try expect_i64(sign_extend_i64(ALL_BITS_U64, 0), 0);
+    try expect_i64(sign_extend_i64(ALL_BITS_U64, 1), -1);
+    try expect_i64(sign_extend_i64(0x8000_0000, 32), -0x8000_0000);
+    try expect_i64(sign_extend_i64(0x1_0000_0000, 33), -0x1_0000_0000);
+    try expect_i64(sign_extend_i64(0x4000_0000_0000_0000, 63), -0x4000_0000_0000_0000);
+    try expect_i64(sign_extend_i64(HIGHEST_U64, 64), -0x7fff_ffff_ffff_ffff - 1);
+    try expect_no_i64(sign_extend_i64(0, 65));
+
+    try expect_u64(extract_u64(ALL_BITS_U64, 64, 0), 0);
+    try expect_u64(extract_u64(HIGHEST_U64, 63, 1), 1);
+    try expect_u64(extract_u64(HIGHEST_U64, 31, 33), 0x1_0000_0000);
+    try expect_u64(extract_u64(HIGHEST_U64, 0, 64), HIGHEST_U64);
+    try expect_i64(extract_signed_i64(HIGHEST_U64, 31, 33), -0x1_0000_0000);
+    try expect_i64(extract_signed_i64(HIGHEST_U64, 0, 64), -0x7fff_ffff_ffff_ffff - 1);
+    try expect_no_u64(extract_u64(0, 1, 64));
+    try expect_no_u64(extract_u64(0, ALL_BITS_U32, 0));
+    try expect_no_i64(extract_signed_i64(0, 64, 1));
+
+    try expect_u64(insert_u64(HIGHEST_U64, ALL_BITS_U64, 64, 0), HIGHEST_U64);
+    try expect_u64(insert_u64(0, ALL_BITS_U64, 63, 1), HIGHEST_U64);
+    try expect_u64(insert_u64(ALL_BITS_U64, HIGHEST_U64, 0, 64), HIGHEST_U64);
+    try expect_u64(insert_u64(0, 0x3_0000_0000, 31, 33), HIGHEST_U64);
+    try expect_no_u64(insert_u64(0, 0, 63, 2));
+    try expect_no_u64(insert_u64(0, 0, ALL_BITS_U32, 0));
+}
+
+test "single-word bitset mutates valid bits and preserves its word on invalid indices" {
+    var set = BitSet64.new();
+    try testing.expect(set.is_empty());
+    try expect_no_u32(set.first_set());
+    try expect_u32(set.first_clear(), 0);
+    try testing.expect(set.set(63));
+    try testing.expect(set.test(63));
+    try expect_u32(set.first_set(), 63);
+    try testing.expect(set.toggle(0));
+    try expect_u32(set.first_clear(), 1);
+    try testing.expect(!set.test(64));
+    try testing.expect(!set.set(64));
+    try testing.expect(!set.clear(64));
+    try testing.expect(!set.toggle(ALL_BITS_U32));
+    try testing.expect_eq_u64(HIGHEST_U64 | 1, set.raw());
+    try testing.expect_eq_u32(2, set.count_ones());
+
+    set.union_with(BitSet64.from_raw(ALL_BITS_U64));
+    try testing.expect_eq_u32(64, set.count_ones());
+    try expect_no_u32(set.first_clear());
+    set.intersect_with(BitSet64.from_raw(HIGHEST_U64));
+    try testing.expect_eq_u64(HIGHEST_U64, set.raw());
+    try testing.expect(set.clear(63));
+    try testing.expect(set.is_empty());
+    try testing.expect(set.set(0));
+    set.clear_all();
+    try testing.expect_eq_u64(0, set.raw());
+}
+
+test "caller-backed bitset preserves valid bits and clears dirty tail padding" {
+    var words: [u64; BACKING_WORDS] = [0, ALL_BITS_U64, ALL_BITS_U64];
+    {
+        var set = match BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), PARTIAL_LENGTH) {
+            Option.Some(set) => move set,
+            Option.None => { return Result.Err(1); }
+        };
+        try testing.expect_eq_usize(PARTIAL_LENGTH, set.len());
+        try testing.expect_eq_usize(2, set.count_ones());
+        try expect_usize(set.first_set(), 64);
+        try expect_usize(set.first_clear(), 0);
+        try testing.expect(set.test(PARTIAL_LENGTH - 1));
+        try testing.expect(!set.test(PARTIAL_LENGTH));
+        try testing.expect(!set.set(PARTIAL_LENGTH));
+        try testing.expect(!set.clear(PARTIAL_LENGTH));
+        try testing.expect(!set.toggle(PARTIAL_LENGTH));
+        try testing.expect(set.clear(64));
+        try testing.expect(set.toggle(63));
+        try expect_usize(set.first_set(), 63);
+
+        for bit in 0..PARTIAL_LENGTH {
+            try testing.expect(set.set(bit));
+        }
+        try expect_no_usize(set.first_clear());
+        try testing.expect_eq_usize(PARTIAL_LENGTH, set.count_ones());
+        set.clear_all();
+        try testing.expect(set.is_empty());
+        try expect_no_usize(set.first_set());
+        try expect_usize(set.first_clear(), 0);
+    }
+    try testing.expect_eq_u64(0, words[0]);
+    try testing.expect_eq_u64(0, words[1]);
+    try testing.expect_eq_u64(ALL_BITS_U64, words[2]);
+}
+
+test "caller-backed bitset handles empty, exact-word, and impossible lengths" {
+    var words: [u64; 1] = [ALL_BITS_U64];
+    {
+        var empty = match BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), 0) {
+            Option.Some(set) => move set,
+            Option.None => { return Result.Err(1); }
+        };
+        try testing.expect(empty.is_empty());
+        try testing.expect_eq_usize(0, empty.count_ones());
+        try expect_no_usize(empty.first_set());
+        try expect_no_usize(empty.first_clear());
+        empty.clear_all();
+    }
+    {
+        const full = match BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), BITSET_WORD_BITS) {
+            Option.Some(set) => move set,
+            Option.None => { return Result.Err(1); }
+        };
+        try testing.expect_eq_usize(BITSET_WORD_BITS, full.count_ones());
+        try expect_no_usize(full.first_clear());
+    }
+    try testing.expect(match BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), BITSET_WORD_BITS + 1) {
+        Option.Some(set) => false,
+        Option.None => true,
+    });
+    const zero: usize = 0;
+    const max = core.num.wrapping_sub(zero, 1);
+    try testing.expect(match BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), max) {
+        Option.Some(set) => false,
+        Option.None => true,
+    });
+    try testing.expect_eq_u64(ALL_BITS_U64, words[0]);
+}

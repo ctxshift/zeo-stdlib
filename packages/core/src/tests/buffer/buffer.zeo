@@ -1,5 +1,6 @@
 use core;
 use buffer as bytes;
+use testing;
 
 fn check_buffers() -> Result<bool, AllocError> {
     var backing: [u8; 5] = [0; 5];

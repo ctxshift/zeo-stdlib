@@ -1,7 +1,9 @@
 use core;
 use core.ascii;
 use core.binary;
+use core.bits;
 use core.bytes;
+use core.ring;
 use core.text as text_ops;
 use core.path;
 use core.url;
@@ -23,12 +25,111 @@ const ASSERTION_FAILURE_CODE: i32 = 1;
 // The widest signed or unsigned decimal spelling takes 20 bytes.
 const DECIMAL_CAPACITY: usize = 20;
 
+// Two u64 words exercise a partial final bitset word across both pointer widths.
+const BITSET_WORD_COUNT: usize = 2;
+// The final word contains one valid bit, which exposes stale padding in scans.
+const BITSET_LENGTH: usize = 65;
+// Eight bytes hold a five-byte frame and position the following header across the boundary.
+const BYTE_RING_CAPACITY: usize = 8;
+// Two typed slots make the third push wrap into the slot freed by a pop.
+const TYPED_RING_CAPACITY: usize = 2;
+
 pub fn ascii_classification() -> bool {
     return ascii.is_digit(b'9') && !ascii.is_digit(b':') && ascii.to_lower(b'Z') == b'z';
 }
 
 pub fn byte_comparison() -> bool {
     return bytes.starts_with(b"a\0b", b"a\0") && !bytes.equal(b"a\0b", b"a\0c");
+}
+
+pub fn bit_operations() -> Result<void, i32> {
+    const zero: usize = 0;
+    const max = core.num.wrapping_sub(zero, 1);
+    try core.testing.expect(match bits.next_power_of_two_usize(max >> 1) {
+        Option.Some(power) => power == (max >> 1) + 1,
+        Option.None => false,
+    });
+    try core.testing.expect(match bits.align_up_usize(max, 2) {
+        Option.Some(value) => false,
+        Option.None => true,
+    });
+    try core.testing.expect(match bits.extract_signed_i64(0xf0, 4, 4) {
+        Option.Some(value) => value == -1,
+        Option.None => false,
+    });
+    var words: [u64; BITSET_WORD_COUNT] = [0, 0xffff_ffff_ffff_ffff];
+    var set = match bits.BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), BITSET_LENGTH) {
+        Option.Some(set) => move set,
+        Option.None => { return Result.Err(ASSERTION_FAILURE_CODE); }
+    };
+    try core.testing.expect_eq_usize(1, set.count_ones());
+    try core.testing.expect(set.test(BITSET_LENGTH - 1));
+    try core.testing.expect(set.toggle(BITSET_LENGTH - 1));
+    try core.testing.expect(set.is_empty());
+    return Result.Ok();
+}
+
+fn ring_failed(error: ring.RingError) -> i32 {
+    return ASSERTION_FAILURE_CODE;
+}
+
+pub fn byte_ring_round_trip() -> Result<void, i32> {
+    var storage: [u8; BYTE_RING_CAPACITY] = [0; BYTE_RING_CAPACITY];
+    var queue = try ring.ByteRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_failed);
+    try queue.write_all(b"abcdef").map_err(ring_failed);
+    try core.testing.expect_eq_usize(5, queue.skip(5));
+    try queue.write_all(b"ghi").map_err(ring_failed);
+    var output: [u8; 4] = [0; 4];
+    try core.testing.expect_eq_usize(4, queue.peek(core.mem.slice_mut_from_array(&mut output)));
+    try core.testing.expect_eq_bytes(b"fghi", core.mem.slice_from_array(&output));
+    try core.testing.expect_eq_usize(4, queue.read(core.mem.slice_mut_from_array(&mut output)));
+    try core.testing.expect(queue.is_empty());
+    return Result.Ok();
+}
+
+pub fn frame_ring_round_trip() -> Result<void, i32> {
+    var storage: [u8; BYTE_RING_CAPACITY] = [0; BYTE_RING_CAPACITY];
+    var output: [u8; 1] = [0; 1];
+    var frames = try ring.FrameRing::<'_>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_failed);
+    try frames.try_push(b"a").map_err(ring_failed);
+    try core.testing.expect(match try frames.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_failed) {
+        Option.Some(length) => length == 1 && output[0] == b'a',
+        Option.None => false,
+    });
+    try frames.try_push(b"b").map_err(ring_failed);
+    try core.testing.expect(match frames.next_frame_len() {
+        Option.Some(length) => length == 1,
+        Option.None => false,
+    });
+    try core.testing.expect(match try frames.try_pop(core.mem.slice_mut_from_array(&mut output)).map_err(ring_failed) {
+        Option.Some(length) => length == 1 && output[0] == b'b',
+        Option.None => false,
+    });
+    try core.testing.expect(frames.is_empty());
+    return Result.Ok();
+}
+
+pub fn typed_ring_round_trip() -> Result<void, i32> {
+    var storage: [u32; TYPED_RING_CAPACITY] = [0; TYPED_RING_CAPACITY];
+    var queue = try ring.Ring::<'_,
+    u32>.new(core.mem.slice_mut_from_array(&mut storage)).map_err(ring_failed);
+    try queue.push(1).map_err(ring_failed);
+    try queue.push(2).map_err(ring_failed);
+    try core.testing.expect(match queue.pop() {
+        Option.Some(item) => item == 1,
+        Option.None => false,
+    });
+    try queue.push(3).map_err(ring_failed);
+    try core.testing.expect(match queue.pop() {
+        Option.Some(item) => item == 2,
+        Option.None => false,
+    });
+    try core.testing.expect(match queue.pop() {
+        Option.Some(item) => item == 3,
+        Option.None => false,
+    });
+    try core.testing.expect(queue.is_empty());
+    return Result.Ok();
 }
 
 fn binary_read_failed(error: binary.ReadError) -> i32 {

@@ -36,3 +36,19 @@ test "Core assertion values render into caller storage" {
 test "binary cursors encode and decode a fixed-buffer frame" {
     try checks.binary_round_trip();
 }
+
+test "bit operations and caller-backed bitsets handle target widths" {
+    try checks.bit_operations();
+}
+
+test "byte rings copy both segments of a wrapped range" {
+    try checks.byte_ring_round_trip();
+}
+
+test "framed rings publish and read a wrapped header" {
+    try checks.frame_ring_round_trip();
+}
+
+test "typed rings preserve FIFO order through storage wrap" {
+    try checks.typed_ring_round_trip();
+}

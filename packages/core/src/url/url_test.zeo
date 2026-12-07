@@ -1,5 +1,6 @@
 use core;
 use bytes;
+use testing;
 
 test "HTTPS URLs parse and format without changing bytes" {
     const full = "https://example.org:8443/a%20b?x=1#frag";

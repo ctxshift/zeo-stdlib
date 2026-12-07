@@ -1,0 +1,36 @@
+use core;
+use core.bits;
+use core.testing;
+
+// One bit past the first word tests that the public bitset accepts typed backing storage.
+const BIT_LENGTH: usize = 65;
+// The backing requires two words to include the last valid bit.
+const WORDS: usize = 2;
+
+test "public bits helpers assemble a field and track its set bits" {
+    try testing.expect(match bits.align_up_u32(13, 8) {
+        Option.Some(aligned) => aligned == 16,
+        Option.None => false,
+    });
+    const field = match bits.insert_u64(0, 0xe, 4, 4) {
+        Option.Some(value) => value,
+        Option.None => { return Result.Err(1); }
+    };
+    try testing.expect(match bits.extract_signed_i64(field, 4, 4) {
+        Option.Some(signed) => signed == -2,
+        Option.None => false,
+    });
+    const short = bits.BitSet64.from_raw(field);
+    try testing.expect_eq_u32(3, short.count_ones());
+
+    var words: [u64; WORDS] = [0; WORDS];
+    var set = match bits.BitSet::<'_>.new(core.mem.slice_mut_from_array(&mut words), BIT_LENGTH) {
+        Option.Some(value) => move value,
+        Option.None => { return Result.Err(1); }
+    };
+    try testing.expect(set.set(BIT_LENGTH - 1));
+    try testing.expect(match set.first_set() {
+        Option.Some(bit) => bit == BIT_LENGTH - 1,
+        Option.None => false,
+    });
+}

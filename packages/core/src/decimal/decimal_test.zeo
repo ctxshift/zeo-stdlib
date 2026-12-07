@@ -1,4 +1,5 @@
 use core;
+use testing;
 
 test "decimal digit count stays private to its pair" {
     try core.testing.expect(digit_count(0) == 1 && digit_count(1234) == 4);

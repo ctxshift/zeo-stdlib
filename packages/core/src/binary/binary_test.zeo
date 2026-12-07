@@ -1,4 +1,5 @@
 use core;
+use testing;
 
 // One octet beyond the widest value lets each test verify the untouched suffix.
 const FIXED_TEST_CAPACITY: usize = 9;

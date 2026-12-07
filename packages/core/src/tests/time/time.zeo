@@ -1,6 +1,7 @@
 use core;
 use time;
 use bytes as byte_ops;
+use testing;
 
 test "duration arithmetic is checked" {
     match time.millis(1500) {
