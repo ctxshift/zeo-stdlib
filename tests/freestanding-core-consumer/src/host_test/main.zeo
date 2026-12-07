@@ -1,0 +1,30 @@
+use core;
+use checks;
+
+test "ASCII classification and case conversion" {
+    try core.testing.expect(checks.ascii_classification());
+}
+
+test "byte comparison preserves embedded zero bytes" {
+    try core.testing.expect(checks.byte_comparison());
+}
+
+test "text trimming and scalar decoding borrow UTF-8" {
+    try core.testing.expect(checks.text_views());
+}
+
+test "path components are resolved lexically" {
+    try core.testing.expect(checks.path_components());
+}
+
+test "URL parses and formats into caller storage" {
+    try core.testing.expect(checks.url_round_trip());
+}
+
+test "UTC leap day parses and formats into caller storage" {
+    try core.testing.expect(checks.utc_round_trip());
+}
+
+test "Core assertions return success and failure results" {
+    try core.testing.expect(checks.testing_results());
+}

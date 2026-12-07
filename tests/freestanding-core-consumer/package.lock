@@ -1,0 +1,21 @@
+lock-version = 1
+root = "freestanding-core-consumer@editable:f813b6469953d8ea8d9b4e6e6d6115a6f8f3793a5f4b49445ac794cd993feb93"
+
+[[packages]]
+id = "freestanding-core-consumer@editable:f813b6469953d8ea8d9b4e6e6d6115a6f8f3793a5f4b49445ac794cd993feb93"
+name = "freestanding-core-consumer"
+version = "0.1.0"
+source = "path"
+path = "."
+
+[packages.dependencies]
+core = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+
+[[packages]]
+id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
+name = "zeo-core"
+version = "0.2.4"
+source = "path"
+path = "../../packages/core"
+
+[packages.dependencies]

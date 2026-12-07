@@ -6,6 +6,36 @@ package. Most implementations are Zeo source. Decimal float conversion includes
 pinned portable C source compiled with the package; it requires no OS, heap,
 scheduler, or prebuilt native library.
 
+## Freestanding direct Wasm
+
+Zeo 0.3.2 builds `core.ascii`, `core.bytes`, `core.text`, `core.path`,
+`core.url`, `core.time`, and `core.testing` for `wasm32-freestanding` and
+`wasm64-freestanding` using `--backend direct-wasm`. These operations use Zeo
+source, caller storage where needed, and zero heap allocation. A consumer with
+these imports can emit a relocatable Wasm object with `--emit-object` or build a
+Wasm module with zero host imports.
+
+The fixed-storage constructors used by `core.buffer`, `core.string_builder`,
+and `core.json` rely on fallible fixed allocation, which the Zeo 0.3.2 direct-Wasm
+backend cannot lower. `core.decimal` continues to compile its C float conversion
+sources on hosted and WASI targets. Importing `core.decimal` requires those native
+sources until a pure-Zeo float conversion replaces them.
+
+Run the verification script from the repository root with a Node.js runtime
+that supports WebAssembly memory64 and a configured host C toolchain.
+
+```sh
+python scripts/verify-freestanding-core.py --zeo PATH_TO_ZEO
+```
+
+The script checks both relocatable objects for their Wasm linking metadata and
+absence of native build steps, runs the same checks in both import-free Wasm
+modules and a hosted test executable, and confirms that a decimal import is
+rejected when emitting a freestanding object. The consumer fixture depends only
+on `zeo-core`. [Consumer manifest](../tests/freestanding-core-consumer/package.toml)
+
+## ASCII and bytes
+
 | Function | Contract |
 | --- | --- |
 | `ascii.is_digit(byte: u8) -> bool` | True for ASCII `0` through `9` only. |

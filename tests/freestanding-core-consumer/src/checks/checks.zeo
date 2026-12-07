@@ -1,0 +1,98 @@
+use core;
+use core.ascii;
+use core.bytes;
+use core.text as text_ops;
+use core.path;
+use core.url;
+use core.time;
+
+// The output arrays fit the expected URL and nanosecond timestamps exactly.
+const URL_LENGTH: usize = 38;
+
+const UTC_LENGTH: usize = 30;
+
+pub fn ascii_classification() -> bool {
+    return ascii.is_digit(b'9') && !ascii.is_digit(b':') && ascii.to_lower(b'Z') == b'z';
+}
+
+pub fn byte_comparison() -> bool {
+    return bytes.starts_with(b"a\0b", b"a\0") && !bytes.equal(b"a\0b", b"a\0c");
+}
+
+pub fn text_views() -> bool {
+    match text_ops.trim(" é ") {
+        Result.Ok(trimmed) => {
+            if text_ops.compare(trimmed, "é") != 0 {
+                return false;
+            }
+            match text_ops.next_scalar(trimmed, 0) {
+                Result.Ok(found) => {
+                    match found {
+                        Option.Some(scalar) => { return scalar.value == 0xE9 && scalar.next_byte == 2; }
+                        Option.None => { return false; }
+                    }
+                }
+                Result.Err(error) => { return false; }
+            }
+        }
+        Result.Err(error) => { return false; }
+    }
+}
+
+pub fn path_components() -> bool {
+    match path.basename("/dir/file.txt/") {
+        Result.Ok(base) => { return text_ops.compare(base, "file.txt") == 0; }
+        Result.Err(error) => { return false; }
+    }
+}
+
+fn format_url() -> Result<bool, url.UrlError> {
+    const input = "HTTPS://example.org:8443/a%20b?q=1#end";
+    const expected = b"https://example.org:8443/a%20b?q=1#end";
+    const parsed = try url.parse(input);
+    var backing: [u8; URL_LENGTH] = [0; URL_LENGTH];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, URL_LENGTH, 0);
+    defer core.mem.release(move output);
+    const length = try url.format(parsed, core.mem.slice_mut(&mut output));
+    return Result.Ok(length == URL_LENGTH && bytes.equal(core.mem.slice(&output), expected));
+}
+
+pub fn url_round_trip() -> bool {
+    match format_url() {
+        Result.Ok(passed) => { return passed; }
+        Result.Err(error) => { return false; }
+    }
+}
+
+fn format_utc() -> Result<bool, time.TimeError> {
+    const expected = b"2024-02-29T12:34:56.123000000Z";
+    const parsed = try time.parse_utc("2024-02-29T12:34:56.123Z");
+    var backing: [u8; UTC_LENGTH] = [0; UTC_LENGTH];
+    var allocator = core.mem.fixed(&mut backing);
+    defer core.mem.end(move allocator);
+    var output = core.mem.allocate_or_panic(&mut allocator, UTC_LENGTH, 0);
+    defer core.mem.release(move output);
+    const length = try time.format_utc(parsed, core.mem.slice_mut(&mut output));
+    return Result.Ok(length == UTC_LENGTH && bytes.equal(core.mem.slice(&output), expected));
+}
+
+pub fn utc_round_trip() -> bool {
+    match format_utc() {
+        Result.Ok(passed) => { return passed; }
+        Result.Err(error) => { return false; }
+    }
+}
+
+pub fn testing_results() -> bool {
+    match core.testing.expect_equal_i32(3, 1 + 2) {
+        Result.Ok => {
+            match core.testing.expect_error_code(core.testing.expect(false), 1) {
+                Result.Ok => { return true; }
+                Result.Err(error) => { return false; }
+            }
+        }
+        Result.Err(error) => { return false; }
+    }
+}

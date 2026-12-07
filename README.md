@@ -95,6 +95,18 @@ summarize the planned Core, hosted, and HTTP packages and staged preview path.
 The [consumer contracts](docs/consumer-contracts.md) show the current public
 package examples and reproducible compiler gaps.
 
+With Zeo 0.3.2, `core.ascii`, `core.bytes`, `core.text`, `core.path`,
+`core.url`, `core.time`, and `core.testing` support direct-Wasm builds for
+`wasm32-freestanding` and `wasm64-freestanding` without C or heap allocation.
+`core.decimal` keeps its C float conversion sources for hosted and WASI builds
+until pure-Zeo conversion is available. Run the verification script from the
+repository root with a Node.js runtime that supports WebAssembly memory64 and a
+configured host C toolchain. [Core verification procedure](docs/core-api.md#freestanding-direct-wasm)
+
+```sh
+python scripts/verify-freestanding-core.py --zeo PATH_TO_ZEO
+```
+
 For WASI Preview 3, Core compiles its portable decimal C helpers from
 `common-sources`. The [independent WASI Core consumer](tests/wasi-core-consumer/package.toml)
 runs a command component and named guest tests on Windows and WSL. From that

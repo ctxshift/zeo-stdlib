@@ -1,0 +1,24 @@
+manifest-version = 1
+
+[package]
+name = "freestanding-core-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+core = { path = "../../packages/core" }
+
+[targets.wasm64]
+kind = "shared-library"
+platform = "wasm64-freestanding"
+root-module = "app"
+
+[targets.wasm32]
+kind = "shared-library"
+platform = "wasm32-freestanding"
+root-module = "app"
+
+[targets.host_test]
+kind = "executable"
+root-module = "host_test"
+integration-test = true

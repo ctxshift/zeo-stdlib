@@ -1,0 +1,26 @@
+use checks;
+
+export C fn verify_core() -> i32 {
+    if !checks.ascii_classification() {
+        return 1;
+    }
+    if !checks.byte_comparison() {
+        return 2;
+    }
+    if !checks.text_views() {
+        return 3;
+    }
+    if !checks.path_components() {
+        return 4;
+    }
+    if !checks.url_round_trip() {
+        return 5;
+    }
+    if !checks.utc_round_trip() {
+        return 6;
+    }
+    if !checks.testing_results() {
+        return 7;
+    }
+    return 0;
+}
