@@ -1,4 +1,5 @@
 use checks;
+use codec_checks;
 use format_checks;
 
 // verify_core uses distinct return codes to identify failed checks in Node.
@@ -24,6 +25,10 @@ const FORMAT_VALUES_FAILURE: i32 = 14;
 const FORMAT_CAPACITY_FAILURE: i32 = 15;
 
 const FORMAT_DISPLAY_FAILURE: i32 = 16;
+
+const HEX_FAILURE: i32 = 17;
+
+const BASE64_FAILURE: i32 = 18;
 
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
@@ -93,6 +98,16 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return FORMAT_DISPLAY_FAILURE; }
+    }
+    match codec_checks.check_hex() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return HEX_FAILURE; }
+    }
+    match codec_checks.check_base64() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return BASE64_FAILURE; }
     }
     return 0;
 }

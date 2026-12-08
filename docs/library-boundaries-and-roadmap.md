@@ -59,7 +59,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Scope:** Typed checked `parse_u8`..`parse_u64`/`usize`, `parse_i8`..`parse_i64`/`isize`, `parse_hex_u64`, `parse_u64_radix` / `parse_i64_radix` (`2..=36`), plus slice/prefix-cursor variants (accepting `Slice` or `Text` with clear overflow/empty/invalid-digit/invalid-radix errors) paired with `core.fmt` radix writers (`write_u64_radix` / `write_i64_radix`).
 
 ### 3.4 Caller-storage `core.hex` and `core.base64`
-- **Gap:** Every project writes its own nibble table and encoder/decoder loop.
+- **Status:** Both [codecs](core-api.md#hex-and-base64) validate input and write into caller slices on hosted and freestanding targets.
 - **Evidence:**
   - Inline 16-byte hex encoder `show_run_id` in `zeo-projects/wasi-toolbox/src/app/main.zeo`
   - `hex_nibble` / `hex_char` / `decode_hex` in `zeo-kernel/guest/src/desktopd/main.zeo`

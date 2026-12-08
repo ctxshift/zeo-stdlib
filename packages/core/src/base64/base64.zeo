@@ -1,0 +1,204 @@
+use core;
+
+const GROUP_BYTES: usize = 3;
+
+const GROUP_SYMBOLS: usize = 4;
+
+const SYMBOL_MASK: u32 = 0x3f;
+
+const PAD: u8 = b'=';
+// The last sextet in a short group contains either four or two padding bits.
+const SINGLE_BYTE_PAD_MASK: u32 = 0x0f;
+
+const DOUBLE_BYTE_PAD_MASK: u32 = 0x03;
+
+pub enum Alphabet { Standard, UrlSafe }
+
+pub enum Padding { Padded, Unpadded }
+
+pub derive(Eq) enum Error {
+    InvalidLength,
+    InvalidDigit,
+    InvalidPadding,
+    InsufficientCapacity,
+    LengthOverflow,
+}
+
+pub fn encoded_len(length: usize, padding: Padding) -> Result<usize, Error> {
+    const full = core.num.checked_mul(length / GROUP_BYTES, GROUP_SYMBOLS);
+    if !core.num.is_ok(full) {
+        return Result.Err(Error.LengthOverflow);
+    }
+    const remainder = length % GROUP_BYTES;
+    var tail: usize = 0;
+    if remainder != 0 {
+        tail = match padding {
+            Padding.Padded => GROUP_SYMBOLS,
+            Padding.Unpadded => remainder + 1,
+        };
+    }
+    const total = core.num.checked_add(core.num.value_or(full, 0), tail);
+    if !core.num.is_ok(total) {
+        return Result.Err(Error.LengthOverflow);
+    }
+    return Result.Ok(core.num.value_or(total, 0));
+}
+
+fn symbol(number: u32, table: Slice) -> u8 {
+    return table[core.num.assert_exact(usize, number & SYMBOL_MASK)];
+}
+
+pub fn encode(
+    input: Slice,
+    output: SliceMut,
+    alphabet: Alphabet,
+    padding: Padding,
+) -> Result<usize, Error> {
+    const length = core.mem.len(input);
+    const written = try encoded_len(length, padding);
+    if core.mem.len(output) < written {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    const table = match alphabet {
+        Alphabet.Standard => b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+        Alphabet.UrlSafe => b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+    };
+    var offset: usize = 0;
+    for group in 0..length / GROUP_BYTES {
+        const start = group * GROUP_BYTES;
+        const packed = (core.num.assert_exact(u32, input[start]) << 16) | (core.num.assert_exact(u32, input[start + 1]) << 8) | core.num.assert_exact(u32, input[start + 2]);
+        output[offset] = symbol(packed >> 18, table);
+        output[offset + 1] = symbol(packed >> 12, table);
+        output[offset + 2] = symbol(packed >> 6, table);
+        output[offset + 3] = symbol(packed, table);
+        offset = offset + GROUP_SYMBOLS;
+    }
+    const tail = length % GROUP_BYTES;
+    if tail != 0 {
+        const start = length - tail;
+        var packed = core.num.assert_exact(u32, input[start]) << 16;
+        if tail == 2 {
+            packed = packed | (core.num.assert_exact(u32, input[start + 1]) << 8);
+        }
+        output[offset] = symbol(packed >> 18, table);
+        output[offset + 1] = symbol(packed >> 12, table);
+        offset = offset + 2;
+        if tail == 2 {
+            output[offset] = symbol(packed >> 6, table);
+            offset = offset + 1;
+        }
+        while offset < written {
+            output[offset] = PAD;
+            offset = offset + 1;
+        }
+    }
+    return Result.Ok(written);
+}
+
+fn value(byte: u8, alphabet: Alphabet) -> Result<u32, Error> {
+    if byte >= b'A' && byte <= b'Z' {
+        return Result.Ok(core.num.assert_exact(u32, byte - b'A'));
+    }
+    if byte >= b'a' && byte <= b'z' {
+        return Result.Ok(26 + core.num.assert_exact(u32, byte - b'a'));
+    }
+    if byte >= b'0' && byte <= b'9' {
+        return Result.Ok(52 + core.num.assert_exact(u32, byte - b'0'));
+    }
+    const special = match alphabet {
+        Alphabet.Standard => b"+/",
+        Alphabet.UrlSafe => b"-_",
+    };
+    if byte == special[0] {
+        return Result.Ok(62);
+    }
+    if byte == special[1] {
+        return Result.Ok(63);
+    }
+    if byte == PAD {
+        return Result.Err(Error.InvalidPadding);
+    }
+    return Result.Err(Error.InvalidDigit);
+}
+
+struct Layout {
+    symbols: usize,
+    bytes: usize,
+}
+
+fn validated_layout(input: Slice, alphabet: Alphabet, padding: Padding) -> Result<Layout, Error> {
+    const length = core.mem.len(input);
+    var symbols = length;
+    match padding {
+        Padding.Padded => {
+            if length % GROUP_SYMBOLS != 0 {
+                return Result.Err(Error.InvalidLength);
+            }
+            if length != 0 && input[length - 1] == PAD {
+                symbols = symbols - 1;
+                if input[symbols - 1] == PAD {
+                    symbols = symbols - 1;
+                }
+            }
+        }
+        Padding.Unpadded => {
+        }
+    }
+    const remainder = symbols % GROUP_SYMBOLS;
+    if remainder == 1 {
+        return Result.Err(Error.InvalidLength);
+    }
+    var last: u32 = 0;
+    for index in 0..symbols {
+        last = try value(input[index], alphabet);
+    }
+    if (remainder == 2 && (last & SINGLE_BYTE_PAD_MASK) != 0) || (remainder == 3 && (last & DOUBLE_BYTE_PAD_MASK) != 0) {
+        return Result.Err(Error.InvalidPadding);
+    }
+    var bytes = symbols / GROUP_SYMBOLS * GROUP_BYTES;
+    if remainder != 0 {
+        bytes = bytes + remainder - 1;
+    }
+    return Result.Ok(Layout { symbols, bytes });
+}
+
+pub fn decoded_len(input: Slice, alphabet: Alphabet, padding: Padding) -> Result<usize, Error> {
+    const layout = try validated_layout(input, alphabet, padding);
+    return Result.Ok(layout.bytes);
+}
+
+pub fn decode(
+    input: Slice,
+    output: SliceMut,
+    alphabet: Alphabet,
+    padding: Padding,
+) -> Result<usize, Error> {
+    const layout = try validated_layout(input, alphabet, padding);
+    if core.mem.len(output) < layout.bytes {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    var offset: usize = 0;
+    for group in 0..layout.symbols / GROUP_SYMBOLS {
+        const start = group * GROUP_SYMBOLS;
+        const a = try value(input[start], alphabet);
+        const b = try value(input[start + 1], alphabet);
+        const c = try value(input[start + 2], alphabet);
+        const d = try value(input[start + 3], alphabet);
+        output[offset] = core.num.truncate(u8, (a << 2) | (b >> 4));
+        output[offset + 1] = core.num.truncate(u8, (b << 4) | (c >> 2));
+        output[offset + 2] = core.num.truncate(u8, (c << 6) | d);
+        offset = offset + GROUP_BYTES;
+    }
+    if offset < layout.bytes {
+        const count = layout.bytes - offset;
+        const start = layout.symbols - count - 1;
+        const a = try value(input[start], alphabet);
+        const b = try value(input[start + 1], alphabet);
+        output[offset] = core.num.truncate(u8, (a << 2) | (b >> 4));
+        if count == 2 {
+            const c = try value(input[start + 2], alphabet);
+            output[offset + 1] = core.num.truncate(u8, (b << 4) | (c >> 2));
+        }
+    }
+    return Result.Ok(layout.bytes);
+}

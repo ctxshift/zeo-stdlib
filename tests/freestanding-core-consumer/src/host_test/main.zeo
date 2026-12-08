@@ -1,10 +1,19 @@
 use core;
 use core.fmt as formatting;
 use checks;
+use codec_checks;
 use format_checks;
 
 test "Core formats text and integers into caller storage" {
     try format_checks.format_values();
+}
+
+test "Core hex handles case and validates before writing" {
+    try codec_checks.check_hex();
+}
+
+test "Core Base64 handles both alphabets and canonical padding" {
+    try codec_checks.check_base64();
 }
 
 test "Core formatting preserves bytes on overflow and supports reset" {

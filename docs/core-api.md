@@ -192,6 +192,19 @@ folding are outside this initial API. The Core package test covers multibyte
 scalars, empty input, and invalid cursor boundaries; the independent Core
 consumer checks import and lifetime behavior.
 
+## Hex and Base64
+
+`core.hex.encode` writes lowercase or uppercase hexadecimal bytes. Its decoder
+accepts either case. Both return the number of bytes written into a caller
+`SliceMut`. `encoded_len` and `decoded_len` compute storage requirements
+from byte counts. An odd encoded length is invalid.
+
+`core.base64.encode` and `decode` take a standard or URL-safe alphabet and
+an explicit padded or unpadded policy. `encoded_len` sizes a byte count
+and `decoded_len` validates and sizes an encoded slice. Decoding checks
+alphabet, padding, and zero trailing bits. Both codecs leave the output
+untouched on malformed input or insufficient capacity. [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648.html)
+
 ## Formatting into caller storage
 
 Import `use core.fmt;` and construct `fmt.buffer(output)` over a

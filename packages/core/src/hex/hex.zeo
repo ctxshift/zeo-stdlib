@@ -1,0 +1,74 @@
+use core;
+use ascii;
+
+const HEX_RADIX: u8 = 16;
+
+const HEX_BYTES_PER_OCTET: usize = 2;
+
+pub enum Case { Lower, Upper }
+
+pub derive(Eq) enum Error {
+    InvalidLength,
+    InvalidDigit,
+    InsufficientCapacity,
+    LengthOverflow,
+}
+
+pub fn encoded_len(length: usize) -> Result<usize, Error> {
+    const size = core.num.checked_mul(length, HEX_BYTES_PER_OCTET);
+    if !core.num.is_ok(size) {
+        return Result.Err(Error.LengthOverflow);
+    }
+    return Result.Ok(core.num.value_or(size, 0));
+}
+
+pub fn decoded_len(length: usize) -> Result<usize, Error> {
+    if length % HEX_BYTES_PER_OCTET != 0 {
+        return Result.Err(Error.InvalidLength);
+    }
+    return Result.Ok(length / HEX_BYTES_PER_OCTET);
+}
+
+pub fn encode(input: Slice, output: SliceMut, letter_case: Case) -> Result<usize, Error> {
+    const length = core.mem.len(input);
+    const written = try encoded_len(length);
+    if core.mem.len(output) < written {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    const alphabet = match letter_case {
+        Case.Lower => b"0123456789abcdef",
+        Case.Upper => b"0123456789ABCDEF",
+    };
+    for index in 0..length {
+        const byte = input[index];
+        const start = index * HEX_BYTES_PER_OCTET;
+        output[start] = alphabet[core.num.assert_exact(usize, byte / HEX_RADIX)];
+        output[start + 1] = alphabet[core.num.assert_exact(usize, byte % HEX_RADIX)];
+    }
+    return Result.Ok(written);
+}
+
+fn nibble(byte: u8) -> Result<u8, Error> {
+    return match ascii.hex_nibble(byte) {
+        Option.Some(value) => Result.Ok(value),
+        Option.None => Result.Err(Error.InvalidDigit),
+    };
+}
+
+pub fn decode(input: Slice, output: SliceMut) -> Result<usize, Error> {
+    const length = core.mem.len(input);
+    const written = try decoded_len(length);
+    for index in 0..length {
+        try nibble(input[index]);
+    }
+    if core.mem.len(output) < written {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    for index in 0..written {
+        const start = index * HEX_BYTES_PER_OCTET;
+        const high = try nibble(input[start]);
+        const low = try nibble(input[start + 1]);
+        output[index] = high * HEX_RADIX + low;
+    }
+    return Result.Ok(written);
+}

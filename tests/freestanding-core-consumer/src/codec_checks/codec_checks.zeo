@@ -1,0 +1,102 @@
+use core;
+use core.base64;
+use core.hex;
+
+fn hex_failed(error: hex.Error) -> i32 {
+    return 1;
+}
+
+fn base64_failed(error: base64.Error) -> i32 {
+    return 1;
+}
+
+pub fn check_hex() -> Result<void, i32> {
+    var encoded: [u8; 6] = [0; 6];
+    var decoded: [u8; 3] = [0; 3];
+    const original = b"\0\xab\xff";
+    try core.testing.expect_eq_usize(
+        6,
+        try hex.encode(original, core.mem.slice_mut_from_array(&mut encoded), hex.Case.Lower).map_err(hex_failed),
+    );
+    try core.testing.expect_eq_bytes(b"00abff", core.mem.slice_from_array(&encoded));
+    try core.testing.expect_eq_usize(
+        6,
+        try hex.encode(original, core.mem.slice_mut_from_array(&mut encoded), hex.Case.Upper).map_err(hex_failed),
+    );
+    try core.testing.expect_eq_bytes(b"00ABFF", core.mem.slice_from_array(&encoded));
+    try core.testing.expect_eq_usize(
+        3,
+        try hex.decode(b"00AbfF", core.mem.slice_mut_from_array(&mut decoded)).map_err(hex_failed),
+    );
+    try core.testing.expect_eq_bytes(original, core.mem.slice_from_array(&decoded));
+    try core.testing.expect(match hex.decode(b"abcdx0", core.mem.slice_mut_from_array(&mut decoded)) {
+        Result.Err(error) => error == hex.Error.InvalidDigit,
+        _ => false,
+    });
+    try core.testing.expect_eq_bytes(original, core.mem.slice_from_array(&decoded));
+    try core.testing.expect(match hex.decode(b"a", core.mem.slice_mut_from_array(&mut decoded)) {
+        Result.Err(error) => error == hex.Error.InvalidLength,
+        _ => false,
+    });
+    return Result.Ok();
+}
+
+fn base64_case(
+    input: Slice,
+    expected: Slice,
+    alphabet: base64.Alphabet,
+    padding: base64.Padding,
+) -> Result<void, i32> {
+    var encoded: [u8; 16] = [0; 16];
+    var decoded: [u8; 16] = [0; 16];
+    const length = try base64.encode(input, core.mem.slice_mut_from_array(&mut encoded), alphabet, padding).map_err(base64_failed);
+    const visible = core.mem.subslice(core.mem.slice_from_array(&encoded), 0, length);
+    try core.testing.expect_eq_bytes(expected, visible);
+    try core.testing.expect_eq_usize(
+        core.mem.len(input),
+        try base64.decoded_len(visible, alphabet, padding).map_err(base64_failed),
+    );
+    const size = try base64.decode(visible, core.mem.slice_mut_from_array(&mut decoded), alphabet, padding).map_err(base64_failed);
+    try core.testing.expect_eq_bytes(input, core.mem.subslice(core.mem.slice_from_array(&decoded), 0, size));
+    return Result.Ok();
+}
+
+pub fn check_base64() -> Result<void, i32> {
+    const standard = base64.Alphabet.Standard;
+    const url = base64.Alphabet.UrlSafe;
+    const padded = base64.Padding.Padded;
+    const unpadded = base64.Padding.Unpadded;
+    try base64_case(b"", b"", standard, padded);
+    try base64_case(b"f", b"Zg==", standard, padded);
+    try base64_case(b"fo", b"Zm8=", standard, padded);
+    try base64_case(b"foobar", b"Zm9vYmFy", standard, padded);
+    try base64_case(b"foobar!", b"Zm9vYmFyIQ", standard, unpadded);
+    try base64_case(b"\xfb\xff", b"+/8=", standard, padded);
+    try base64_case(b"\xfb\xff", b"-_8=", url, padded);
+    try base64_case(b"\xfb\xff", b"-_8", url, unpadded);
+    var output: [u8; 2] = [b'.'; 2];
+    try core.testing.expect(match base64.decode(b"Zh==", core.mem.slice_mut_from_array(&mut output), standard, padded) {
+        Result.Err(error) => error == base64.Error.InvalidPadding,
+        _ => false,
+    });
+    try core.testing.expect(match base64.decode(b"-_8=", core.mem.slice_mut_from_array(&mut output), standard, padded) {
+        Result.Err(error) => error == base64.Error.InvalidDigit,
+        _ => false,
+    });
+    try core.testing.expect(match base64.decode(b"AAAA", core.mem.slice_mut_from_array(&mut output), standard, padded) {
+        Result.Err(error) => error == base64.Error.InsufficientCapacity,
+        _ => false,
+    });
+    try core.testing.expect(match base64.decode(b"AAAAZ", core.mem.slice_mut_from_array(&mut output), standard, unpadded) {
+        Result.Err(error) => error == base64.Error.InvalidLength,
+        _ => false,
+    });
+    try core.testing.expect_eq_bytes(b"..", core.mem.slice_from_array(&output));
+    const zero: usize = 0;
+    const maximum = core.num.wrapping_sub(zero, 1);
+    try core.testing.expect(match base64.encoded_len(maximum, padded) {
+        Result.Err(error) => error == base64.Error.LengthOverflow,
+        _ => false,
+    });
+    return Result.Ok();
+}
