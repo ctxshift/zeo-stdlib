@@ -1,8 +1,8 @@
 # Formatting writers and buffered console API (Stage 1)
 
-The [Core API reference](core-api.md#formatting-into-caller-storage) covers the
-implemented `BufWriter`, `Writer`, and `Display` APIs. The hosted adapters in
-Sections 3 and 4 describe planned work.
+The [Core API reference](core-api.md#formatting-into-caller-storage) covers
+`BufWriter`, `Writer`, and `Display`. The hosted adapters use the same
+formatting contracts.
 
 This document specifies the Stage 1 pure-Zeo formatting API across `zeo-core` and `zeo-std`, proposed by [ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md) and building on [ADR-0007](adr/0007-start-console-output-with-text-and-explicit-formatting.md) and [ADR-0013](adr/0013-format-numbers-into-caller-storage.md).
 
@@ -197,17 +197,10 @@ impl core.fmt.Writer for StringBuilder {
 }
 ```
 
-And inherent convenience methods on `impl StringBuilder`:
-- `append_newline(self: &mut Self) -> Result<void, AllocError>`
-- `append_bool(self: &mut Self, value: bool) -> Result<void, AllocError>`
-- `append_i32(self: &mut Self, value: i32) -> Result<void, AllocError>`
-- `append_i64(self: &mut Self, value: i64) -> Result<void, AllocError>`
-- `append_u64(self: &mut Self, value: u64) -> Result<void, AllocError>`
-- `append_usize(self: &mut Self, value: usize) -> Result<void, AllocError>`
-- `append_hex_u64(self: &mut Self, value: u64) -> Result<void, AllocError>`
-- `append_f64_fixed(self: &mut Self, value: f64, decimals: u8) -> Result<void, AllocError>`
-
-Plus free function `append_display<T: core.fmt.Display>(builder: &mut StringBuilder, value: &T, scratch: SliceMut) -> Result<void, core.fmt.FormatError>`.
+The `append_newline`, `append_bool`, `append_i32`, `append_i64`,
+`append_u64`, `append_usize`, `append_hex_u64`, and `append_f64_fixed` functions
+take a mutable builder reference and return `Result<void, FormatError>`.
+`append_display` also takes caller scratch storage for custom values.
 
 ---
 
@@ -215,10 +208,10 @@ Plus free function `append_display<T: core.fmt.Display>(builder: &mut StringBuil
 
 ### 4.1 `std.fmt` (`packages/std/src/fmt/fmt.zeo`)
 
-Follows the same forwarding pattern as [std.ascii](../packages/std/src/ascii/ascii.zeo):
-- Re-exports `FormatError`, `Writer`, `BufWriter`, `Formatter`, `Display`, and `core.fmt`'s `write_*` / `format_into` helpers.
-- Re-exports hosted shortest-decimal `write_f64` / `write_f32` from `core.decimal`.
-- Provides `format_owned<'a, T: core.fmt.Display>(allocator: &'a core.mem.HeapAllocator, capacity: usize, scratch: SliceMut, value: &T) -> Result<OwnedString<'a>, FormatError>` for callers opting into an explicit `HeapAllocator`.
+The module forwards `buffer`, `write`, `format_into`,
+`write_display_buffered`, and typed sink helpers to `core.fmt`. It also
+forwards `write_f64` and `write_f32` to `core.decimal` for shortest round-trip
+output. Import `core.fmt` to name the shared formatting types in signatures.
 
 ### 4.2 `std.console` (`packages/std/src/console/console.zeo`)
 
@@ -229,56 +222,23 @@ Existing top-level helpers stay unchanged:
 - `pub fn println(value: Text) -> Result<void, WriteError>`
 - `pub fn eprintln(value: Text) -> Result<void, WriteError>`
 
-Add caller-buffered output streams:
+Construct a writer with `console.stdout(bytes)`, `console.stderr(bytes)`, or
+`console.writer(bytes, stream)`. Each takes a caller-owned `SliceMut`.
 
-```zeo
-pub enum Stream {
-    Stdout,
-    Stderr,
-}
+| Method | Behavior |
+| --- | --- |
+| `buffered`, `capacity` | Return the pending byte count and total buffer capacity. |
+| `take_error` | Retrieves and clears the last native `WriteError` behind `FormatError.SinkError`. |
+| `flush` | Writes pending bytes in 1024-byte chunks. On failure the acknowledged prefix is consumed and the unwritten buffered tail remains available to retry. |
+| `write_text` | Appends text after flushing if it does not fit. A value larger than the buffer is written directly, including a nonempty value passed to a zero-capacity writer. |
+| `write_line`, `write_newline` | Append a newline using the same capacity rules as other text. |
+| Typed writers | `write_bool`, `write_i32`, `write_i64`, `write_u64`, `write_usize`, `write_hex_u64`, `write_f32`, `write_f64`, and `write_f64_fixed` format through the same writer. |
 
-pub struct Writer<'a> {
-    bytes: SliceMut<'a>,
-    offset: usize,
-    stream: Stream,
-    last_error: Option<WriteError>,
-}
+Writing and flushing return `Result<void, FormatError>`. The writer
+implements `core.fmt.Writer`. On a failed direct write, `take_error`
+reports the accepted byte count, and the caller owns the remainder.
 
-pub fn stdout<'a>(bytes: SliceMut<'a>) -> Writer<'a>
-pub fn stderr<'a>(bytes: SliceMut<'a>) -> Writer<'a>
-```
-
-#### Semantics of `std.console.Writer<'a>`
-
-| Method | Signature | Behavior |
-| --- | --- | --- |
-| `new` | `pub fn new(bytes: SliceMut<'a>, stream: Stream) -> Writer<'a>` | Same as `console.stdout(buf)` / `console.stderr(buf)`. |
-| `buffered` | `pub fn buffered(self: &Self) -> usize` | Current buffered byte count in `bytes`. |
-| `capacity` | `pub fn capacity(self: &Self) -> usize` | Capacity of caller buffer (`core.mem.len(bytes)`). |
-| `take_error` | `pub fn take_error(self: &mut Self) -> Option<WriteError>` | Retrieves and clears the last native `WriteError` (primarily when called through `core.fmt.Writer` which returns `FormatError.SinkError`). |
-| `flush` | `pub fn flush(self: &mut Self) -> Result<void, WriteError>` | Writes `0..offset` in 1024-byte chunks via `std.console_native.write`, shifting any unwritten tail on partial failure or resetting `offset = 0` on success. |
-| `write_text` | `pub fn write_text(self: &mut Self, value: Text) -> Result<void, WriteError>` | Appends `value` to `bytes`; if it does not fit, calls `try self.flush()`. If `len(value) > capacity()`, writes `value` directly via chunked `console_native.write`; if `capacity() == 0`, acts as an unbuffered pass-through. |
-| `write_line` | `pub fn write_line(self: &mut Self, value: Text) -> Result<void, WriteError>` | `try self.write_text(value); return self.write_newline();` (auto-flush on `\n` open question — see ADR-0021). |
-| `write_newline` | `pub fn write_newline(self: &mut Self) -> Result<void, WriteError>` | Buffers `"\n"` (flushing buffer first if full). |
-| `write_bool`, `write_i32`, `write_i64`, `write_u64`, `write_usize`, `write_hex_u64`, `write_f64`, `write_f64_fixed` | `-> Result<void, WriteError>` | Formats ASCII digits into a small stack scratch array (or directly into `bytes`) without UTF-8 revalidation and buffers via `write_text` / slice copy. |
-
-And implement `core.fmt.Writer`:
-
-```zeo
-impl<'a> core.fmt.Writer for Writer<'a> {
-    fn write_text(self: &mut Self, value: Text) -> Result<void, core.fmt.FormatError> {
-        match self.write_text(value) {
-            Result.Ok => { return Result.Ok; }
-            Result.Err(err) => {
-                (*self).last_error = Option.Some(err);
-                return Result.Err(core.fmt.FormatError.SinkError);
-            }
-        }
-    }
-}
-```
-
-**Important resource note:** `console.Writer<'a>` is a plain borrowed struct (not a `resource struct`), mirroring [core.binary.Writer](../packages/core/src/binary/binary.zeo), so callers must invoke `try out.flush()` explicitly before discarding it if they want buffered bytes emitted. Dropping `out` without `flush()` leaves unwritten bytes in the caller's stack array (no OS handle or heap allocation is leaked).
+Call `flush()` explicitly before dropping the writer to emit buffered text.
 
 ---
 
@@ -321,12 +281,13 @@ fn print_i32(value: i32) -> void {
 ```zeo
 use std;
 use std.console;
+use core.fmt as formatting;
 
 fn area(width: i32, height: i32) -> i32 {
     return width * height;
 }
 
-fn run() -> Result<i32, console.WriteError> {
+fn run() -> Result<i32, formatting.FormatError> {
     const width: i32 = 6;
     const height: i32 = 7;
     const result = area(width, height);

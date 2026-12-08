@@ -1,4 +1,10 @@
 use std;
+use std.fmt as formatting;
+use core.fmt as core_format;
+
+fn format_failed(error: core_format.FormatError) -> i32 {
+    return 1;
+}
 
 test "console writes UTF-8 to both streams" {
     match std.console.println("Zeo café") {
@@ -11,4 +17,26 @@ test "console writes UTF-8 to both streams" {
         }
         Result.Err(error) => { try std.testing.expect(false); }
     }
+}
+
+test "console buffers formatted lines and flushes them explicitly" {
+    var backing: [u8; 8] = [0; 8];
+    var output = std.console.stdout(std.mem.slice_mut_from_array(&mut backing));
+    try output.write_text("id=").map_err(format_failed);
+    try formatting.write_i32::<std.console.Writer>(&mut output, 42).map_err(format_failed);
+    try output.write_newline().map_err(format_failed);
+    try std.testing.expect(output.buffered() == 6);
+    try output.write_text("a direct write").map_err(format_failed);
+    try std.testing.expect(output.buffered() == 0);
+    try output.flush().map_err(format_failed);
+}
+
+test "std.fmt forwards fixed-buffer and shortest float formatting" {
+    var backing: [u8; 32] = [0; 32];
+    var output = formatting.buffer(std.mem.slice_mut_from_array(&mut backing));
+    try formatting.write_f64::<core_format.BufWriter>(&mut output, 1.25).map_err(format_failed);
+    try output.write_ascii(b' ').map_err(format_failed);
+    try formatting.write_f32::<core_format.BufWriter>(&mut output, std.num.from_bits(f32, 0xff80_0000)).map_err(format_failed);
+    const view = try output.finish().map_err(format_failed);
+    try std.testing.expect(std.text.equals(view, "1.25E0 -Inf"));
 }

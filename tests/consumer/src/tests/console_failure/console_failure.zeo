@@ -12,3 +12,34 @@ test "console reports native write errors" {
         Result.Err(error) => { try std.testing.expect(error.native_code != 0); }
     }
 }
+
+test "buffered console reports the native cause and preserves unwritten bytes" {
+    var backing: [u8; 8] = [0; 8];
+    var output = std.console.stdout(std.mem.slice_mut_from_array(&mut backing));
+    match output.write_text("fail") {
+        Result.Ok => {
+        }
+        Result.Err(error) => { try std.testing.expect(false); }
+    }
+    // SAFETY: the test closes only its own stdout descriptor.
+    unsafe {
+        zstd_test_close_stdout();
+    }
+    match output.flush() {
+        Result.Ok => { try std.testing.expect(false); }
+        Result.Err(error) => {
+        }
+    }
+    match output.take_error() {
+        Option.Some(error) => {
+            try std.testing.expect(error.native_code != 0 && error.written <= 4);
+            try std.testing.expect(output.buffered() == 4 - error.written);
+        }
+        Option.None => { try std.testing.expect(false); }
+    }
+    match output.take_error() {
+        Option.Some(error) => { try std.testing.expect(false); }
+        Option.None => {
+        }
+    }
+}

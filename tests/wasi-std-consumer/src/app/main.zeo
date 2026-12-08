@@ -431,7 +431,14 @@ test "preopened directory supports metadata listing and changes" {
 }
 
 fn main() -> i32 {
-    match std.console.println("Zeo WASI std ✓") {
+    var banner_storage: [u8; 24] = [0; 24];
+    var banner = std.console.stdout(std.mem.slice_mut_from_array(&mut banner_storage));
+    match banner.write_line("Zeo WASI std ✓") {
+        Result.Ok => {
+        }
+        Result.Err(error) => { return 1; }
+    }
+    match banner.flush() {
         Result.Ok => {
         }
         Result.Err(error) => { return 1; }

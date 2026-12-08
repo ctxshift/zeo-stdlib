@@ -1,5 +1,6 @@
 use core;
 use buffer as bytes;
+use fmt as formatting;
 
 pub resource struct StringBuilder {
     data: bytes.ByteBuffer,
@@ -41,4 +42,65 @@ pub fn clear(value: &mut StringBuilder) -> void {
 
 pub fn release(value: StringBuilder) -> void {
     bytes.release(move value.data);
+}
+
+impl formatting.Writer for StringBuilder {
+    fn write_text(self: &mut Self, part: Text) -> Result<void,
+    formatting.FormatError> {
+        match append(&mut *self, part) {
+            Result.Ok => { return Result.Ok(); }
+            Result.Err(error) => { return Result.Err(formatting.FormatError.SinkError); }
+        }
+    }
+}
+
+pub fn append_display<T: formatting.Display>(
+    builder: &mut StringBuilder,
+    value: &T,
+    scratch: SliceMut,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_display_buffered::<StringBuilder,
+    T>(&mut *builder, move scratch, value);
+}
+
+pub fn append_newline(builder: &mut StringBuilder) -> Result<void, formatting.FormatError> {
+    return formatting.write_newline::<StringBuilder>(&mut *builder);
+}
+
+pub fn append_bool(builder: &mut StringBuilder, value: bool) -> Result<void, formatting.FormatError> {
+    return formatting.write_bool::<StringBuilder>(&mut *builder, value);
+}
+
+pub fn append_i32(builder: &mut StringBuilder, value: i32) -> Result<void, formatting.FormatError> {
+    return formatting.write_i32::<StringBuilder>(&mut *builder, value);
+}
+
+pub fn append_i64(builder: &mut StringBuilder, value: i64) -> Result<void, formatting.FormatError> {
+    return formatting.write_i64::<StringBuilder>(&mut *builder, value);
+}
+
+pub fn append_u64(builder: &mut StringBuilder, value: u64) -> Result<void, formatting.FormatError> {
+    return formatting.write_u64::<StringBuilder>(&mut *builder, value);
+}
+
+pub fn append_usize(
+    builder: &mut StringBuilder,
+    value: usize,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_usize::<StringBuilder>(&mut *builder, value);
+}
+
+pub fn append_hex_u64(
+    builder: &mut StringBuilder,
+    value: u64,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_hex_u64::<StringBuilder>(&mut *builder, value);
+}
+
+pub fn append_f64_fixed(
+    builder: &mut StringBuilder,
+    value: f64,
+    decimals: u8,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_f64_fixed::<StringBuilder>(&mut *builder, value, decimals);
 }

@@ -1,5 +1,6 @@
 use core;
 use ascii;
+use fmt as formatting;
 
 repr(C) struct NativeParseF64 {
     pub value: f64,
@@ -448,48 +449,92 @@ pub fn parse_f32(value: Text) -> Result<f32, ParseError> {
     return Result.Ok(result.value);
 }
 
-fn copy_float_result(
-    buffer: &Buffer,
-    result: NativeFloatFormat,
-    output: SliceMut,
-) -> Result<usize, FormatError> {
-    if result.code == 6 {
+const FLOAT_TEXT_CAPACITY: usize = 32;
+
+const FLOAT_FORMAT_NONFINITE: i32 = 6;
+
+fn float_format_result(result: NativeFloatFormat) -> Result<usize, FormatError> {
+    if result.code == FLOAT_FORMAT_NONFINITE {
         return Result.Err(FormatError.NonFinite);
     }
-    if result.code != 0 || core.mem.len(output) < result.length {
+    if result.code != 0 {
         return Result.Err(FormatError.InsufficientCapacity);
-    }
-    const source = core.mem.slice(&*buffer);
-    var index: usize = 0;
-    while index < result.length {
-        output[index] = source[index];
-        index = index + 1;
     }
     return Result.Ok(result.length);
 }
 
 pub fn format_f64(value: f64, output: SliceMut) -> Result<usize, FormatError> {
-    var backing: [u8; 32] = [0; 32];
-    var allocator = core.mem.fixed(&mut backing);
-    defer core.mem.end(move allocator);
-    var buffer = core.mem.allocate_or_panic(&mut allocator, 32, 0);
-    defer core.mem.release(move buffer);
     var result: NativeFloatFormat;
+    // SAFETY: the native formatter writes at most the supplied capacity and retains no pointer.
     unsafe {
-        result = zcore_format_f64(value, core.mem.raw(&mut buffer), 32);
+        result = zcore_format_f64(value, core.mem.raw_slice_mut(&output), core.mem.len(output));
     }
-    return copy_float_result(&buffer, result, move output);
+    return float_format_result(result);
 }
 
 pub fn format_f32(value: f32, output: SliceMut) -> Result<usize, FormatError> {
-    var backing: [u8; 32] = [0; 32];
-    var allocator = core.mem.fixed(&mut backing);
-    defer core.mem.end(move allocator);
-    var buffer = core.mem.allocate_or_panic(&mut allocator, 32, 0);
-    defer core.mem.release(move buffer);
     var result: NativeFloatFormat;
+    // SAFETY: the native formatter writes at most the supplied capacity and retains no pointer.
     unsafe {
-        result = zcore_format_f32(value, core.mem.raw(&mut buffer), 32);
+        result = zcore_format_f32(value, core.mem.raw_slice_mut(&output), core.mem.len(output));
     }
-    return copy_float_result(&buffer, result, move output);
+    return float_format_result(result);
+}
+
+fn write_formatted_float<W: formatting.Writer>(
+    output: &mut W,
+    source: Slice,
+    length: usize,
+) -> Result<void, formatting.FormatError> {
+    match core.text.validate(core.mem.subslice(source, 0, length)) {
+        Result.Ok(text) => { return W.write_text(&mut *output, text); }
+        Result.Err(error) => { return Result.Err(formatting.FormatError.InvalidText); }
+    }
+}
+
+pub fn write_f64<W: formatting.Writer>(
+    output: &mut W,
+    value: f64,
+) -> Result<void, formatting.FormatError> {
+    var bytes: [u8; FLOAT_TEXT_CAPACITY] = [0; FLOAT_TEXT_CAPACITY];
+    match format_f64(value, core.mem.slice_mut_from_array(&mut bytes)) {
+        Result.Ok(length) => {
+            return write_formatted_float::<W>(&mut *output, core.mem.slice_from_array(&bytes), length);
+        }
+        Result.Err(error) => {
+            return match error {
+                FormatError.NonFinite => formatting.write_f64_fixed::<W>(&mut *output, value, 0),
+                FormatError.InsufficientCapacity => Result.Err(formatting.FormatError.InsufficientCapacity),
+            };
+        }
+    }
+}
+
+pub fn write_f32<W: formatting.Writer>(
+    output: &mut W,
+    value: f32,
+) -> Result<void, formatting.FormatError> {
+    var bytes: [u8; FLOAT_TEXT_CAPACITY] = [0; FLOAT_TEXT_CAPACITY];
+    match format_f32(value, core.mem.slice_mut_from_array(&mut bytes)) {
+        Result.Ok(length) => {
+            return write_formatted_float::<W>(&mut *output, core.mem.slice_from_array(&bytes), length);
+        }
+        Result.Err(error) => {
+            match error {
+                FormatError.NonFinite => {
+                    const bits = core.num.to_bits(value);
+                    const fraction_mask: u32 = 0x007f_ffff;
+                    const sign_mask: u32 = 0x8000_0000;
+                    if (bits & fraction_mask) != 0 {
+                        return W.write_text(&mut *output, "NaN");
+                    }
+                    if (bits & sign_mask) != 0 {
+                        return W.write_text(&mut *output, "-Inf");
+                    }
+                    return W.write_text(&mut *output, "Inf");
+                }
+                FormatError.InsufficientCapacity => { return Result.Err(formatting.FormatError.InsufficientCapacity); }
+            }
+        }
+    }
 }

@@ -46,15 +46,15 @@ Add `core.fmt` implemented entirely in Zeo (zero `extern C`, zero allocator depe
 
 ### 3. Extend `core.string_builder.StringBuilder`
 
-- Implement `core.fmt.Writer` for [StringBuilder](../../packages/core/src/string_builder/string_builder.zeo) (mapping `AllocError` / `TextError` explicitly to `FormatError`).
-- Add inherent `append_*` convenience methods (`append_i32`, `append_i64`, `append_u64`, `append_usize`, `append_hex_u64`, `append_bool`, `append_f64_fixed`, `append_newline`) and free `append_display<T: core.fmt.Display>` while preserving caller-owned allocator policy.
+- Implement `core.fmt.Writer` for [StringBuilder](../../packages/core/src/string_builder/string_builder.zeo) and map allocator failures to `FormatError.SinkError`.
+- Add typed `append_*` functions and `append_display<T: core.fmt.Display>` with explicit caller-owned allocation and scratch storage.
 
 ### 4. Hosted `std.fmt` and caller-buffered `std.console.Writer<'a>`
 
-- **`std.fmt` (`zeo-std`):** re-exports `core.fmt` primitives (matching `std.ascii` and `std.bytes`), exposes shortest-decimal `write_f64`/`write_f32` backed by `core.decimal`, and provides explicit-allocator `StringBuilder` helpers.
+- **`std.fmt` (`zeo-std`):** forwards the `core.fmt` formatting functions and exposes shortest-decimal `write_f64` and `write_f32` backed by `core.decimal`.
 - **`std.console` (`zeo-std`):** preserves existing `print`, `println`, `eprint`, and `eprintln` in [console.zeo](../../packages/std/src/console/console.zeo), and adds `pub enum Stream { Stdout, Stderr }` plus caller-buffered `pub struct Writer<'a>` constructed via `console.stdout(buf)` or `console.stderr(buf)`:
   - Accumulates formatted UTF-8 text into the caller's `SliceMut<'a>` buffer and flushes automatically through `std.console_native.write` when the buffer fills (or chunks direct writes when a single string exceeds buffer capacity).
-  - Never silently drops flush errors: exposes explicit `flush() -> Result<void, WriteError>`, retains the most recent `WriteError` for `take_error() -> Option<WriteError>`, and requires explicit `flush()` before the caller drops the writer.
+  - Writing and flushing return `Result<void, FormatError>`. On a native failure the writer returns `SinkError` and provides details through `take_error()`. Callers flush explicitly before dropping the writer.
   - Implements `core.fmt.Writer` so generic formatting routines, `BufWriter`, `StringBuilder`, and `console.Writer` compose uniformly.
 
 The complete Stage 1 signatures and edge-case semantics live in [the Formatting API specification](../fmt-api.md).
@@ -63,16 +63,16 @@ The complete Stage 1 signatures and edge-case semantics live in [the Formatting 
 
 Following [ADR-0003](0003-track-language-prerequisites-with-library-work.md), the matching compiler changes are specified in `zeo` ADR-0041 (`Compile-time checked formatting lowering and fmt namespace coexistence`):
 
-1. **Phase A (required for Stage 1):** add a `FMT_OPERATIONS` allowlist in `zeo`'s `src/frontend/intrinsics.rs` (matching `TEXT_OPERATIONS` and `FFI_OPERATIONS`) so `use core; core.fmt.*` and `use std; std.fmt.*` resolve to the new stdlib modules while existing `intrinsic.fmt.*` callers continue to compile during migration.
-2. **Phase B (optional Stage 1b ergonomics):** generic methods inside `impl` blocks (enabling `w.write_display::<T>(&value)` syntax) and checked `ViewMut` / struct-borrowed-view support for `Result`-returning `Text` drain callbacks so `Formatter<'a>` can stream through caller-owned scratch buffers into `StringBuilder`, `console.Writer`, and `file.Writer`.
-3. **Phase C (Stage 2):** compile-time checked format-string lowering targeting `core.fmt.Writer` / `Display` / `Formatter` directly, replacing `intrinsic.fmt.*` and explicit chains of `write_text` / `write_i32` calls.
+1. **Phase A:** Move maintained consumers to library formatting and retire the compiler intrinsic fallback.
+2. **Phase B:** Generic methods and checked borrowed sink views can support a streaming formatter when needed.
+3. **Phase C:** Lower compile-time checked format strings to the library formatting contracts.
 
 ## Alternatives Considered
 
 - **C-style variadic `printf`:** Rejected. Untyped varargs violate soundness (`Core Value #1`), cannot check user types, and encourage C buffer conventions.
 - **Zig-style `comptime` format string with `anytype` tuple:** Rejected for Zeo. It depends on unconstrained duck-typed generics and arbitrary compile-time string/type introspection, conflicting with Zeo's bounded `comptime` and definition-site generic checking.
 - **Pure-library runtime template function (`fmt.buf_print(&mut buf, "area({}, {}) = {}", &[Arg.I32(w), ...])`):** Considered and not adopted as the primary API. While expressible in Zeo 0.3.2, it shifts format-string/arity mistakes from compile time to runtime, forces boxing arguments into an explicit array/enum at every call site, and resists user-defined `Display` types. Wait-free typed `Writer` calls cover Stage 1 cleanly and become the exact lowering target for Stage 2 compile-time checked formatting.
-- **Generic `Display.fmt<W: Writer>`:** Rejected. Zeo 0.3.2 does not support generic interface methods, and parameterizing every `Display` impl on writer type multiplies monomorphized code across types and writers. A concrete `Formatter<'a>` mirrors Rust's `core::fmt::Formatter` and Zig 0.15's `std.Io.Writer` rationale.
+- **Generic `Display.fmt<W: Writer>`:** Each implementation would specialize across writer types and require generic interface methods. A concrete `BufWriter` keeps one implementation per formatted type.
 - **Adding `print_i32`, `eprint_i32`, `println_i64`, etc. directly to `std.console`:** Rejected as the primary solution. Adding N×M per-type functions explodes API surface and still forces one native write per value instead of buffered line assembly.
 
 ## Consequences
@@ -81,10 +81,4 @@ Following [ADR-0003](0003-track-language-prerequisites-with-library-work.md), th
 - **Negative / trade-offs:** Before Stage 2 lands in the compiler, multi-argument formatting still uses explicit `try w.write_text(...)` / `try w.write_i32(...)` calls rather than format strings, and callers of `std.console.Writer` must remember an explicit `try out.flush()` because Zeo has no implicit destructors ([ADR-0019](0019-expose-streaming-io-and-consuming-close.md)).
 - **Migration path:** Once Phase A (`FMT_OPERATIONS`) and Stage 1 land, existing playground examples and stdlib tests can move off `intrinsic.fmt.format_i64` + `std.text.validate` + `console.print` to `std.console.stdout(&mut buf)` without changing existing `std.console.print`/`println` signatures.
 
-## Open Questions
-
-The following choices should be ratified before implementing Stage 1:
-
-1. **Method naming on `BufWriter` / `std.console.Writer` / `StringBuilder`:** keep explicit `write_*` / `append_*` names (`write_text`, `write_i32`, `write_hex_u64`) consistent with `core.binary.Writer` and `StringBuilder.append`, or prefer shorter names (`text`, `i32`, `hex_u64`)? (Draft API in [fmt-api.md](../fmt-api.md) uses `write_*` for writers and `append_*` for `StringBuilder`.)
-2. **Error vocabulary unification vs separation:** have `std.console.Writer` return `WriteError` natively while its `impl core.fmt.Writer` maps `WriteError` to `FormatError.SinkError` (preserving detailed OS error codes via `take_error()`), or standardize on a richer error type?
-3. **Line-buffering policy for `console.Writer`:** flush strictly when the caller's buffer fills or `flush()` is called (deterministic zero-surprise buffering), or auto-flush on `\n` in `write_newline()` / `write_text()`?
+Newlines use the same buffer capacity rules as other text.

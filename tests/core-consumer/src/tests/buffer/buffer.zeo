@@ -1,5 +1,7 @@
 use core;
 use core.buffer as bytes;
+use core.fmt as formatting;
+use core.string_builder as strings;
 
 fn check_buffer() -> Result<bool, AllocError> {
     var backing: [u8; 3] = [0; 3];
@@ -43,4 +45,32 @@ test "external consumer uses core byte buffer" {
         Result.Ok(passed) => { try core.testing.expect(passed); }
         Result.Err(error) => { try core.testing.expect(false); }
     }
+}
+
+fn allocation_failed(error: AllocError) -> i32 {
+    return 1;
+}
+
+fn formatting_failed(error: formatting.FormatError) -> i32 {
+    return 1;
+}
+
+fn text_failed(error: TextError) -> i32 {
+    return 1;
+}
+
+test "string builder accepts typed and custom display output" {
+    var allocator = core.mem.heap();
+    defer core.mem.end(move allocator);
+    var builder = try strings.heap(&allocator, 0).map_err(allocation_failed);
+    defer strings.release(move builder);
+    try strings.append_i32(&mut builder, -42).map_err(formatting_failed);
+    try strings.append(&mut builder, " ").map_err(allocation_failed);
+    try strings.append_f64_fixed(&mut builder, 0.125, 2).map_err(formatting_failed);
+    try strings.append(&mut builder, " ").map_err(allocation_failed);
+    const value: bool = true;
+    var scratch: [u8; 4] = [0; 4];
+    try strings.append_display::<bool>(&mut builder, &value, core.mem.slice_mut_from_array(&mut scratch)).map_err(formatting_failed);
+    const result = try strings.view(&builder).map_err(text_failed);
+    try core.testing.expect_eq_text("-42 0.13 true", result);
 }

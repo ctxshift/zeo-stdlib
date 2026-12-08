@@ -1,0 +1,120 @@
+use core.decimal;
+use core.fmt as formatting;
+
+pub fn buffer<'a>(output: SliceMut<'a>) -> formatting.BufWriter<'a> {
+    return formatting.buffer(move output);
+}
+
+pub fn write<T: formatting.Display>(
+    output: &mut formatting.BufWriter,
+    value: &T,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write::<T>(&mut *output, value);
+}
+
+pub fn format_into<'a, T: formatting.Display>(
+    output: &'a mut SliceMut,
+    value: &T,
+) -> Result<Text<'a>, formatting.FormatError> {
+    return formatting.format_into::<T>(&mut *output, value);
+}
+
+pub fn write_display_buffered<W: formatting.Writer, T: formatting.Display>(
+    output: &mut W,
+    scratch: SliceMut,
+    value: &T,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_display_buffered::<W,
+    T>(&mut *output, move scratch, value);
+}
+
+pub fn write_text<W: formatting.Writer>(
+    output: &mut W,
+    value: Text,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_text::<W>(&mut *output, value);
+}
+
+pub fn write_newline<W: formatting.Writer>(output: &mut W) -> Result<void, formatting.FormatError> {
+    return formatting.write_newline::<W>(&mut *output);
+}
+
+pub fn write_bool<W: formatting.Writer>(
+    output: &mut W,
+    value: bool,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_bool::<W>(&mut *output, value);
+}
+
+pub fn write_i32<W: formatting.Writer>(
+    output: &mut W,
+    value: i32,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_i32::<W>(&mut *output, value);
+}
+
+pub fn write_i64<W: formatting.Writer>(
+    output: &mut W,
+    value: i64,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_i64::<W>(&mut *output, value);
+}
+
+pub fn write_u64<W: formatting.Writer>(
+    output: &mut W,
+    value: u64,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_u64::<W>(&mut *output, value);
+}
+
+pub fn write_usize<W: formatting.Writer>(
+    output: &mut W,
+    value: usize,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_usize::<W>(&mut *output, value);
+}
+
+pub fn write_hex_u64<W: formatting.Writer>(
+    output: &mut W,
+    value: u64,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_hex_u64::<W>(&mut *output, value);
+}
+
+pub fn write_u64_radix<W: formatting.Writer>(
+    output: &mut W,
+    value: u64,
+    radix: u8,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_u64_radix::<W>(&mut *output, value, radix);
+}
+
+pub fn write_i64_radix<W: formatting.Writer>(
+    output: &mut W,
+    value: i64,
+    radix: u8,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_i64_radix::<W>(&mut *output, value, radix);
+}
+
+pub fn write_f64_fixed<W: formatting.Writer>(
+    output: &mut W,
+    value: f64,
+    decimals: u8,
+) -> Result<void, formatting.FormatError> {
+    return formatting.write_f64_fixed::<W>(&mut *output, value, decimals);
+}
+
+pub fn write_f64<W: formatting.Writer>(
+    output: &mut W,
+    value: f64,
+) -> Result<void, formatting.FormatError> {
+    return decimal.write_f64::<W>(&mut *output, value);
+}
+
+pub fn write_f32<W: formatting.Writer>(
+    output: &mut W,
+    value: f32,
+) -> Result<void, formatting.FormatError> {
+    return decimal.write_f32::<W>(&mut *output, value);
+}

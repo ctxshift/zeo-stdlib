@@ -1,13 +1,20 @@
 use std;
+use core.decimal;
+use core.fmt as formatting;
 
 pub struct WriteError {
     pub native_code: i32,
     pub written: usize,
 }
 
-private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
+pub enum Stream { Stdout, Stderr }
+
+private fn write_bytes(source: Slice, stream: Stream) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
-    const source = std.text.bytes(value);
+    const stream_code: i32 = match stream {
+        Stream.Stdout => 1,
+        Stream.Stderr => 2,
+    };
     var offset: usize = 0;
     while offset < std.mem.len(source) {
         var count = std.mem.len(source) - offset;
@@ -15,7 +22,7 @@ private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
             count = chunk_capacity;
         }
         const view = std.mem.subslice(source, offset, count);
-        const outcome = std.console_native.write(view, stream);
+        const outcome = std.console_native.write(view, stream_code);
         if outcome.code != 0 {
             return Result.Err(WriteError { native_code: outcome.code, written: offset + outcome.written });
         }
@@ -25,11 +32,11 @@ private fn write(value: Text, stream: i32) -> Result<void, WriteError> {
 }
 
 pub fn print(value: Text) -> Result<void, WriteError> {
-    return write(value, 1);
+    return write_bytes(std.text.bytes(value), Stream.Stdout);
 }
 
 pub fn eprint(value: Text) -> Result<void, WriteError> {
-    return write(value, 2);
+    return write_bytes(std.text.bytes(value), Stream.Stderr);
 }
 
 pub fn println(value: Text) -> Result<void, WriteError> {
@@ -40,4 +47,151 @@ pub fn println(value: Text) -> Result<void, WriteError> {
 pub fn eprintln(value: Text) -> Result<void, WriteError> {
     try eprint(value);
     return eprint("\n");
+}
+
+pub struct Writer<'a> {
+    bytes: SliceMut<'a>,
+    first: usize,
+    end: usize,
+    stream: Stream,
+    last_error: Option<WriteError>,
+}
+
+pub fn writer<'a>(bytes: SliceMut<'a>, stream: Stream) -> Writer<'a> {
+    return Writer { bytes: move bytes, first: 0, end: 0, stream, last_error: Option.None };
+}
+
+pub fn stdout<'a>(bytes: SliceMut<'a>) -> Writer<'a> {
+    return writer(move bytes, Stream.Stdout);
+}
+
+pub fn stderr<'a>(bytes: SliceMut<'a>) -> Writer<'a> {
+    return writer(move bytes, Stream.Stderr);
+}
+
+impl Writer {
+    pub fn buffered(self: &Self) -> usize {
+        return (*self).end - (*self).first;
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return std.mem.len((*self).bytes);
+    }
+
+    pub fn take_error(self: &mut Self) -> Option<WriteError> {
+        const previous = (*self).last_error;
+        (*self).last_error = Option.None;
+        return previous;
+    }
+
+    pub fn flush(self: &mut Self) -> Result<void,
+    formatting.FormatError> {
+        const pending = std.mem.subslice(std.mem.slice_as_const(&(*self).bytes), (*self).first, self.buffered());
+        match write_bytes(pending, (*self).stream) {
+            Result.Ok => {
+                (*self).first = 0;
+                (*self).end = 0;
+                return Result.Ok();
+            }
+            Result.Err(failure) => {
+                (*self).first = (*self).first + failure.written;
+                if (*self).first == (*self).end {
+                    (*self).first = 0;
+                    (*self).end = 0;
+                }
+                (*self).last_error = Option.Some(failure);
+                return Result.Err(formatting.FormatError.SinkError);
+            }
+        }
+    }
+
+    pub fn write_text(self: &mut Self, value: Text) -> Result<void,
+    formatting.FormatError> {
+        const source = std.text.bytes(value);
+        const count = std.mem.len(source);
+        const capacity = self.capacity();
+        if count > capacity - (*self).end {
+            try self.flush();
+        }
+        if count > capacity {
+            match write_bytes(source, (*self).stream) {
+                Result.Ok => { return Result.Ok(); }
+                Result.Err(failure) => {
+                    (*self).last_error = Option.Some(failure);
+                    return Result.Err(formatting.FormatError.SinkError);
+                }
+            }
+        }
+        const output = std.mem.subslice_mut(std.mem.slice_as_mut(&mut (*self).bytes), (*self).end, count);
+        std.mem.copy(move output, source);
+        (*self).end = (*self).end + count;
+        return Result.Ok();
+    }
+
+    pub fn write_newline(self: &mut Self) -> Result<void,
+    formatting.FormatError> {
+        return self.write_text("\n");
+    }
+
+    pub fn write_line(self: &mut Self, value: Text) -> Result<void,
+    formatting.FormatError> {
+        try self.write_text(value);
+        return self.write_newline();
+    }
+
+    pub fn write_bool(self: &mut Self, value: bool) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_bool::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_i32(self: &mut Self, value: i32) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_i32::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_i64(self: &mut Self, value: i64) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_i64::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_u64(self: &mut Self, value: u64) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_u64::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_usize(self: &mut Self, value: usize) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_usize::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_hex_u64(self: &mut Self, value: u64) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_hex_u64::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_f64_fixed(
+        self: &mut Self,
+        value: f64,
+        decimals: u8,
+    ) -> Result<void,
+    formatting.FormatError> {
+        return formatting.write_f64_fixed::<Writer>(&mut *self, value, decimals);
+    }
+
+    pub fn write_f64(self: &mut Self, value: f64) -> Result<void,
+    formatting.FormatError> {
+        return decimal.write_f64::<Writer>(&mut *self, value);
+    }
+
+    pub fn write_f32(self: &mut Self, value: f32) -> Result<void,
+    formatting.FormatError> {
+        return decimal.write_f32::<Writer>(&mut *self, value);
+    }
+}
+
+impl formatting.Writer for Writer {
+    fn write_text(self: &mut Self, value: Text) -> Result<void,
+    formatting.FormatError> {
+        return self.write_text(value);
+    }
 }
