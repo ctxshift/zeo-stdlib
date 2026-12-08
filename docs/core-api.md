@@ -8,9 +8,11 @@ scheduler, or prebuilt native library.
 
 ## Freestanding direct Wasm
 
-Zeo 0.3.2 builds `core.ascii`, `core.binary`, `core.bits`, `core.bytes`, `core.fmt`, `core.ring`,
-`core.text`, `core.path`, `core.url`, `core.time`, and `core.testing` for `wasm32-freestanding` and
-`wasm64-freestanding` using `--backend direct-wasm`. These operations use Zeo
+Zeo 0.3.2 builds `core.ascii`, `core.base64`, `core.binary`, `core.bits`,
+`core.bytes`, `core.fmt`, `core.hex`, `core.json_writer`, `core.ring`,
+`core.text`, `core.path`, `core.url`, `core.time`, `core.testing`, and `core.utf16`
+for `wasm32-freestanding` and `wasm64-freestanding` using
+`--backend direct-wasm`. These operations use Zeo
 source, caller storage where needed, and zero heap allocation. A consumer with
 these imports can emit a relocatable Wasm object with `--emit-object` or build a
 Wasm module with zero host imports.
@@ -62,8 +64,7 @@ through `std`. They use `std.text.validate` and `std.text.bytes` to make slices 
 fixed byte arrays without allocation. Core and hosted package tests cover
 empty inputs, unequal lengths, nonmatching bytes, and ASCII range boundaries.
 
-Hosted output and file input are still pending. Their public error, ownership,
-and cleanup contracts will be fixed before native shims are introduced.
+See the [hosted consumer contracts](consumer-contracts.md) for output and file I/O.
 
 ## Binary integers and cursors
 

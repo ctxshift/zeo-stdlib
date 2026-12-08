@@ -34,7 +34,7 @@ Several helper functions repeated in existing codebases already have standard im
 Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit heap), and appeared independently across multiple projects:
 
 ### 3.1 `core.fmt` formatting writers and `Display`
-- **Status:** Specced in [ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md) and [fmt-api.md](fmt-api.md).
+- **Status:** Available in [`core.fmt`](core-api.md#formatting-into-caller-storage) with [hosted adapters](fmt-api.md). Custom display uses the caller-buffered writer.
 - **Evidence:** Repeated `print_text`/`print_i32` in playground examples (`zeo-kernel/bringup/workspace/examples/`), hand-written backward digit loop `write_i64_stdout` in `typhon-zeo/src/cli/main.zeo`, arbitrary-base formatter `int_to_Wait_bytes` (`2..=36`) and `append_str_bytes`/`append_int_bytes` in `typhon-zeo/src/nif/dispatch.zeo`, and `show_count` in `zeo-projects/wasi-toolbox/src/app/main.zeo`.
 
 ### 3.2 Complete `core.bytes` and `core.ascii`
@@ -104,7 +104,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Scope:** Add `*_slice` / `*_into` helpers accepting `SliceMut` directly (`random.fill_slice`, `process.argument_slice`, `environment_slice`, `current_directory_slice`, `file.read_some_slice`, `read_exact_slice`, `next_entry_slice`).
 
 ### 4.2 Buffered `std.console.Writer` and `stdin` input
-- **Gap:** Covered for output in [ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md); meanwhile `std.console` has no `stdin` reading (`read_some` / `read_line` into caller storage) for interactive CLI tools and pipes.
+- **Status:** [Buffered output](fmt-api.md) is available. Standard input is planned in Wave 2.
 
 ### 4.3 Subprocess management (`std.process` `Command` / `Child`)
 - **Gap:** [std.process](../packages/std/src/process/process.zeo) handles `argument*`, `environment`, and `current_directory`, but has no portable child-process spawning API.
@@ -160,8 +160,8 @@ Functionality observed in real Zeo codebases that **should not** enter `zeo-core
 
 ## 7. Prioritized implementation waves
 
-1. **Wave 1 — Everyday ergonomics and `core` completion (highest ROI, minimal native surface):**
-   - `core.fmt` (`BufWriter`, `Writer`, `Formatter`, `Display`, radix `2..=36`) + `std.console.Writer` ([ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md))
+1. **Wave 1 — Everyday ergonomics and `core` completion:**
+   - `core.fmt` (`BufWriter`, `Writer`, `Display`, radix `2..=36`) and `std.console.Writer` ([ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md))
    - `core.bytes` (`ends_with`, `find`, `find_byte`, `rfind_byte`, `compare`, `constant_time_equal`) and `core.ascii` (`is_hex_digit`, `is_alpha`, `is_alphanumeric`, `is_whitespace`, `to_upper`, `equal_ignore_ascii_case`, `hex_nibble`)
    - `core.decimal` typed integer and arbitrary-radix (`2..=36`) parsers (`parse_u8`..`u64`, `parse_i8`..`i64`, `parse_hex_u64`, `parse_u64_radix`/`parse_i64_radix`, cursor/prefix helpers)
    - `core.hex` and RFC 4648 `core.base64` caller-storage encoder/decoder modules
