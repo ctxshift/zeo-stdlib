@@ -113,9 +113,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 
 ### 4.4 Missing file-handle and Unix primitives
 - **`std.file`:** [Open-handle metadata, resizing, recursive directory creation, and read-only mapping](consumer-contracts.md#streaming-files) are available. The file-handle APIs cover operations that `typhon-zeo` and `zeo-kernel` previously reached through C bindings.
-- **`std.unix`:**
-  - `set_nonblocking(fd, bool)` (manually built via raw `fcntl(F_GETFL`/`F_SETFL)` in `desktopd/main.zeo`).
-  - Anonymous shared memory / `memfd` helper + `chmod` (manually `extern C`-bound in `wayland_demo/main.zeo` and `desktopd/main.zeo`).
+- **`std.unix`:** [Descriptor blocking controls, `chmod`, and Linux `memfd`](unix-interop.md#file-descriptors-and-polling) are available. They cover operations bound directly in `zeo-kernel`'s desktop and Wayland programs.
 
 ### 4.5 Graceful shutdown signals and cross-thread reactor wakeup
 - **`std.reactor` `Waker`:** `uv_async_t` wrapper letting background `std.cpu` / OS worker threads wake a sleeping `reactor.Loop` safely (needed by multi-threaded servers and VM runtimes like `typhon-zeo`).

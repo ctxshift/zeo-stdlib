@@ -4,10 +4,33 @@
 #else
 #define _POSIX_C_SOURCE 200809L
 #endif
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+int32_t zstd_test_unix_nonblocking(int32_t fd) {
+    int flags = fcntl(fd, F_GETFL);
+    return flags < 0 ? -1 : (flags & O_NONBLOCK) != 0;
+}
+
+uintptr_t zstd_test_unix_mode_fixture(uint8_t *path, uintptr_t capacity) {
+    char name[] = "/tmp/zeo-mode-XXXXXX";
+    if (capacity < sizeof(name)) return 0;
+    int fd = mkstemp(name);
+    if (fd < 0) return 0;
+    if (close(fd) != 0) { unlink(name); return 0; }
+    memcpy(path, name, sizeof(name));
+    return sizeof(name) - 1;
+}
+
+int32_t zstd_test_unix_mode(const uint8_t *path) {
+    struct stat info;
+    if (stat((const char *)path, &info) != 0) return -1;
+    return (int32_t)(info.st_mode & 07777);
+}
 
 int32_t zstd_test_unix_file(void) {
     char path[] = "zeo-mapping-XXXXXX";

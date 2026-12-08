@@ -16,6 +16,12 @@ extern C fn zstd_test_unix_enable_passpidfd(fd: i32) -> i32;
 
 extern C fn zstd_test_unix_count_open_fds() -> i32;
 
+extern C fn zstd_test_unix_nonblocking(fd: i32) -> i32;
+
+extern C fn zstd_test_unix_mode_fixture(path: RawPointer, capacity: usize) -> usize;
+
+extern C fn zstd_test_unix_mode(path: RawPointer) -> i32;
+
 // Single payload byte required by SCM_RIGHTS message transfers.
 const SIGNAL_BYTES: usize = 1;
 
@@ -47,6 +53,84 @@ fn unix_failed(problem: unix.UnixError) -> i32 {
         return problem.native_code;
     }
     return 1;
+}
+
+test "Unix descriptor blocking flags and file permissions" {
+    const mode: u32 = 0o640;
+    const permissions = try unix.Permissions.from_bits(mode).map_err(unix_failed);
+    comptime if std.comptime.is_linux() || std.comptime.is_macos() {
+        const pipe = try unix.pipe().map_err(unix_failed);
+        const reader = move pipe.reader;
+        const writer = move pipe.writer;
+        defer {
+            _ = unix.close(move reader);
+        }
+        defer {
+            _ = unix.close(move writer);
+        }
+        try unix.set_nonblocking(unix.borrow_fd(&reader)).map_err(unix_failed);
+        var enabled: i32;
+        unsafe {
+            enabled = zstd_test_unix_nonblocking(unix.raw(&reader));
+        }
+        try testing.expect(enabled == 1);
+        try unix.set_blocking(unix.borrow_fd(&reader)).map_err(unix_failed);
+        unsafe {
+            enabled = zstd_test_unix_nonblocking(unix.raw(&reader));
+        }
+        try testing.expect(enabled == 0);
+
+        var storage: [u8; TEST_PATH_CAPACITY] = [0; TEST_PATH_CAPACITY];
+        var length: usize;
+        unsafe {
+            const target = std.mem.slice_mut_from_array(&mut storage);
+            length = zstd_test_unix_mode_fixture(std.mem.raw_slice_mut(&target), TEST_PATH_CAPACITY);
+        }
+        try testing.expect(length > 0);
+        const bytes = std.mem.slice_from_array(&storage);
+        const path = match std.text.validate(std.mem.subslice(bytes, 0, length)) {
+            Result.Ok(path) => path,
+            Result.Err(_) => { return Result.Err(1); }
+        };
+        defer {
+            _ = std.file.remove_file(path);
+        }
+        try unix.chmod(path, permissions).map_err(unix_failed);
+        var actual: i32;
+        unsafe {
+            actual = zstd_test_unix_mode(std.mem.raw_slice(bytes));
+        }
+        try testing.expect(actual == std.num.assert_exact(i32, mode));
+    } else {
+        match unix.chmod("unused", permissions) {
+            Result.Ok => { try testing.expect(false); }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+    }
+}
+
+test "Unix memfd returns a sized close-on-exec owner on Linux" {
+    comptime if std.comptime.is_linux() {
+        const file = try unix.memfd("zeo shared storage", 8).map_err(unix_failed);
+        defer {
+            _ = unix.close(move file);
+        }
+        try unix.check_cloexec(unix.borrow_fd(&file)).map_err(unix_failed);
+        var bytes: [u8; 9] = [1; 9];
+        try testing.expect_eq_usize(
+            8,
+            try unix.read(&file, std.mem.slice_mut_from_array(&mut bytes)).map_err(unix_failed),
+        );
+        try testing.expect(bytes[0] == 0 && bytes[7] == 0 && bytes[8] == 1);
+    } else {
+        match unix.memfd("unused", 8) {
+            Result.Ok(file) => {
+                _ = unix.close(move file);
+                try testing.expect(false);
+            }
+            Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+        }
+    }
 }
 
 test "Unix pipe supports poll, CLOEXEC, and ioctl FIONREAD" {

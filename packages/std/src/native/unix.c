@@ -27,6 +27,15 @@ typedef struct { uintptr_t bytes, fds; int32_t code; } UnixMessage;
 UnixFd zstd_unix_dup(int32_t fd) { (void)fd; return (UnixFd){0, ZUNIX_UNSUPPORTED}; }
 int32_t zstd_unix_close(int32_t fd) { (void)fd; return ZUNIX_UNSUPPORTED; }
 int32_t zstd_unix_check_cloexec(int32_t fd) { (void)fd; return ZUNIX_UNSUPPORTED; }
+int32_t zstd_unix_set_nonblocking(int32_t fd, int32_t enabled) {
+    (void)fd; (void)enabled; return ZUNIX_UNSUPPORTED;
+}
+int32_t zstd_unix_chmod(const uint8_t *path, uintptr_t length, uint32_t permissions) {
+    (void)path; (void)length; (void)permissions; return ZUNIX_UNSUPPORTED;
+}
+UnixFd zstd_unix_memfd(const uint8_t *label, uintptr_t length, int64_t size) {
+    (void)label; (void)length; (void)size; return (UnixFd){0, ZUNIX_UNSUPPORTED};
+}
 UnixPair zstd_unix_pipe(void) { return (UnixPair){0, 0, ZUNIX_UNSUPPORTED}; }
 UnixIo zstd_unix_read(int32_t fd, uint8_t *target, uintptr_t length) {
     (void)fd; (void)target; (void)length;
@@ -94,8 +103,54 @@ UnixMessage zstd_unix_recv(int32_t fd, uint8_t *target, uintptr_t length,
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
+
+static char *terminated_name(const uint8_t *bytes, uintptr_t length) {
+    if (length == SIZE_MAX) return NULL;
+    char *name = malloc((size_t)length + 1);
+    if (!name) return NULL;
+    if (length != 0) memcpy(name, bytes, (size_t)length);
+    name[length] = 0;
+    return name;
+}
+
+int32_t zstd_unix_set_nonblocking(int32_t fd, int32_t enabled) {
+    int flags = fcntl(fd, F_GETFL);
+    if (flags < 0) return errno;
+    int desired = enabled ? flags | O_NONBLOCK : flags & ~O_NONBLOCK;
+    if (desired == flags) return 0;
+    return fcntl(fd, F_SETFL, desired) == 0 ? 0 : errno;
+}
+
+int32_t zstd_unix_chmod(const uint8_t *path, uintptr_t length, uint32_t permissions) {
+    char *name = terminated_name(path, length);
+    if (!name) return ENOMEM;
+    int code = chmod(name, (mode_t)permissions) == 0 ? 0 : errno;
+    free(name);
+    return code;
+}
+
+UnixFd zstd_unix_memfd(const uint8_t *label, uintptr_t length, int64_t size) {
+#ifdef __linux__
+    char *name = terminated_name(label, length);
+    if (!name) return (UnixFd){0, ENOMEM};
+    int fd = memfd_create(name, MFD_CLOEXEC);
+    int code = fd < 0 ? errno : 0;
+    free(name);
+    if (fd < 0) return (UnixFd){0, code == ENOSYS ? ZUNIX_UNSUPPORTED : code};
+    if (ftruncate(fd, (off_t)size) != 0) {
+        code = errno;
+        close(fd);
+        return (UnixFd){0, code};
+    }
+    return (UnixFd){fd, 0};
+#else
+    (void)label; (void)length; (void)size;
+    return (UnixFd){0, ZUNIX_UNSUPPORTED};
+#endif
+}
 
 /* Portable masks shared with std.unix. They are independent of OS constants. */
 enum {

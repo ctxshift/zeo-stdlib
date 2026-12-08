@@ -4,6 +4,22 @@ use std.unix as unix;
 
 test "WASI Unix operations report Unsupported" {
     try testing.expect(!unix.supported());
+    match unix.memfd("unused", 8) {
+        Result.Ok(file) => {
+            _ = unix.close(move file);
+            try testing.expect(false);
+        }
+        Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+    }
+    match unix.Permissions.from_bits(0o600) {
+        Result.Ok(permissions) => {
+            match unix.chmod("unused", permissions) {
+                Result.Ok => { try testing.expect(false); }
+                Result.Err(problem) => { try testing.expect(problem.kind == unix.ErrorKind.Unsupported); }
+            }
+        }
+        Result.Err(_) => { try testing.expect(false); }
+    }
     match unix.pipe() {
         Result.Ok(pipe) => {
             _ = unix.close(move pipe.reader);

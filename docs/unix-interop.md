@@ -9,6 +9,15 @@ consumed after close even if the system reports an error.
 
 ## File descriptors and polling
 
+`set_nonblocking` and `set_blocking` change a borrowed descriptor's blocking
+mode on Unix. The flag is shared by duplicates of the same open file
+description. Coordinate flag changes when several callers share it.
+
+`chmod` accepts `Permissions.from_bits`, which validates POSIX permission and
+special bits. `memfd(label, length)` creates a zero-filled anonymous file on
+Linux and returns an owned close-on-exec descriptor. Its descriptor can be
+used with `map_fd`. On other hosts and WASI, `memfd` reports `Unsupported`.
+
 `pipe` returns independently owned reader and writer `Fd` handles. Schedule
 a consuming `close(move fd)` for each handle. `raw(&fd)` exposes the number
 while the owner remains live. `from_raw(number)` duplicates a live descriptor

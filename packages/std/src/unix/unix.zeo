@@ -10,6 +10,9 @@ const INVALID_PATH: i32 = -2;
 // Native adapter status for a rejected ancillary descriptor batch.
 const TRUNCATED_CONTROL: i32 = -3;
 
+// POSIX rwx bits for owner, group and others, plus set-ID and sticky bits.
+const PERMISSION_BITS: u32 = 0o7777;
+
 // poll(2) convention for a wait with no deadline.
 const WAIT_FOREVER: i32 = -1;
 
@@ -69,6 +72,12 @@ extern C fn zstd_unix_close(fd: i32) -> i32;
 
 extern C fn zstd_unix_check_cloexec(fd: i32) -> i32;
 
+extern C fn zstd_unix_set_nonblocking(fd: i32, enabled: i32) -> i32;
+
+extern C fn zstd_unix_chmod(path: RawPointer, length: usize, permissions: u32) -> i32;
+
+extern C fn zstd_unix_memfd(label: RawPointer, length: usize, size: i64) -> NativeFd;
+
 extern C fn zstd_unix_pipe() -> NativePair;
 
 extern C fn zstd_unix_read(fd: i32, target: RawPointer, length: usize) -> NativeIo;
@@ -118,6 +127,8 @@ extern C fn zstd_unix_recv(
 pub derive(Eq) enum ErrorKind {
     Unsupported,
     InvalidPath,
+    InvalidName,
+    InvalidPermissions,
     InvalidRange,
     InvalidTimeout,
     InvalidBacklog,
@@ -218,6 +229,65 @@ pub fn check_cloexec(fd: FdRef) -> Result<void, UnixError> {
     unsafe {
         return status(zstd_unix_check_cloexec(fd.descriptor));
     }
+}
+
+pub fn set_nonblocking(fd: FdRef) -> Result<void, UnixError> {
+    // SAFETY: the lease keeps the descriptor open throughout the flag change.
+    unsafe {
+        return status(zstd_unix_set_nonblocking(fd.descriptor, 1));
+    }
+}
+
+pub fn set_blocking(fd: FdRef) -> Result<void, UnixError> {
+    // SAFETY: the lease keeps the descriptor open throughout the flag change.
+    unsafe {
+        return status(zstd_unix_set_nonblocking(fd.descriptor, 0));
+    }
+}
+
+pub struct Permissions {
+    bits: u32,
+}
+
+impl Permissions {
+    pub fn from_bits(bits: u32) -> Result<Self,
+    UnixError> {
+        if (bits & ~PERMISSION_BITS) != 0 {
+            return Result.Err(failure(ErrorKind.InvalidPermissions));
+        }
+        return Result.Ok(Permissions { bits: bits });
+    }
+}
+
+pub fn chmod(path: Text, permissions: Permissions) -> Result<void, UnixError> {
+    const source = try path_bytes(path);
+    // SAFETY: the path remains borrowed while the shim copies and uses it.
+    unsafe {
+        return status(zstd_unix_chmod(std.mem.raw_slice(source), std.mem.len(source), permissions.bits));
+    }
+}
+
+pub fn memfd(label: Text, length: u64) -> Result<Fd, UnixError> {
+    if !std.comptime.is_linux() {
+        return Result.Err(failure(ErrorKind.Unsupported));
+    }
+    const size = match std.num.exact(i64, length) {
+        Option.Some(size) => size,
+        Option.None => { return Result.Err(failure(ErrorKind.InvalidRange)); }
+    };
+    const bytes = std.text.bytes(label);
+    match std.bytes.find_byte(bytes, 0) {
+        Option.Some(_) => { return Result.Err(failure(ErrorKind.InvalidName)); }
+        Option.None => {
+        }
+    }
+    var native: NativeFd;
+    // SAFETY: the label is borrowed during the call, and only success transfers the fd.
+    unsafe {
+        native = zstd_unix_memfd(std.mem.raw_slice(bytes), std.mem.len(bytes), size);
+    }
+    try status(native.code);
+    return Result.Ok(Fd { descriptor: native.fd });
 }
 
 fn close_raw(descriptor: i32) -> Result<void, UnixError> {
