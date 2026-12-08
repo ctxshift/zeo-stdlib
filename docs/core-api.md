@@ -8,7 +8,7 @@ scheduler, or prebuilt native library.
 
 ## Freestanding direct Wasm
 
-Zeo 0.3.2 builds `core.ascii`, `core.binary`, `core.bits`, `core.bytes`, `core.ring`,
+Zeo 0.3.2 builds `core.ascii`, `core.binary`, `core.bits`, `core.bytes`, `core.fmt`, `core.ring`,
 `core.text`, `core.path`, `core.url`, `core.time`, and `core.testing` for `wasm32-freestanding` and
 `wasm64-freestanding` using `--backend direct-wasm`. These operations use Zeo
 source, caller storage where needed, and zero heap allocation. A consumer with
@@ -191,6 +191,25 @@ it is not expected to fail. Full Unicode whitespace, normalization, and case
 folding are outside this initial API. The Core package test covers multibyte
 scalars, empty input, and invalid cursor boundaries; the independent Core
 consumer checks import and lifetime behavior.
+
+## Formatting into caller storage
+
+Import `use core.fmt;` and construct `fmt.BufWriter::<'_>.new(output)` over a
+mutable byte slice. Write validated `Text`, ASCII bytes, Unicode scalars,
+booleans, signed or unsigned integers through 64 bits, and pointer-width
+integers. The integer methods default to decimal. Explicit radix methods
+accept bases 2 through 36, and the hex methods support uppercase or
+zero-padding when requested.
+
+Each write reserves enough space for the full token before changing storage.
+A short buffer latches `FormatError.InsufficientCapacity` until `reset()`.
+`written_slice()` still borrows the completed prefix after overflow, and
+`attempted()` counts the requested bytes, saturating at the maximum `usize`.
+An invalid scalar, non-ASCII byte passed to `write_ascii`, or invalid radix
+returns a typed argument error without changing the buffer or its counters.
+`finish()` returns a borrowed `Text` view if the buffer did not overflow.
+Use the view before writing again. The `Writer` interface exposes `write_text`
+for code that targets more than one sink.
 
 ## Decimal integers
 

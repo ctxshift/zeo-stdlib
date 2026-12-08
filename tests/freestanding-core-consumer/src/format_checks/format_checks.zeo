@@ -1,0 +1,96 @@
+use core;
+use core.fmt as formatting;
+
+const EXPECTATION_FAILURE: i32 = 1;
+
+const OUTPUT_CAPACITY: usize = 96;
+
+const SMALL_CAPACITY: usize = 4;
+
+pub fn format_values() -> Result<void, i32> {
+    var storage: [u8; OUTPUT_CAPACITY] = [0; OUTPUT_CAPACITY];
+    var writer = formatting.BufWriter::<'_>.new(core.mem.slice_mut_from_array(&mut storage));
+    try via_writer::<formatting.BufWriter<'_>>(&mut writer, "é").map_err(format_failed);
+    try writer.write_scalar(0x20ac).map_err(format_failed);
+    try writer.write_scalar(0x1f980).map_err(format_failed);
+    try writer.write_repeat("x", 2).map_err(format_failed);
+    try writer.write_ascii(b' ').map_err(format_failed);
+    try writer.write_i64(-9_223_372_036_854_775_808).map_err(format_failed);
+    try writer.write_ascii(b' ').map_err(format_failed);
+    try writer.write_u64(0xffff_ffff_ffff_ffff).map_err(format_failed);
+    try writer.write_ascii(b' ').map_err(format_failed);
+    try writer.write_i64_radix(-1295, 36).map_err(format_failed);
+    try writer.write_ascii(b' ').map_err(format_failed);
+    try writer.write_hex_padded_u64(0xab, 4).map_err(format_failed);
+    try writer.write_upper_hex_u64(0xcd).map_err(format_failed);
+    try writer.write_bool(false).map_err(format_failed);
+    try writer.write_i32(42).map_err(format_failed);
+    try writer.write_newline().map_err(format_failed);
+    const output = try writer.finish().map_err(format_failed);
+    try core.testing.expect_eq_text(
+        "é€🦀xx -9223372036854775808 18446744073709551615 -zz 00abCDfalse42\n",
+        output,
+    );
+    try core.testing.expect_eq_usize(core.text.len(output), writer.written());
+    return Result.Ok();
+}
+
+fn via_writer<W: formatting.Writer>(out: &mut W, value: Text) -> Result<void, formatting.FormatError> {
+    return W.write_text(&mut *out, value);
+}
+
+fn format_failed(error: formatting.FormatError) -> i32 {
+    return EXPECTATION_FAILURE;
+}
+
+pub fn format_capacity() -> Result<void, i32> {
+    var storage: [u8; SMALL_CAPACITY] = [b'.'; SMALL_CAPACITY];
+    {
+        var writer = formatting.BufWriter::<'_>.new(core.mem.slice_mut_from_array(&mut storage));
+        try writer.write_text("a").map_err(format_failed);
+        try core.testing.expect(match writer.write_ascii(0x80) {
+            Result.Err(error) => error == formatting.FormatError.InvalidText,
+            _ => false,
+        });
+        try core.testing.expect(match writer.write_scalar(0xd800) {
+            Result.Err(error) => error == formatting.FormatError.InvalidText,
+            _ => false,
+        });
+        try core.testing.expect(match writer.write_u64_radix(1, 1) {
+            Result.Err(error) => error == formatting.FormatError.InvalidRadix,
+            _ => false,
+        });
+        try core.testing.expect_eq_usize(1, writer.attempted());
+        try core.testing.expect(match writer.write_scalar(0x1f980) {
+            Result.Err(error) => error == formatting.FormatError.InsufficientCapacity,
+            _ => false,
+        });
+        try core.testing.expect_eq_usize(5, writer.attempted());
+        try core.testing.expect_eq_bytes(b"a", writer.written_slice());
+        try core.testing.expect(match writer.write_repeat("", 0) {
+            Result.Err(error) => error == formatting.FormatError.InsufficientCapacity,
+            _ => false,
+        });
+        try core.testing.expect(match writer.finish() {
+            Result.Err(error) => error == formatting.FormatError.InsufficientCapacity,
+            _ => false,
+        });
+    }
+    try core.testing.expect_eq_bytes(b"a...", core.mem.slice_from_array(&storage));
+
+    var writer = formatting.BufWriter::<'_>.new(core.mem.slice_mut_from_array(&mut storage));
+    const zero: usize = 0;
+    const max = core.num.wrapping_sub(zero, 1);
+    try core.testing.expect(match writer.write_repeat("é", max) {
+        Result.Err(error) => error == formatting.FormatError.InsufficientCapacity,
+        _ => false,
+    });
+    try core.testing.expect_eq_usize(max, writer.attempted());
+    try core.testing.expect_eq_usize(0, writer.written());
+    writer.reset();
+    try core.testing.expect_eq_usize(0, writer.attempted());
+    try core.testing.expect(!writer.overflowed());
+    try writer.write_repeat("é", 2).map_err(format_failed);
+    try core.testing.expect_eq_usize(0, writer.remaining());
+    return core.testing.expect_eq_text("éé", try writer.finish().map_err(format_failed));
+}

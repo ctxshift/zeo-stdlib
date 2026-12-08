@@ -1,0 +1,357 @@
+use core;
+
+const ASCII_LIMIT: u8 = 0x80;
+
+const UTF8_TWO_BYTE_LIMIT: u32 = 0x800;
+
+const UTF8_THREE_BYTE_LIMIT: u32 = 0x10000;
+
+const UTF8_SCALAR_MAX: u32 = 0x10ffff;
+
+const SURROGATE_START: u32 = 0xd800;
+
+const SURROGATE_END: u32 = 0xdfff;
+
+const UTF8_CONTINUATION: u32 = 0x80;
+
+const UTF8_CONTINUATION_MASK: u32 = 0x3f;
+
+const UTF8_PAYLOAD_BITS: u32 = 6;
+
+const UTF8_TWO_PAYLOADS: u32 = 12;
+
+const UTF8_THREE_PAYLOADS: u32 = 18;
+
+const UTF8_TWO_BYTE_PREFIX: u32 = 0xc0;
+
+const UTF8_THREE_BYTE_PREFIX: u32 = 0xe0;
+
+const UTF8_FOUR_BYTE_PREFIX: u32 = 0xf0;
+
+const BINARY_RADIX: u8 = 2;
+
+const OCTAL_RADIX: u8 = 8;
+
+const DECIMAL_RADIX: u8 = 10;
+
+const HEX_RADIX: u8 = 16;
+
+const MAX_RADIX: u8 = 36;
+
+pub derive(Eq) enum FormatError {
+    InsufficientCapacity,
+    InvalidText,
+    InvalidRadix,
+    SinkError,
+}
+
+pub interface Writer {
+    fn write_text(self: &mut Self, value: Text) -> Result<void,
+    FormatError>;
+}
+
+pub struct BufWriter<'a> {
+    bytes: SliceMut<'a>,
+    offset: usize,
+    attempted: usize,
+    overflowed: bool,
+}
+
+fn continuation(value: u32) -> u8 {
+    return core.num.assert_exact(u8, UTF8_CONTINUATION | (value & UTF8_CONTINUATION_MASK));
+}
+
+impl<'a> BufWriter<'a> {
+    pub fn new(bytes: SliceMut<'a>) -> BufWriter<'a> {
+        return BufWriter { bytes: move bytes, offset: 0, attempted: 0, overflowed: false };
+    }
+
+    pub fn written(self: &Self) -> usize {
+        return (*self).offset;
+    }
+
+    pub fn attempted(self: &Self) -> usize {
+        return (*self).attempted;
+    }
+
+    pub fn capacity(self: &Self) -> usize {
+        return core.mem.len((*self).bytes);
+    }
+
+    pub fn remaining(self: &Self) -> usize {
+        return self.capacity() - self.written();
+    }
+
+    pub fn overflowed(self: &Self) -> bool {
+        return (*self).overflowed;
+    }
+
+    pub fn reset(self: &mut Self) -> void {
+        (*self).offset = 0;
+        (*self).attempted = 0;
+        (*self).overflowed = false;
+    }
+
+    pub fn written_slice(self: &Self) -> Slice {
+        return core.mem.subslice(core.mem.slice_as_const(&(*self).bytes), 0, self.written());
+    }
+
+    pub fn status(self: &Self) -> Result<usize,
+    FormatError> {
+        if self.overflowed() {
+            return Result.Err(FormatError.InsufficientCapacity);
+        }
+        return Result.Ok(self.written());
+    }
+
+    pub fn finish(self: &Self) -> Result<Text,
+    FormatError> {
+        try self.status();
+        match core.text.validate(self.written_slice()) {
+            Result.Ok(text) => { return Result.Ok(text); }
+            Result.Err(error) => { return Result.Err(FormatError.InvalidText); }
+        }
+    }
+
+    fn reserve(self: &mut Self, count: usize) -> Result<usize,
+    FormatError> {
+        const total = core.num.checked_add(self.attempted(), count);
+        const zero: usize = 0;
+        const largest = core.num.wrapping_sub(zero, 1);
+        (*self).attempted = core.num.value_or(total, largest);
+        if self.overflowed() || count > self.remaining() {
+            (*self).overflowed = true;
+            return Result.Err(FormatError.InsufficientCapacity);
+        }
+        const start = self.written();
+        (*self).offset = start + count;
+        return Result.Ok(start);
+    }
+
+    fn append(self: &mut Self, bytes: Slice) -> Result<void,
+    FormatError> {
+        const count = core.mem.len(bytes);
+        const start = try self.reserve(count);
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, count);
+        core.mem.copy(move output, bytes);
+        return Result.Ok();
+    }
+
+    pub fn write_text(self: &mut Self, value: Text) -> Result<void,
+    FormatError> {
+        return self.append(core.text.bytes(value));
+    }
+
+    pub fn write_ascii(self: &mut Self, byte: u8) -> Result<void,
+    FormatError> {
+        if byte >= ASCII_LIMIT {
+            return Result.Err(FormatError.InvalidText);
+        }
+        const start = try self.reserve(1);
+        (*self).bytes[start] = byte;
+        return Result.Ok();
+    }
+
+    pub fn write_scalar(self: &mut Self, scalar: u32) -> Result<void,
+    FormatError> {
+        if scalar > UTF8_SCALAR_MAX || (scalar >= SURROGATE_START && scalar <= SURROGATE_END) {
+            return Result.Err(FormatError.InvalidText);
+        }
+        if scalar < core.num.assert_exact(u32, ASCII_LIMIT) {
+            return self.write_ascii(core.num.assert_exact(u8, scalar));
+        }
+        const low = continuation(scalar);
+        const middle = continuation(scalar >> UTF8_PAYLOAD_BITS);
+        if scalar < UTF8_TWO_BYTE_LIMIT {
+            const high = core.num.assert_exact(u8, UTF8_TWO_BYTE_PREFIX | (scalar >> UTF8_PAYLOAD_BITS));
+            const bytes: [u8; 2] = [high, low];
+            return self.append(core.mem.slice_from_array(&bytes));
+        }
+        if scalar < UTF8_THREE_BYTE_LIMIT {
+            const high = core.num.assert_exact(u8, UTF8_THREE_BYTE_PREFIX | (scalar >> UTF8_TWO_PAYLOADS));
+            const bytes: [u8; 3] = [high, middle, low];
+            return self.append(core.mem.slice_from_array(&bytes));
+        }
+        const high = core.num.assert_exact(u8, UTF8_FOUR_BYTE_PREFIX | (scalar >> UTF8_THREE_PAYLOADS));
+        const upper = continuation(scalar >> UTF8_TWO_PAYLOADS);
+        const bytes: [u8; 4] = [high, upper, middle, low];
+        return self.append(core.mem.slice_from_array(&bytes));
+    }
+
+    pub fn write_newline(self: &mut Self) -> Result<void,
+    FormatError> {
+        return self.write_ascii(b'\n');
+    }
+
+    pub fn write_repeat(self: &mut Self, part: Text, count: usize) -> Result<void,
+    FormatError> {
+        const bytes = core.text.bytes(part);
+        const length = core.mem.len(bytes);
+        const needed = core.num.checked_mul(length, count);
+        if !core.num.is_ok(needed) {
+            const zero: usize = 0;
+            (*self).attempted = core.num.wrapping_sub(zero, 1);
+            (*self).overflowed = true;
+            return Result.Err(FormatError.InsufficientCapacity);
+        }
+        const start = try self.reserve(core.num.value_or(needed, 0));
+        if length > 0 {
+            for index in 0..count {
+                const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start + index * length, length);
+                core.mem.copy(move output, bytes);
+            }
+        }
+        return Result.Ok();
+    }
+
+    pub fn write_bool(self: &mut Self, value: bool) -> Result<void,
+    FormatError> {
+        if value {
+            return self.write_text("true");
+        }
+        return self.write_text("false");
+    }
+
+    fn write_number(
+        self: &mut Self,
+        value: u64,
+        radix: u8,
+        width: usize,
+        sign: Slice,
+        alphabet: Slice,
+    ) -> Result<void,
+    FormatError> {
+        const base = core.num.assert_exact(u64, radix);
+        var digits: usize = 1;
+        var remaining = value;
+        while remaining >= base {
+            remaining = remaining / base;
+            digits = digits + 1;
+        }
+        var padded = digits;
+        if width > padded {
+            padded = width;
+        }
+        const prefix = core.mem.len(sign);
+        const start = try self.reserve(prefix + padded);
+        const end = start + prefix + padded;
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, prefix);
+        core.mem.copy(move output, sign);
+        const padding = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start + prefix, padded - digits);
+        core.mem.fill(move padding, b'0');
+        remaining = value;
+        for digit in 0..digits {
+            (*self).bytes[end - 1 - digit] = alphabet[core.num.assert_exact(usize, remaining % base)];
+            remaining = remaining / base;
+        }
+        return Result.Ok();
+    }
+
+    pub fn write_u64_radix(self: &mut Self, value: u64, radix: u8) -> Result<void,
+    FormatError> {
+        if radix < BINARY_RADIX || radix > MAX_RADIX {
+            return Result.Err(FormatError.InvalidRadix);
+        }
+        return self.write_number(value, radix, 0, b"", b"0123456789abcdefghijklmnopqrstuvwxyz");
+    }
+
+    pub fn write_i64_radix(self: &mut Self, value: i64, radix: u8) -> Result<void,
+    FormatError> {
+        if radix < BINARY_RADIX || radix > MAX_RADIX {
+            return Result.Err(FormatError.InvalidRadix);
+        }
+        if value < 0 {
+            const magnitude = core.num.assert_exact(u64, -(value + 1)) + 1;
+            return self.write_number(magnitude, radix, 0, b"-", b"0123456789abcdefghijklmnopqrstuvwxyz");
+        }
+        return self.write_number(
+            core.num.assert_exact(u64, value),
+            radix,
+            0,
+            b"",
+            b"0123456789abcdefghijklmnopqrstuvwxyz",
+        );
+    }
+
+    pub fn write_u64(self: &mut Self, value: u64) -> Result<void,
+    FormatError> {
+        return self.write_u64_radix(value, DECIMAL_RADIX);
+    }
+
+    pub fn write_i64(self: &mut Self, value: i64) -> Result<void,
+    FormatError> {
+        return self.write_i64_radix(value, DECIMAL_RADIX);
+    }
+
+    pub fn write_u8(self: &mut Self, value: u8) -> Result<void,
+    FormatError> {
+        return self.write_u64(core.num.assert_exact(u64, value));
+    }
+
+    pub fn write_u16(self: &mut Self, value: u16) -> Result<void,
+    FormatError> {
+        return self.write_u64(core.num.assert_exact(u64, value));
+    }
+
+    pub fn write_u32(self: &mut Self, value: u32) -> Result<void,
+    FormatError> {
+        return self.write_u64(core.num.assert_exact(u64, value));
+    }
+
+    pub fn write_usize(self: &mut Self, value: usize) -> Result<void,
+    FormatError> {
+        return self.write_u64(core.num.assert_exact(u64, value));
+    }
+
+    pub fn write_i8(self: &mut Self, value: i8) -> Result<void,
+    FormatError> {
+        return self.write_i64(core.num.assert_exact(i64, value));
+    }
+
+    pub fn write_i16(self: &mut Self, value: i16) -> Result<void,
+    FormatError> {
+        return self.write_i64(core.num.assert_exact(i64, value));
+    }
+
+    pub fn write_i32(self: &mut Self, value: i32) -> Result<void,
+    FormatError> {
+        return self.write_i64(core.num.assert_exact(i64, value));
+    }
+
+    pub fn write_isize(self: &mut Self, value: isize) -> Result<void,
+    FormatError> {
+        return self.write_i64(core.num.assert_exact(i64, value));
+    }
+
+    pub fn write_hex_u64(self: &mut Self, value: u64) -> Result<void,
+    FormatError> {
+        return self.write_u64_radix(value, HEX_RADIX);
+    }
+
+    pub fn write_upper_hex_u64(self: &mut Self, value: u64) -> Result<void,
+    FormatError> {
+        return self.write_number(value, HEX_RADIX, 0, b"", b"0123456789ABCDEF");
+    }
+
+    pub fn write_hex_padded_u64(self: &mut Self, value: u64, width: usize) -> Result<void,
+    FormatError> {
+        return self.write_number(value, HEX_RADIX, width, b"", b"0123456789abcdef");
+    }
+
+    pub fn write_bin_u64(self: &mut Self, value: u64) -> Result<void,
+    FormatError> {
+        return self.write_u64_radix(value, BINARY_RADIX);
+    }
+
+    pub fn write_oct_u64(self: &mut Self, value: u64) -> Result<void,
+    FormatError> {
+        return self.write_u64_radix(value, OCTAL_RADIX);
+    }
+}
+
+impl Writer for BufWriter {
+    fn write_text(self: &mut Self, value: Text) -> Result<void,
+    FormatError> {
+        return self.append(core.text.bytes(value));
+    }
+}

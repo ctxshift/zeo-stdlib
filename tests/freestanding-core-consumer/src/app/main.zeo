@@ -1,4 +1,5 @@
 use checks;
+use format_checks;
 
 // verify_core uses distinct return codes to identify failed checks in Node.
 const ASSERTION_FAILURE: i32 = 7;
@@ -17,6 +18,10 @@ const FRAME_RING_FAILURE: i32 = 11;
 const TYPED_RING_FAILURE: i32 = 12;
 // The byte-ring status identifies wrapped bulk-copy failures.
 const BYTE_RING_FAILURE: i32 = 13;
+// Formatting failures distinguish incorrect output from incorrect capacity handling.
+const FORMAT_VALUES_FAILURE: i32 = 14;
+
+const FORMAT_CAPACITY_FAILURE: i32 = 15;
 
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
@@ -71,6 +76,16 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return TYPED_RING_FAILURE; }
+    }
+    match format_checks.format_values() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return FORMAT_VALUES_FAILURE; }
+    }
+    match format_checks.format_capacity() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return FORMAT_CAPACITY_FAILURE; }
     }
     return 0;
 }

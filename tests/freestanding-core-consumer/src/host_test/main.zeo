@@ -1,5 +1,14 @@
 use core;
 use checks;
+use format_checks;
+
+test "Core formats text and integers into caller storage" {
+    try format_checks.format_values();
+}
+
+test "Core formatting preserves bytes on overflow and supports reset" {
+    try format_checks.format_capacity();
+}
 
 test "ASCII classification and case conversion" {
     try core.testing.expect(checks.ascii_classification());

@@ -1,8 +1,14 @@
 # Formatting writers and buffered console API (Stage 1)
 
+The [Core API reference](core-api.md#formatting-into-caller-storage) covers the
+implemented `BufWriter` and `Writer` surface for text, scalars, booleans, and
+integers through 64 bits. The remaining signatures below describe planned work.
+
 This document specifies the Stage 1 pure-Zeo formatting API across `zeo-core` and `zeo-std`, proposed by [ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md) and building on [ADR-0007](adr/0007-start-console-output-with-text-and-explicit-formatting.md) and [ADR-0013](adr/0013-format-numbers-into-caller-storage.md).
 
-Compiler prerequisite: Phase A of `zeo` ADR-0041 (`FMT_OPERATIONS` allowlist in `src/frontend/intrinsics.rs`) must land before `core.fmt` and `std.fmt` can resolve cleanly under `use core;` / `use std;`.
+Import `use core.fmt;` to use the Core writer on Zeo 0.3.2. Phase A of
+`zeo` ADR-0041 covers root-qualified lookup under `use core;` and `use std;`
+alongside the legacy formatting intrinsics.
 
 ---
 
@@ -82,7 +88,7 @@ pub struct BufWriter<'a> {
    - `overflowed` latches to `true`.
    - `attempted` still saturating-adds the failed write's byte length.
    - `InsufficientCapacity` is returned immediately.
-2. While `overflowed()` is `true`, subsequent writes immediately update `attempted` and return `Err(FormatError.InsufficientCapacity)` until `reset()`.
+2. While `overflowed()` is `true`, valid writes update `attempted` and return `Err(FormatError.InsufficientCapacity)` until `reset()`. Invalid arguments return their own error with no byte count change.
 
 #### Inherent formatting methods on `impl<'a> BufWriter<'a>`
 
@@ -111,7 +117,7 @@ pub struct BufWriter<'a> {
   - Formats `"NaN"`, `"Inf"`, `"-Inf"`, preserves `"-0"` / `"-0.0..."`, and mirrors the existing pure-C logic in `src/codegen/runtime/fmt.c` (`zeo_fmt_f64`) rewritten in pure Zeo using IEEE bit inspection (`std.num.to_bits` / `core.num.to_bits`).
   - For shortest-decimal round-tripping output on hosted/WASI targets, use `core.decimal.write_f64` / `std.fmt.write_f64`.
 
-`impl<'a> Writer for BufWriter<'a>` delegates `write_text` directly to `BufWriter.write_text`.
+`impl Writer for BufWriter` uses the same checked append operation as the inherent `write_text` method.
 
 ### 2.3 `Formatter<'a>` and `Display` interface
 
