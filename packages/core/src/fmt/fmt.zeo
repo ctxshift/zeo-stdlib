@@ -38,6 +38,131 @@ const HEX_RADIX: u8 = 16;
 
 const MAX_RADIX: u8 = 36;
 
+// A binary64 value has at most 309 integer digits. Scaling for up to 255
+// fractional digits fits in 63 base-10^9 limbs.
+const FIXED_CAPACITY: usize = 566;
+
+const DECIMAL_LIMBS: usize = 63;
+
+const LIMB_BASE: u64 = 1_000_000_000;
+
+const LIMB_DIGITS: usize = 9;
+
+const SCALE_CHUNK_BITS: i32 = 32;
+
+const F64_FRACTION_BITS: u64 = 52;
+
+const F64_SIGN_SHIFT: u64 = 63;
+
+const F64_EXPONENT_MASK: u64 = 0x7ff;
+
+const F64_HIDDEN_BIT: u64 = 0x0010_0000_0000_0000;
+
+const F64_EXPONENT_BIAS: i32 = 1023;
+
+const F64_SUBNORMAL_EXPONENT: i32 = -1074;
+
+struct DecimalMagnitude {
+    limbs: [u32; DECIMAL_LIMBS],
+    used: usize,
+}
+
+impl DecimalMagnitude {
+    fn new(significand: u64) -> Self {
+        var magnitude = DecimalMagnitude { limbs: [0; DECIMAL_LIMBS], used: 1 };
+        magnitude.limbs[0] = core.num.assert_exact(u32, significand % LIMB_BASE);
+        const high = significand / LIMB_BASE;
+        if high > 0 {
+            magnitude.limbs[1] = core.num.assert_exact(u32, high);
+            magnitude.used = 2;
+        }
+        return magnitude;
+    }
+
+    fn multiply(self: &mut Self, factor: u64) -> void {
+        var carry: u64 = 0;
+        for index in 0..(*self).used {
+            const product = core.num.assert_exact(u64, (*self).limbs[index]) * factor + carry;
+            (*self).limbs[index] = core.num.assert_exact(u32, product % LIMB_BASE);
+            carry = product / LIMB_BASE;
+        }
+        while carry > 0 {
+            (*self).limbs[(*self).used] = core.num.assert_exact(u32, carry % LIMB_BASE);
+            (*self).used = (*self).used + 1;
+            carry = carry / LIMB_BASE;
+        }
+    }
+
+    fn divide(self: &mut Self, divisor: u64) -> u64 {
+        var remainder: u64 = 0;
+        var index = (*self).used;
+        while index > 0 {
+            index = index - 1;
+            const partial = remainder * LIMB_BASE + core.num.assert_exact(u64, (*self).limbs[index]);
+            (*self).limbs[index] = core.num.assert_exact(u32, partial / divisor);
+            remainder = partial % divisor;
+        }
+        while (*self).used > 1 && (*self).limbs[(*self).used - 1] == 0 {
+            (*self).used = (*self).used - 1;
+        }
+        return remainder;
+    }
+
+    fn increment(self: &mut Self) -> void {
+        const max = core.num.assert_exact(u32, LIMB_BASE - 1);
+        for index in 0..(*self).used {
+            if (*self).limbs[index] < max {
+                (*self).limbs[index] = (*self).limbs[index] + 1;
+                return;
+            }
+            (*self).limbs[index] = 0;
+        }
+        (*self).limbs[(*self).used] = 1;
+        (*self).used = (*self).used + 1;
+    }
+
+    fn digits(self: &Self) -> usize {
+        const radix: u32 = 10;
+        var high = (*self).limbs[(*self).used - 1];
+        var count = ((*self).used - 1) * LIMB_DIGITS + 1;
+        while high >= radix {
+            high = high / radix;
+            count = count + 1;
+        }
+        return count;
+    }
+}
+
+fn scaled_decimal(significand: u64, exponent: i32, decimals: u8) -> DecimalMagnitude {
+    var magnitude = DecimalMagnitude.new(significand);
+    if significand == 0 {
+        return magnitude;
+    }
+    // Scale the exact significand by 10^decimals before the binary shift.
+    for index in 0..core.num.assert_exact(usize, decimals) {
+        magnitude.multiply(5);
+    }
+    var shift = exponent + core.num.assert_exact(i32, decimals);
+    const one: u64 = 1;
+    while shift > SCALE_CHUNK_BITS {
+        magnitude.multiply(one << SCALE_CHUNK_BITS);
+        shift = shift - SCALE_CHUNK_BITS;
+    }
+    while shift < -SCALE_CHUNK_BITS {
+        _ = magnitude.divide(one << SCALE_CHUNK_BITS);
+        shift = shift + SCALE_CHUNK_BITS;
+    }
+    if shift > 0 {
+        magnitude.multiply(one << shift);
+    } else if shift < 0 {
+        const divisor = one << -shift;
+        if magnitude.divide(divisor) >= divisor / 2 {
+            magnitude.increment();
+        }
+    }
+    return magnitude;
+}
+
 pub derive(Eq) enum FormatError {
     InsufficientCapacity,
     InvalidText,
@@ -61,11 +186,11 @@ fn continuation(value: u32) -> u8 {
     return core.num.assert_exact(u8, UTF8_CONTINUATION | (value & UTF8_CONTINUATION_MASK));
 }
 
-impl<'a> BufWriter<'a> {
-    pub fn new(bytes: SliceMut<'a>) -> BufWriter<'a> {
-        return BufWriter { bytes: move bytes, offset: 0, attempted: 0, overflowed: false };
-    }
+pub fn buffer<'a>(bytes: SliceMut<'a>) -> BufWriter<'a> {
+    return BufWriter { bytes: move bytes, offset: 0, attempted: 0, overflowed: false };
+}
 
+impl BufWriter {
     pub fn written(self: &Self) -> usize {
         return (*self).offset;
     }
@@ -338,6 +463,115 @@ impl<'a> BufWriter<'a> {
         return self.write_number(value, HEX_RADIX, width, b"", b"0123456789abcdef");
     }
 
+    pub fn write_u128(self: &mut Self, value: u128) -> Result<void,
+    FormatError> {
+        return self.write_wide_decimal(value, b"");
+    }
+
+    pub fn write_i128(self: &mut Self, value: i128) -> Result<void,
+    FormatError> {
+        if value < 0 {
+            const magnitude = core.num.assert_exact(u128, -(value + 1)) + 1;
+            return self.write_wide_decimal(magnitude, b"-");
+        }
+        return self.write_wide_decimal(core.num.assert_exact(u128, value), b"");
+    }
+
+    fn write_wide_decimal(self: &mut Self, value: u128, sign: Slice) -> Result<void,
+    FormatError> {
+        const radix: u128 = 10;
+        var digits: usize = 1;
+        var rest = value;
+        while rest >= radix {
+            rest = rest / radix;
+            digits = digits + 1;
+        }
+        const prefix = core.mem.len(sign);
+        const start = try self.reserve(prefix + digits);
+        const end = start + prefix + digits;
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, prefix);
+        core.mem.copy(move output, sign);
+        rest = value;
+        for index in 0..digits {
+            (*self).bytes[end - 1 - index] = b'0' + core.num.assert_exact(u8, rest % radix);
+            rest = rest / radix;
+        }
+        return Result.Ok();
+    }
+
+    pub fn write_f32_fixed(self: &mut Self, value: f32, decimals: u8) -> Result<void,
+    FormatError> {
+        return self.write_f64_fixed(core.num.assert_exact(f64, value), decimals);
+    }
+
+    pub fn write_f64_fixed(self: &mut Self, value: f64, decimals: u8) -> Result<void,
+    FormatError> {
+        const bits = core.num.to_bits(value);
+        const negative = bits >> F64_SIGN_SHIFT != 0;
+        const fraction = bits & (F64_HIDDEN_BIT - 1);
+        const exponent_bits = (bits >> F64_FRACTION_BITS) & F64_EXPONENT_MASK;
+        if exponent_bits == F64_EXPONENT_MASK {
+            if fraction != 0 {
+                return self.write_text("NaN");
+            }
+            if negative {
+                return self.write_text("-Inf");
+            }
+            return self.write_text("Inf");
+        }
+
+        var exponent = F64_SUBNORMAL_EXPONENT;
+        var significand = fraction;
+        if exponent_bits != 0 {
+            exponent = core.num.assert_exact(i32, exponent_bits) - F64_EXPONENT_BIAS - core.num.assert_exact(i32, F64_FRACTION_BITS);
+            significand = significand | F64_HIDDEN_BIT;
+        }
+        const magnitude = scaled_decimal(significand, exponent, decimals);
+        const digits = magnitude.digits();
+        const fractional = core.num.assert_exact(usize, decimals);
+        var width = digits;
+        if width <= fractional {
+            width = fractional + 1;
+        }
+        var point_width: usize = 0;
+        if fractional != 0 {
+            point_width = 1;
+        }
+        var sign_width: usize = 0;
+        if negative {
+            sign_width = 1;
+        }
+        const count = sign_width + width + point_width;
+        const start = try self.reserve(count);
+        const end = start + count;
+        const output = core.mem.subslice_mut(core.mem.slice_as_mut(&mut (*self).bytes), start, count);
+        core.mem.fill(move output, b'0');
+        if negative {
+            (*self).bytes[start] = b'-';
+        }
+        if fractional != 0 {
+            (*self).bytes[end - fractional - 1] = b'.';
+        }
+
+        const radix: u32 = 10;
+        var limb = magnitude.limbs[0];
+        var in_limb: usize = 0;
+        for index in 0..digits {
+            if in_limb == LIMB_DIGITS {
+                limb = magnitude.limbs[index / LIMB_DIGITS];
+                in_limb = 0;
+            }
+            var position = end - 1 - index;
+            if index >= fractional {
+                position = position - point_width;
+            }
+            (*self).bytes[position] = b'0' + core.num.assert_exact(u8, limb % radix);
+            limb = limb / radix;
+            in_limb = in_limb + 1;
+        }
+        return Result.Ok();
+    }
+
     pub fn write_bin_u64(self: &mut Self, value: u64) -> Result<void,
     FormatError> {
         return self.write_u64_radix(value, BINARY_RADIX);
@@ -354,4 +588,212 @@ impl Writer for BufWriter {
     FormatError> {
         return self.append(core.text.bytes(value));
     }
+}
+
+// Signed decimal words need at most 20 bytes. The longest radix word has
+// 64 binary digits and a minus sign.
+const DECIMAL_WORD_CAPACITY: usize = 20;
+
+const RADIX_WORD_CAPACITY: usize = 65;
+
+pub interface Display {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError>;
+}
+
+impl Display for bool {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_bool(*self);
+    }
+}
+
+impl Display for u8 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_u8(*self);
+    }
+}
+
+impl Display for u16 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_u16(*self);
+    }
+}
+
+impl Display for u32 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_u32(*self);
+    }
+}
+
+impl Display for u64 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_u64(*self);
+    }
+}
+
+impl Display for u128 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_u128(*self);
+    }
+}
+
+impl Display for usize {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_usize(*self);
+    }
+}
+
+impl Display for i8 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_i8(*self);
+    }
+}
+
+impl Display for i16 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_i16(*self);
+    }
+}
+
+impl Display for i32 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_i32(*self);
+    }
+}
+
+impl Display for i64 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_i64(*self);
+    }
+}
+
+impl Display for i128 {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_i128(*self);
+    }
+}
+
+impl Display for isize {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_isize(*self);
+    }
+}
+
+impl Display for Text {
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void,
+    FormatError> {
+        return output.write_text(*self);
+    }
+}
+
+pub fn write<T: Display>(output: &mut BufWriter, value: &T) -> Result<void, FormatError> {
+    return T.fmt(value, &mut *output);
+}
+
+pub fn format_into<'a, T: Display>(
+    output: &'a mut SliceMut,
+    value: &T,
+) -> Result<Text<'a>, FormatError> {
+    var length: usize = 0;
+    {
+        var writer = buffer(core.mem.slice_as_mut(&mut *output));
+        try write::<T>(&mut writer, value);
+        length = try writer.status();
+    }
+    const view = core.mem.subslice(core.mem.slice_as_const(&*output), 0, length);
+    match core.text.validate(view) {
+        Result.Ok(text) => { return Result.Ok(text); }
+        Result.Err(error) => { return Result.Err(FormatError.InvalidText); }
+    }
+}
+
+pub fn write_display_buffered<W: Writer, T: Display>(
+    output: &mut W,
+    scratch: SliceMut,
+    value: &T,
+) -> Result<void, FormatError> {
+    var writer = buffer(move scratch);
+    try write::<T>(&mut writer, value);
+    return W.write_text(&mut *output, try writer.finish());
+}
+
+pub fn write_text<W: Writer>(output: &mut W, value: Text) -> Result<void, FormatError> {
+    return W.write_text(&mut *output, value);
+}
+
+pub fn write_newline<W: Writer>(output: &mut W) -> Result<void, FormatError> {
+    return W.write_text(&mut *output, "\n");
+}
+
+pub fn write_bool<W: Writer>(output: &mut W, value: bool) -> Result<void, FormatError> {
+    if value {
+        return W.write_text(&mut *output, "true");
+    }
+    return W.write_text(&mut *output, "false");
+}
+
+pub fn write_i32<W: Writer>(output: &mut W, value: i32) -> Result<void, FormatError> {
+    var scratch: [u8; DECIMAL_WORD_CAPACITY] = [0; DECIMAL_WORD_CAPACITY];
+    return write_display_buffered::<W,
+    i32>(&mut *output, core.mem.slice_mut_from_array(&mut scratch), &value);
+}
+
+pub fn write_i64<W: Writer>(output: &mut W, value: i64) -> Result<void, FormatError> {
+    var scratch: [u8; DECIMAL_WORD_CAPACITY] = [0; DECIMAL_WORD_CAPACITY];
+    return write_display_buffered::<W,
+    i64>(&mut *output, core.mem.slice_mut_from_array(&mut scratch), &value);
+}
+
+pub fn write_u64<W: Writer>(output: &mut W, value: u64) -> Result<void, FormatError> {
+    var scratch: [u8; DECIMAL_WORD_CAPACITY] = [0; DECIMAL_WORD_CAPACITY];
+    return write_display_buffered::<W,
+    u64>(&mut *output, core.mem.slice_mut_from_array(&mut scratch), &value);
+}
+
+pub fn write_usize<W: Writer>(output: &mut W, value: usize) -> Result<void, FormatError> {
+    var scratch: [u8; DECIMAL_WORD_CAPACITY] = [0; DECIMAL_WORD_CAPACITY];
+    return write_display_buffered::<W,
+    usize>(&mut *output, core.mem.slice_mut_from_array(&mut scratch), &value);
+}
+
+pub fn write_hex_u64<W: Writer>(output: &mut W, value: u64) -> Result<void, FormatError> {
+    return write_u64_radix::<W>(&mut *output, value, HEX_RADIX);
+}
+
+pub fn write_u64_radix<W: Writer>(output: &mut W, value: u64, radix: u8) -> Result<void, FormatError> {
+    var scratch: [u8; RADIX_WORD_CAPACITY] = [0; RADIX_WORD_CAPACITY];
+    var writer = buffer(core.mem.slice_mut_from_array(&mut scratch));
+    try writer.write_u64_radix(value, radix);
+    return W.write_text(&mut *output, try writer.finish());
+}
+
+pub fn write_i64_radix<W: Writer>(output: &mut W, value: i64, radix: u8) -> Result<void, FormatError> {
+    var scratch: [u8; RADIX_WORD_CAPACITY] = [0; RADIX_WORD_CAPACITY];
+    var writer = buffer(core.mem.slice_mut_from_array(&mut scratch));
+    try writer.write_i64_radix(value, radix);
+    return W.write_text(&mut *output, try writer.finish());
+}
+
+pub fn write_f64_fixed<W: Writer>(
+    output: &mut W,
+    value: f64,
+    decimals: u8,
+) -> Result<void, FormatError> {
+    var scratch: [u8; FIXED_CAPACITY] = [0; FIXED_CAPACITY];
+    var writer = buffer(core.mem.slice_mut_from_array(&mut scratch));
+    try writer.write_f64_fixed(value, decimals);
+    return W.write_text(&mut *output, try writer.finish());
 }

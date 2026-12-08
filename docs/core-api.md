@@ -194,12 +194,17 @@ consumer checks import and lifetime behavior.
 
 ## Formatting into caller storage
 
-Import `use core.fmt;` and construct `fmt.BufWriter::<'_>.new(output)` over a
+Import `use core.fmt;` and construct `fmt.buffer(output)` over a
 mutable byte slice. Write validated `Text`, ASCII bytes, Unicode scalars,
 booleans, signed or unsigned integers through 64 bits, and pointer-width
 integers. The integer methods default to decimal. Explicit radix methods
 accept bases 2 through 36, and the hex methods support uppercase or
 zero-padding when requested.
+
+`write_f32_fixed` and `write_f64_fixed` format the exact binary input to
+the requested number of decimal places, rounding halfway cases away from zero.
+They handle signed zero, infinities, and NaNs. The 128-bit integer methods
+require a backend that supports 128-bit integer operations.
 
 Each write reserves enough space for the full token before changing storage.
 A short buffer latches `FormatError.InsufficientCapacity` until `reset()`.
@@ -210,6 +215,12 @@ returns a typed argument error without changing the buffer or its counters.
 `finish()` returns a borrowed `Text` view if the buffer did not overflow.
 Use the view before writing again. The `Writer` interface exposes `write_text`
 for code that targets more than one sink.
+
+Implement `Display.fmt(self: &Self, output: &mut fmt.BufWriter)` to format a
+custom value. `fmt.write` invokes the implementation on an existing buffer.
+`fmt.format_into` borrows a mutable slice and returns text borrowed from it.
+`fmt.write_display_buffered` formats into caller scratch space before sending
+the completed text to a `Writer`.
 
 ## Decimal integers
 

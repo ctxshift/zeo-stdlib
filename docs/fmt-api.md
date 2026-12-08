@@ -1,8 +1,8 @@
 # Formatting writers and buffered console API (Stage 1)
 
 The [Core API reference](core-api.md#formatting-into-caller-storage) covers the
-implemented `BufWriter` and `Writer` surface for text, scalars, booleans, and
-integers through 64 bits. The remaining signatures below describe planned work.
+implemented `BufWriter`, `Writer`, and `Display` APIs. The hosted adapters in
+Sections 3 and 4 describe planned work.
 
 This document specifies the Stage 1 pure-Zeo formatting API across `zeo-core` and `zeo-std`, proposed by [ADR-0021](adr/0021-explicit-formatting-writers-and-buffered-console-output.md) and building on [ADR-0007](adr/0007-start-console-output-with-text-and-explicit-formatting.md) and [ADR-0013](adr/0013-format-numbers-into-caller-storage.md).
 
@@ -18,7 +18,7 @@ Formatting is decoupled from both output sinks and heap allocation:
 
 | Module | Package | Storage / sink | Freestanding `direct-wasm` | Hosted / WASI |
 | --- | --- | --- | --- | --- |
-| `core.fmt` | `zeo-core` | Caller-owned `SliceMut` (`BufWriter`), `Writer`, `Formatter`, `Display`, pure-Zeo decimal/radix/fixed floats | Yes (zero C, zero alloc) | Yes |
+| `core.fmt` | `zeo-core` | Caller-owned `SliceMut` (`BufWriter`), `Writer`, `Display`, pure-Zeo decimal/radix/fixed floats | Yes, except 128-bit integer methods | Yes |
 | `core.decimal` | `zeo-core` | Caller-owned `SliceMut` / `W: core.fmt.Writer` shortest-decimal floats (Ryu C source) | Excluded until pure-Zeo | Yes |
 | `core.string_builder` | `zeo-core` | Caller-selected `FixedAllocator` or `HeapAllocator` (`StringBuilder`) | Alloc-gated | Yes |
 | `std.fmt` | `zeo-std` | Re-exports `core.fmt` + shortest-decimal `write_f64`/`write_f32` + explicit-alloc helpers | N/A | Yes |
@@ -70,7 +70,7 @@ pub struct BufWriter<'a> {
 
 | Method | Signature | Semantics |
 | --- | --- | --- |
-| `new` | `pub fn new(bytes: SliceMut<'a>) -> BufWriter<'a>` | Constructs an empty writer over caller storage. |
+| `fmt.buffer` | `pub fn buffer(bytes: SliceMut<'a>) -> BufWriter<'a>` | Constructs an empty writer over caller storage. |
 | `written` | `pub fn written(self: &Self) -> usize` | Valid committed UTF-8 byte count so far. |
 | `attempted` | `pub fn attempted(self: &Self) -> usize` | Total bytes requested (saturates at max `usize`), useful for sizing retry buffers. |
 | `capacity` | `pub fn capacity(self: &Self) -> usize` | Total capacity of `bytes`. |
@@ -114,27 +114,24 @@ pub struct BufWriter<'a> {
 - **Pure-Zeo fixed-precision IEEE floats (freestanding-safe):**
   - `write_f64_fixed(self: &mut Self, value: f64, decimals: u8) -> Result<void, FormatError>`
   - `write_f32_fixed(self: &mut Self, value: f32, decimals: u8) -> Result<void, FormatError>`
-  - Formats `"NaN"`, `"Inf"`, `"-Inf"`, preserves `"-0"` / `"-0.0..."`, and mirrors the existing pure-C logic in `src/codegen/runtime/fmt.c` (`zeo_fmt_f64`) rewritten in pure Zeo using IEEE bit inspection (`std.num.to_bits` / `core.num.to_bits`).
+  - Formats `"NaN"`, `"Inf"`, and `"-Inf"`, preserves signed zero, and rounds the exact binary value to the requested precision with ties away from zero.
   - For shortest-decimal round-tripping output on hosted/WASI targets, use `core.decimal.write_f64` / `std.fmt.write_f64`.
 
 `impl Writer for BufWriter` uses the same checked append operation as the inherent `write_text` method.
 
-### 2.3 `Formatter<'a>` and `Display` interface
+### 2.3 `Display` interface
 
-To avoid `M × N` generic specialization and respect Zeo 0.3.2's prohibition on generic interface methods, `Display` formats into a single concrete `Formatter<'a>`:
+`Display` formats into a concrete `BufWriter`. A sink can accept the
+resulting text through `Writer.write_text`.
 
 ```zeo
-pub struct Formatter<'a> {
-    buf: BufWriter<'a>,
-}
-
 pub interface Display {
-    fn fmt(self: &Self, f: &mut Formatter) -> Result<void, FormatError>;
+    fn fmt(self: &Self, output: &mut BufWriter) -> Result<void, FormatError>;
 }
 ```
 
-- `Formatter<'a>` keeps its internal representation **private** and exposes the same `write_*` methods as `BufWriter<'a>`, plus `finish(self: &Self) -> Result<Text, FormatError>` / `written` / `overflowed`.
-- **Stage 1a → Stage 1b upgrade path:** Stage 1a constructs `Formatter<'a>` over a caller-provided scratch `BufWriter<'a>` (zero hidden interfaces). Once compiler Phase B adds `ViewMut` support for `Text` + `Result` drain callbacks inside structs, `Formatter<'a>` can gain an optional drain callback into any `Writer` (Zig 0.15 `Writer` model) with **zero breaking changes** to any `impl Display`.
+- A future streaming formatter can use the compiler's borrowed sink views once
+  they support `Text` parameters and `Result` returns.
 - **Built-in `Display` implementations in `zeo-core`:**
   - `bool`, `i8`, `i16`, `i32`, `i64`, `i128`, `isize`, `u8`, `u16`, `u32`, `u64`, `u128`, `usize`, and `Text`.
   - Allowed by Zeo's package ownership rule because `zeo-core` owns `Display`.
@@ -144,15 +141,15 @@ pub interface Display {
 Zeo 0.3.2 does not allow generic methods inside `impl` blocks, so polymorphic combinators are provided as module-level functions in `core.fmt`:
 
 ```zeo
-// Format any Display value into an existing Formatter
-pub fn write<T: Display>(f: &mut Formatter, value: &T) -> Result<void, FormatError> {
+// Format any Display value into an existing buffer writer
+pub fn write<T: Display>(f: &mut BufWriter, value: &T) -> Result<void, FormatError> {
     return T.fmt(value, f);
 }
 
 // Format a Display value into caller SliceMut storage and borrow the result as Text
-pub fn format_into<'a, T: Display>(output: SliceMut<'a>, value: &T) -> Result<Text<'a>, FormatError>
+pub fn format_into<'a, T: Display>(output: &'a mut SliceMut, value: &T) -> Result<Text<'a>, FormatError>
 
-// Format a Display value into any Writer using a caller-supplied 128-byte scratch buffer
+// Format a Display value into any Writer using caller-supplied scratch storage
 pub fn write_display_buffered<W: Writer, T: Display>(
     writer: &mut W,
     scratch: SliceMut,

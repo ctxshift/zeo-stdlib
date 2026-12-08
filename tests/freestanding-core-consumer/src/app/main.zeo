@@ -23,6 +23,8 @@ const FORMAT_VALUES_FAILURE: i32 = 14;
 
 const FORMAT_CAPACITY_FAILURE: i32 = 15;
 
+const FORMAT_DISPLAY_FAILURE: i32 = 16;
+
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
         return 1;
@@ -86,6 +88,11 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return FORMAT_CAPACITY_FAILURE; }
+    }
+    match format_checks.display_and_fixed() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return FORMAT_DISPLAY_FAILURE; }
     }
     return 0;
 }

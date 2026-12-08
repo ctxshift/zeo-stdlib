@@ -34,10 +34,10 @@ Add `core.fmt` implemented entirely in Zeo (zero `extern C`, zero allocator depe
   - Mirrors [core.binary.Writer](../../packages/core/src/binary/binary.zeo) over a caller-owned `SliceMut<'a>` with an overflow latch, `attempted` tracking, `written_slice`, `status`, and zero-copy `finish() -> Result<Text, FormatError>`.
   - Every write is atomic with respect to tokens and UTF-8 scalar boundaries: if remaining capacity is insufficient, no partial digits or text bytes are written and the overflow flag latches until `reset()`.
   - Provides typed decimal formatting (`i8`..`i128`, `isize`, `u8`..`u128`, `usize`), radix formatting (`write_hex_u64`, `write_upper_hex_u64`, `write_hex_padded_u64`, `write_bin_u64`, `write_oct_u64`, plus arbitrary-radix `2..=36` via `write_u64_radix` / `write_i64_radix`), `write_bool`, ASCII byte / Unicode scalar writing (`write_ascii`, `write_scalar`), `write_repeat`, `write_newline`, and pure-Zeo fixed-precision float formatting (`write_f64_fixed`, `write_f32_fixed`) with explicit `NaN`, `Inf`, `-Inf`, and `-0.0` handling.
-- **Monomorphic `Formatter<'a>` and `Display` interface:**
-  - `Display` uses a concrete `Formatter<'a>` (`fn fmt(self: &Self, f: &mut Formatter) -> Result<void, FormatError>;`) rather than a generic `<W: Writer>` method parameter, avoiding `M × N` specialization bloat and staying compatible with Zeo 0.3.2 (which does not yet allow generic interface methods).
-  - Keep `Formatter<'a>`'s fields private (`Stage 1a` wraps a fixed `BufWriter<'a>`; once compiler support lands, `Stage 1b` can upgrade `Formatter<'a>` internally to Zig 0.15–style caller-buffered streaming drain into any `Writer` without changing any `impl Display` signature).
-  - Define built-in `impl Display` in `zeo-core` for scalar primitives and `Text` (explicitly allowed by Zeo's package ownership rules), alongside generic free functions (`write_display<T: Display>`, `format_into<T: Display>`, and typed `write_*<W: Writer>` helpers).
+- **`Display` interface:**
+  - `Display.fmt` takes a concrete `&mut BufWriter`. Each value type can format into any sink by writing into caller scratch storage and passing the resulting text through `Writer.write_text`.
+  - Define `impl Display` for booleans, integers, and `Text`, alongside the generic free functions `write<T>`, `format_into<T>`, and `write_display_buffered<W, T>`.
+  - Reserve a separate streaming formatter for use cases that need it once borrowed sink views are available.
 
 ### 2. Keep shortest-decimal Ryu float formatting decoupled in `core.decimal`
 

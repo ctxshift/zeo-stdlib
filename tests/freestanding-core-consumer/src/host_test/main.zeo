@@ -1,4 +1,5 @@
 use core;
+use core.fmt as formatting;
 use checks;
 use format_checks;
 
@@ -8,6 +9,28 @@ test "Core formats text and integers into caller storage" {
 
 test "Core formatting preserves bytes on overflow and supports reset" {
     try format_checks.format_capacity();
+}
+
+test "Core Display and fixed-point formatting use caller storage" {
+    try format_checks.display_and_fixed();
+}
+
+fn wide_format_failed(error: formatting.FormatError) -> i32 {
+    return 1;
+}
+
+test "Core formats both 128-bit decimal extremes" {
+    var storage: [u8; 80] = [0; 80];
+    var writer = formatting.buffer(core.mem.slice_mut_from_array(&mut storage));
+    const minimum: i128 = -170141183460469231731687303715884105728;
+    try formatting.write::<i128>(&mut writer, &minimum).map_err(wide_format_failed);
+    try writer.write_ascii(b' ').map_err(wide_format_failed);
+    try writer.write_u128(340282366920938463463374607431768211455).map_err(wide_format_failed);
+    const text = try writer.finish().map_err(wide_format_failed);
+    try core.testing.expect_eq_text(
+        "-170141183460469231731687303715884105728 340282366920938463463374607431768211455",
+        text,
+    );
 }
 
 test "ASCII classification and case conversion" {
