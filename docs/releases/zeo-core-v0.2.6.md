@@ -3,3 +3,4 @@
 - Expanded ASCII classification and byte-slice search and split helpers.
 - Added hexadecimal and Base64 codecs, UTF-16LE transcoding, and a streaming JSON writer.
 - Requires Zeo 0.3.3 for ordinary package resolution of `core.fmt`.
+- On native Linux and macOS Arm64, Zeo 0.3.3 rejects code that requires strict floating-point support, including the hosted decimal float conversion tests. The release checks exercise the supported APIs on both platforms.
