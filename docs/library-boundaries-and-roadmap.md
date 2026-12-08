@@ -90,6 +90,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Scope:** Pure-Zeo `core.json.Writer` over `SliceMut` / `core.fmt.BufWriter` (with key/string escaping, primitive/number emission, comma/nesting state tracking, and zero allocator dependency) usable on both hosted and freestanding `direct-wasm` targets.
 
 ### 3.8 Minimal UTF-8 ↔ UTF-16LE codec (`core.utf16`)
+- **Status:** [The caller-storage codec](core-api.md#utf-16le) sizes and converts UTF-16LE on hosted and freestanding targets.
 - **Gap:** Projects calling Windows Win32 wide-string APIs or JS/Wasm bridges must manually transcode UTF-8 to UTF-16LE code units.
 - **Evidence:** `write_utf16le_ascii` in `typhon-zeo/src/port/port_table.zeo`.
 - **Scope:** Small, pure-Zeo RFC 2781 UTF-8 ↔ UTF-16LE caller-storage conversion helpers (with explicit surrogate handling and capacity checks; no Unicode normalization or case-folding tables).

@@ -205,6 +205,16 @@ and `decoded_len` validates and sizes an encoded slice. Decoding checks
 alphabet, padding, and zero trailing bits. Both codecs leave the output
 untouched on malformed input or insufficient capacity. [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648.html)
 
+## UTF-16LE
+
+`core.utf16.encode` converts validated UTF-8 `Text` to little-endian UTF-16
+bytes. `decode` converts little-endian UTF-16 bytes to UTF-8 bytes and
+rejects an odd length or an unpaired surrogate. `encoded_len` and
+`decoded_len` give exact output sizes in bytes. Conversion validates input
+and capacity before writing into the caller's slice. The codec uses
+explicit little-endian order and leaves U+FEFF in the text when present.
+[RFC 2781](https://www.rfc-editor.org/rfc/rfc2781.html)
+
 ## Formatting into caller storage
 
 Import `use core.fmt;` and construct `fmt.buffer(output)` over a

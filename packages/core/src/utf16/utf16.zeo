@@ -1,0 +1,155 @@
+use core;
+use binary;
+use fmt as formatting;
+use text as text_ops;
+
+const WORD_BYTES: usize = 2;
+
+const ASCII_LIMIT: u32 = 0x80;
+
+const TWO_BYTE_UTF8_LIMIT: u32 = 0x800;
+
+const SUPPLEMENTARY_START: u32 = 0x10000;
+
+const LEAD_FIRST: u32 = 0xd800;
+
+const TRAIL_FIRST: u32 = 0xdc00;
+
+const TRAIL_END: u32 = 0xe000;
+
+const SURROGATE_PAYLOAD_BITS: u32 = 10;
+
+const SURROGATE_PAYLOAD_MASK: u32 = 0x3ff;
+
+pub derive(Eq) enum Error {
+    InvalidUtf8,
+    InvalidUtf16,
+    InsufficientCapacity,
+    LengthOverflow,
+}
+
+fn text_error(error: text_ops.BoundaryError) -> Error {
+    return Error.InvalidUtf8;
+}
+
+fn binary_read_error(error: binary.ReadError) -> Error {
+    return Error.InvalidUtf16;
+}
+
+fn binary_write_error(error: binary.WriteError) -> Error {
+    return Error.InsufficientCapacity;
+}
+
+fn format_error(error: formatting.FormatError) -> Error {
+    return match error {
+        formatting.FormatError.InsufficientCapacity => Error.InsufficientCapacity,
+        _ => Error.InvalidUtf16,
+    };
+}
+
+fn plus_size(left: usize, right: usize) -> Result<usize, Error> {
+    const size = core.num.checked_add(left, right);
+    if !core.num.is_ok(size) {
+        return Result.Err(Error.LengthOverflow);
+    }
+    return Result.Ok(core.num.value_or(size, 0));
+}
+
+pub fn encoded_len(input: Text) -> Result<usize, Error> {
+    var offset: usize = 0;
+    var length: usize = 0;
+    while offset < core.text.len(input) {
+        match try text_ops.next_scalar(input, offset).map_err(text_error) {
+            Option.Some(scalar) => {
+                var width = WORD_BYTES;
+                if scalar.value >= SUPPLEMENTARY_START {
+                    width = WORD_BYTES * 2;
+                }
+                length = try plus_size(length, width);
+                offset = scalar.next_byte;
+            }
+            Option.None => { return Result.Err(Error.InvalidUtf8); }
+        }
+    }
+    return Result.Ok(length);
+}
+
+pub fn encode(input: Text, output: SliceMut) -> Result<usize, Error> {
+    const required = try encoded_len(input);
+    if core.mem.len(output) < required {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    var writer = binary.Writer::<'_>.new(move output);
+    var offset: usize = 0;
+    while offset < core.text.len(input) {
+        match try text_ops.next_scalar(input, offset).map_err(text_error) {
+            Option.Some(scalar) => {
+                if scalar.value < SUPPLEMENTARY_START {
+                    const unit = core.num.assert_exact(u16, scalar.value);
+                    try writer.write_u16_le(unit).map_err(binary_write_error);
+                } else {
+                    const payload = scalar.value - SUPPLEMENTARY_START;
+                    const lead = core.num.assert_exact(u16, LEAD_FIRST + (payload >> SURROGATE_PAYLOAD_BITS));
+                    const trail = core.num.assert_exact(u16, TRAIL_FIRST + (payload & SURROGATE_PAYLOAD_MASK));
+                    try writer.write_u16_le(lead).map_err(binary_write_error);
+                    try writer.write_u16_le(trail).map_err(binary_write_error);
+                }
+                offset = scalar.next_byte;
+            }
+            Option.None => { return Result.Err(Error.InvalidUtf8); }
+        }
+    }
+    return Result.Ok(writer.written());
+}
+
+fn read_scalar(input: &mut binary.Reader) -> Result<u32, Error> {
+    const first = core.num.assert_exact(u32, try input.read_u16_le().map_err(binary_read_error));
+    if first < LEAD_FIRST || first >= TRAIL_END {
+        return Result.Ok(first);
+    }
+    if first >= TRAIL_FIRST {
+        return Result.Err(Error.InvalidUtf16);
+    }
+    const second = core.num.assert_exact(u32, try input.read_u16_le().map_err(binary_read_error));
+    if second < TRAIL_FIRST || second >= TRAIL_END {
+        return Result.Err(Error.InvalidUtf16);
+    }
+    const payload = ((first - LEAD_FIRST) << SURROGATE_PAYLOAD_BITS) | (second - TRAIL_FIRST);
+    return Result.Ok(SUPPLEMENTARY_START + payload);
+}
+
+fn utf8_width(scalar: u32) -> usize {
+    if scalar < ASCII_LIMIT {
+        return 1;
+    }
+    if scalar < TWO_BYTE_UTF8_LIMIT {
+        return 2;
+    }
+    if scalar < SUPPLEMENTARY_START {
+        return 3;
+    }
+    return 4;
+}
+
+pub fn decoded_len(input: Slice) -> Result<usize, Error> {
+    var reader = binary.Reader::<'_>.new(input);
+    var length: usize = 0;
+    while !reader.is_empty() {
+        const scalar = try read_scalar(&mut reader);
+        length = try plus_size(length, utf8_width(scalar));
+    }
+    return Result.Ok(length);
+}
+
+pub fn decode(input: Slice, output: SliceMut) -> Result<usize, Error> {
+    const required = try decoded_len(input);
+    if core.mem.len(output) < required {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    var reader = binary.Reader::<'_>.new(input);
+    var writer = formatting.buffer(move output);
+    while !reader.is_empty() {
+        try writer.write_scalar(try read_scalar(&mut reader)).map_err(format_error);
+    }
+    return Result.Ok(writer.written());
+}

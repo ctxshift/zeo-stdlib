@@ -16,6 +16,10 @@ test "Core Base64 handles both alphabets and canonical padding" {
     try codec_checks.check_base64();
 }
 
+test "Core UTF-16LE transcodes surrogate pairs and rejects malformed input" {
+    try codec_checks.check_utf16();
+}
+
 test "Core formatting preserves bytes on overflow and supports reset" {
     try format_checks.format_capacity();
 }

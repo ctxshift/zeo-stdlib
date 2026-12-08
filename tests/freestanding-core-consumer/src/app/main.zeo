@@ -30,6 +30,8 @@ const HEX_FAILURE: i32 = 17;
 
 const BASE64_FAILURE: i32 = 18;
 
+const UTF16_FAILURE: i32 = 19;
+
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
         return 1;
@@ -108,6 +110,11 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return BASE64_FAILURE; }
+    }
+    match codec_checks.check_utf16() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return UTF16_FAILURE; }
     }
     return 0;
 }
