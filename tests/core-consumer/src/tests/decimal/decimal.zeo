@@ -1,6 +1,21 @@
 use core;
 use core.decimal as decimal;
 
+test "external Core consumer parses a narrow integer and locates the remaining input" {
+    match decimal.parse_u16("65535") {
+        Result.Ok(value) => { try core.testing.expect(value == 65_535); }
+        Result.Err(error) => { try core.testing.expect(false); }
+    }
+    const input = b"-ff,rest";
+    match decimal.parse_i64_prefix(input, 16) {
+        Result.Ok(parsed) => {
+            try core.testing.expect(parsed.value == -255);
+            try core.testing.expect(input[parsed.bytes_read] == b',');
+        }
+        Result.Err(error) => { try core.testing.expect(false); }
+    }
+}
+
 test "external Core consumer parses and formats floats" {
     match decimal.parse_f64("1.7976931348623157e308") {
         Result.Err(failure) => { try core.testing.expect(false); }

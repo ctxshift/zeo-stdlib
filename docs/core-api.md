@@ -194,12 +194,25 @@ consumer checks import and lifetime behavior.
 
 ## Decimal integers
 
-`core.decimal` parses the entire validated `Text` input with `parse_u128` or
-`parse_i128`. ASCII digits are required; the signed parser accepts an optional
-leading `+` or `-`. Empty input or a sign without digits returns `Empty`, any
-other character returns `InvalidDigit`, and values outside the destination
-range return `Overflow`. Leading zeroes are accepted. Callers can narrow a
-parsed value with `core.num.exact` and handle its range error.
+`core.decimal` parses entire `Text` inputs with `parse_u8` through `parse_u128`,
+`parse_i8` through `parse_i128`, `parse_usize`, and `parse_isize`. The parsers up
+to 64 bits and the pointer-width parsers also have `_slice` variants for raw bytes.
+Signed parsers accept an optional leading `+` or `-`. Empty input or a sign
+with no following bytes returns `Empty`. An invalid byte returns `InvalidDigit`
+and a value outside the destination range returns `Overflow`. Leading zeroes
+are accepted.
+
+`parse_hex_u64` and `parse_hex_u64_slice` parse hexadecimal digits in either
+case. `parse_u64_radix` and `parse_i64_radix` (and their `_slice` variants) accept
+bases 2 through 36 using ASCII `0`–`9` and `a`–`z` or `A`–`Z`. These functions
+consume the full input. Pass digits directly without a base prefix or
+whitespace. Variable-radix parsers return `RadixError.InvalidRadix` for an
+unsupported base and wrap input errors in `RadixError.Integer`.
+
+For token scanning, `parse_u64_prefix` and `parse_i64_prefix` take a `Slice`
+and a radix. They stop at the first non-digit for that radix after at least
+one digit and return the value and `bytes_read`, including any sign. Overflow
+within the digit run still returns an error.
 
 `format_u128` and `format_i128` write decimal digits to a caller-owned
 `SliceMut` and return the number of bytes written. They do not add a terminator

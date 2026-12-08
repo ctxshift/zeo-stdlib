@@ -1,6 +1,149 @@
 use core;
 use testing;
 
+fn integer_parse_failed(error: ParseError) -> i32 {
+    return 1;
+}
+
+fn radix_parse_failed(error: RadixError) -> i32 {
+    return 1;
+}
+
+test "width-checked decimal parsers preserve integer boundaries" {
+    try core.testing.expect((try parse_u8("255").map_err(integer_parse_failed)) == 255);
+    try core.testing.expect((try parse_u16_slice(b"65535").map_err(integer_parse_failed)) == 65_535);
+    try core.testing.expect((try parse_u32("4294967295").map_err(integer_parse_failed)) == 4_294_967_295);
+    try core.testing.expect((try parse_u64("18446744073709551615").map_err(integer_parse_failed)) == MAX_U64);
+    try core.testing.expect((try parse_usize("42").map_err(integer_parse_failed)) == 42);
+    try core.testing.expect((try parse_i8("-128").map_err(integer_parse_failed)) == -128);
+    try core.testing.expect((try parse_i16_slice(b"+32767").map_err(integer_parse_failed)) == 32_767);
+    try core.testing.expect((try parse_i32("-2147483648").map_err(integer_parse_failed)) == -2_147_483_648);
+    try core.testing.expect((try parse_i64("-9223372036854775808").map_err(integer_parse_failed)) == MIN_I64);
+    try core.testing.expect((try parse_isize("-42").map_err(integer_parse_failed)) == -42);
+    try core.testing.expect((try parse_u64("0000").map_err(integer_parse_failed)) == 0);
+
+    try core.testing.expect(match parse_u8("256") {
+        Result.Err(error) => match error {
+            ParseError.Overflow => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_i8("-129") {
+        Result.Err(error) => match error {
+            ParseError.Overflow => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_u64("18446744073709551616") {
+        Result.Err(error) => match error {
+            ParseError.Overflow => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_i64("9223372036854775808") {
+        Result.Err(error) => match error {
+            ParseError.Overflow => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_i64("-9223372036854775809") {
+        Result.Err(error) => match error {
+            ParseError.Overflow => true,
+            _ => false,
+        },
+        _ => false,
+    });
+}
+
+test "strict integer parsers consume the entire input" {
+    try core.testing.expect(match parse_u64_slice(b"12\0") {
+        Result.Err(error) => match error {
+            ParseError.InvalidDigit => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_u64("+12") {
+        Result.Err(error) => match error {
+            ParseError.InvalidDigit => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_i64("-") {
+        Result.Err(error) => match error {
+            ParseError.Empty => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_hex_u64("0xff") {
+        Result.Err(error) => match error {
+            ParseError.InvalidDigit => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect((try parse_hex_u64("aF").map_err(integer_parse_failed)) == 0xaf);
+    try core.testing.expect((try parse_u64_radix("zZ", 36).map_err(radix_parse_failed)) == 1295);
+    try core.testing.expect((try parse_i64_radix("-8000000000000000", 16).map_err(radix_parse_failed)) == MIN_I64);
+    try core.testing.expect(match parse_u64_radix("102", 2) {
+        Result.Err(error) => match error {
+            RadixError.Integer(integer) => match integer {
+                ParseError.InvalidDigit => true,
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_i64_radix("", 1) {
+        Result.Err(error) => match error {
+            RadixError.InvalidRadix => true,
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_u64_radix("1", 37) {
+        Result.Err(error) => match error {
+            RadixError.InvalidRadix => true,
+            _ => false,
+        },
+        _ => false,
+    });
+}
+
+test "radix prefix parsing reports consumed bytes and rejects overflow" {
+    const unsigned_prefix = try parse_u64_prefix(b"102", 2).map_err(radix_parse_failed);
+    try core.testing.expect(unsigned_prefix.value == 2 && unsigned_prefix.bytes_read == 2);
+    const signed_prefix = try parse_i64_prefix(b"-aF\xff", 16).map_err(radix_parse_failed);
+    try core.testing.expect(signed_prefix.value == -175 && signed_prefix.bytes_read == 3);
+    try core.testing.expect(match parse_i64_prefix(b"+z", 16) {
+        Result.Err(error) => match error {
+            RadixError.Integer(integer) => match integer {
+                ParseError.InvalidDigit => true,
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    });
+    try core.testing.expect(match parse_u64_prefix(b"10000000000000000;", 16) {
+        Result.Err(error) => match error {
+            RadixError.Integer(integer) => match integer {
+                ParseError.Overflow => true,
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    });
+}
+
 test "decimal digit count stays private to its pair" {
     try core.testing.expect(digit_count(0) == 1 && digit_count(1234) == 4);
 }

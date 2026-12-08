@@ -1,4 +1,5 @@
 use core;
+use ascii;
 
 repr(C) struct NativeParseF64 {
     pub value: f64,
@@ -45,6 +46,254 @@ pub enum ParseError {
 }
 
 pub enum FormatError { InsufficientCapacity, NonFinite }
+
+const MIN_RADIX: u8 = 2;
+
+const MAX_RADIX: u8 = 36;
+
+const HEX_RADIX: u64 = 16;
+
+const LETTER_DIGIT_OFFSET: u8 = 10;
+
+const MAX_U64: u64 = 0xffff_ffff_ffff_ffff;
+
+const MAX_I64_MAGNITUDE: u64 = 0x7fff_ffff_ffff_ffff;
+
+const MIN_I64: i64 = -9_223_372_036_854_775_808;
+
+pub enum RadixError { InvalidRadix, Integer(ParseError) }
+
+pub struct ParsedInteger<T: Copy> {
+    pub value: T,
+    pub bytes_read: usize,
+}
+
+fn radix_digit(byte: u8) -> Option<u64> {
+    if ascii.is_digit(byte) {
+        return Option.Some(core.num.assert_exact(u64, byte - DIGIT_ZERO));
+    }
+    const lower = ascii.to_lower(byte);
+    if lower >= b'a' && lower <= b'z' {
+        return Option.Some(core.num.assert_exact(u64, lower - b'a' + LETTER_DIGIT_OFFSET));
+    }
+    return Option.None;
+}
+
+fn parse_magnitude(
+    input: Slice,
+    start: usize,
+    radix: u64,
+    limit: u64,
+) -> Result<ParsedInteger<u64>, ParseError> {
+    const length = core.mem.len(input);
+    if start == length {
+        return Result.Err(ParseError.Empty);
+    }
+    const cutoff = limit / radix;
+    const last_digit = limit % radix;
+    var value: u64 = 0;
+    var end = start;
+    while end < length {
+        const digit = match radix_digit(input[end]) {
+            Option.Some(digit) => digit,
+            Option.None => { break; }
+        };
+        if digit >= radix {
+            break;
+        }
+        if value > cutoff || (value == cutoff && digit > last_digit) {
+            return Result.Err(ParseError.Overflow);
+        }
+        value = value * radix + digit;
+        end = end + 1;
+    }
+    if end == start {
+        return Result.Err(ParseError.InvalidDigit);
+    }
+    return Result.Ok(ParsedInteger::<u64> { value, bytes_read: end });
+}
+
+fn parse_signed_prefix(input: Slice, radix: u64) -> Result<ParsedInteger<i64>, ParseError> {
+    if core.mem.len(input) == 0 {
+        return Result.Err(ParseError.Empty);
+    }
+    const first = input[0];
+    const negative = first == MINUS_SIGN;
+    var start: usize = 0;
+    var limit = MAX_I64_MAGNITUDE;
+    if negative || first == PLUS_SIGN {
+        start = 1;
+    }
+    if negative {
+        limit = limit + 1;
+    }
+    const parsed = try parse_magnitude(input, start, radix, limit);
+    if negative {
+        if parsed.value == MAX_I64_MAGNITUDE + 1 {
+            return Result.Ok(ParsedInteger::<i64> { value: MIN_I64, bytes_read: parsed.bytes_read });
+        }
+        return Result.Ok(ParsedInteger::<i64> {
+            value: -core.num.assert_exact(i64, parsed.value),
+            bytes_read: parsed.bytes_read,
+        });
+    }
+    return Result.Ok(ParsedInteger::<i64> {
+        value: core.num.assert_exact(i64, parsed.value),
+        bytes_read: parsed.bytes_read,
+    });
+}
+
+fn require_complete<T: Copy>(parsed: ParsedInteger<T>, length: usize) -> Result<T, ParseError> {
+    if parsed.bytes_read != length {
+        return Result.Err(ParseError.InvalidDigit);
+    }
+    return Result.Ok(parsed.value);
+}
+
+fn require_range<T: Copy>(converted: Option<T>) -> Result<T, ParseError> {
+    return match converted {
+        Option.Some(value) => Result.Ok(value),
+        Option.None => Result.Err(ParseError.Overflow),
+    };
+}
+
+fn checked_radix(radix: u8) -> Result<u64, RadixError> {
+    if radix < MIN_RADIX || radix > MAX_RADIX {
+        return Result.Err(RadixError.InvalidRadix);
+    }
+    return Result.Ok(core.num.assert_exact(u64, radix));
+}
+
+fn integer_error(error: ParseError) -> RadixError {
+    return RadixError.Integer(error);
+}
+
+pub fn parse_u64_prefix(value: Slice, radix: u8) -> Result<ParsedInteger<u64>, RadixError> {
+    const base = try checked_radix(radix);
+    return parse_magnitude(value, 0, base, MAX_U64).map_err(integer_error);
+}
+
+pub fn parse_i64_prefix(value: Slice, radix: u8) -> Result<ParsedInteger<i64>, RadixError> {
+    const base = try checked_radix(radix);
+    return parse_signed_prefix(value, base).map_err(integer_error);
+}
+
+pub fn parse_u64_radix(value: Text, radix: u8) -> Result<u64, RadixError> {
+    return parse_u64_radix_slice(core.text.bytes(value), radix);
+}
+
+pub fn parse_u64_radix_slice(value: Slice, radix: u8) -> Result<u64, RadixError> {
+    const parsed = try parse_u64_prefix(value, radix);
+    return require_complete::<u64>(parsed, core.mem.len(value)).map_err(integer_error);
+}
+
+pub fn parse_i64_radix(value: Text, radix: u8) -> Result<i64, RadixError> {
+    return parse_i64_radix_slice(core.text.bytes(value), radix);
+}
+
+pub fn parse_i64_radix_slice(value: Slice, radix: u8) -> Result<i64, RadixError> {
+    const parsed = try parse_i64_prefix(value, radix);
+    return require_complete::<i64>(parsed, core.mem.len(value)).map_err(integer_error);
+}
+
+pub fn parse_hex_u64(value: Text) -> Result<u64, ParseError> {
+    return parse_hex_u64_slice(core.text.bytes(value));
+}
+
+pub fn parse_hex_u64_slice(value: Slice) -> Result<u64, ParseError> {
+    const parsed = try parse_magnitude(value, 0, HEX_RADIX, MAX_U64);
+    return require_complete::<u64>(parsed, core.mem.len(value));
+}
+
+pub fn parse_u64(value: Text) -> Result<u64, ParseError> {
+    return parse_u64_slice(core.text.bytes(value));
+}
+
+pub fn parse_u64_slice(value: Slice) -> Result<u64, ParseError> {
+    const parsed = try parse_magnitude(value, 0, core.num.assert_exact(u64, DECIMAL_RADIX), MAX_U64);
+    return require_complete::<u64>(parsed, core.mem.len(value));
+}
+
+pub fn parse_i64(value: Text) -> Result<i64, ParseError> {
+    return parse_i64_slice(core.text.bytes(value));
+}
+
+pub fn parse_i64_slice(value: Slice) -> Result<i64, ParseError> {
+    const parsed = try parse_signed_prefix(value, core.num.assert_exact(u64, DECIMAL_RADIX));
+    return require_complete::<i64>(parsed, core.mem.len(value));
+}
+
+pub fn parse_u8(value: Text) -> Result<u8, ParseError> {
+    return parse_u8_slice(core.text.bytes(value));
+}
+
+pub fn parse_u8_slice(value: Slice) -> Result<u8, ParseError> {
+    const wide = try parse_u64_slice(value);
+    return require_range::<u8>(core.num.exact(u8, wide));
+}
+
+pub fn parse_u16(value: Text) -> Result<u16, ParseError> {
+    return parse_u16_slice(core.text.bytes(value));
+}
+
+pub fn parse_u16_slice(value: Slice) -> Result<u16, ParseError> {
+    const wide = try parse_u64_slice(value);
+    return require_range::<u16>(core.num.exact(u16, wide));
+}
+
+pub fn parse_u32(value: Text) -> Result<u32, ParseError> {
+    return parse_u32_slice(core.text.bytes(value));
+}
+
+pub fn parse_u32_slice(value: Slice) -> Result<u32, ParseError> {
+    const wide = try parse_u64_slice(value);
+    return require_range::<u32>(core.num.exact(u32, wide));
+}
+
+pub fn parse_usize(value: Text) -> Result<usize, ParseError> {
+    return parse_usize_slice(core.text.bytes(value));
+}
+
+pub fn parse_usize_slice(value: Slice) -> Result<usize, ParseError> {
+    const wide = try parse_u64_slice(value);
+    return require_range::<usize>(core.num.exact(usize, wide));
+}
+
+pub fn parse_i8(value: Text) -> Result<i8, ParseError> {
+    return parse_i8_slice(core.text.bytes(value));
+}
+
+pub fn parse_i8_slice(value: Slice) -> Result<i8, ParseError> {
+    const wide = try parse_i64_slice(value);
+    return require_range::<i8>(core.num.exact(i8, wide));
+}
+
+pub fn parse_i16(value: Text) -> Result<i16, ParseError> {
+    return parse_i16_slice(core.text.bytes(value));
+}
+
+pub fn parse_i16_slice(value: Slice) -> Result<i16, ParseError> {
+    const wide = try parse_i64_slice(value);
+    return require_range::<i16>(core.num.exact(i16, wide));
+}
+
+pub fn parse_i32(value: Text) -> Result<i32, ParseError> {
+    return parse_i32_slice(core.text.bytes(value));
+}
+
+pub fn parse_i32_slice(value: Slice) -> Result<i32, ParseError> {
+    const wide = try parse_i64_slice(value);
+    return require_range::<i32>(core.num.exact(i32, wide));
+}
+
+pub fn parse_isize(value: Text) -> Result<isize, ParseError> {
+    return parse_isize_slice(core.text.bytes(value));
+}
+
+pub fn parse_isize_slice(value: Slice) -> Result<isize, ParseError> {
+    const wide = try parse_i64_slice(value);
+    return require_range::<isize>(core.num.exact(isize, wide));
+}
 
 pub fn parse_u128(value: Text) -> Result<u128, ParseError> {
     const bytes = core.text.bytes(value);

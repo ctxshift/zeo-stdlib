@@ -50,7 +50,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
   - `core.ascii`: `is_hex_digit`, `is_alpha`, `is_alphanumeric`, `is_whitespace`, `is_control`, `to_upper`, `equal_ignore_ascii_case`, `hex_nibble`.
 
 ### 3.3 Width-checked and radix integer parsing (`core.decimal` / `core.fmt`)
-- **Gap:** [core.decimal](../packages/core/src/decimal/decimal.zeo) only provides full-text `parse_u128` / `parse_i128` (`u128`/`i128` return types force callers to write range checks and overflow-prone accumulators themselves).
+- **Status:** Width-checked decimal, variable-radix, and prefix parsers are available in [core.decimal](core-api.md#decimal-integers). The corresponding formatting writers are planned in [the formatting API](fmt-api.md).
 - **Evidence:**
   - `parse_i64` (contains unchecked `-acc` and unchecked multiply overflow!) and `parse_u32_range` in `typhon-zeo/src/cli/main.zeo`
   - `parse_port` in `zeo-projects/async-web-server/src/app/main.zeo`
