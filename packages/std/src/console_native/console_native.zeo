@@ -5,7 +5,20 @@ pub repr(C) struct NativeWrite {
     pub code: i32,
 }
 
+pub repr(C) struct NativeRead {
+    pub count: usize,
+    pub code: i32,
+}
+
+extern C fn zstd_console_read(bytes: RawPointer, length: usize) -> NativeRead;
+
 extern C fn zstd_console_write(bytes: RawPointer, length: usize, stream: i32) -> NativeWrite;
+
+pub fn read(target: SliceMut) -> NativeRead {
+    unsafe {
+        return zstd_console_read(std.mem.raw_slice_mut(&target), std.mem.len(target));
+    }
+}
 
 pub fn write(source: Slice, stream: i32) -> NativeWrite {
     unsafe {

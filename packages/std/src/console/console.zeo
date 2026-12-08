@@ -9,6 +9,59 @@ pub struct WriteError {
 
 pub enum Stream { Stdout, Stderr }
 
+pub struct ReadError {
+    pub native_code: i32,
+    pub read: usize,
+}
+
+pub struct ReadResult {
+    pub count: usize,
+    pub eof: bool,
+}
+
+pub derive(Eq) enum LineEnd {
+    Newline,
+    EndOfInput,
+    BufferFull,
+}
+
+pub struct LineResult {
+    pub count: usize,
+    pub end: LineEnd,
+}
+
+pub fn read_some(target: SliceMut) -> Result<ReadResult, ReadError> {
+    if std.mem.len(target) == 0 {
+        return Result.Ok(ReadResult { count: 0, eof: false });
+    }
+    const outcome = std.console_native.read(move target);
+    if outcome.code != 0 {
+        return Result.Err(ReadError { native_code: outcome.code, read: 0 });
+    }
+    return Result.Ok(ReadResult { count: outcome.count, eof: outcome.count == 0 });
+}
+
+pub fn read_line(target: SliceMut) -> Result<LineResult, ReadError> {
+    const capacity = std.mem.len(target);
+    var count: usize = 0;
+    while count < capacity {
+        const byte = std.mem.subslice_mut(std.mem.slice_as_mut(&mut target), count, 1);
+        const outcome = std.console_native.read(move byte);
+        if outcome.code != 0 {
+            return Result.Err(ReadError { native_code: outcome.code, read: count });
+        }
+        if outcome.count == 0 {
+            return Result.Ok(LineResult { count: count, end: LineEnd.EndOfInput });
+        }
+        const newline = target[count] == b'\n';
+        count = count + 1;
+        if newline {
+            return Result.Ok(LineResult { count: count, end: LineEnd.Newline });
+        }
+    }
+    return Result.Ok(LineResult { count: count, end: LineEnd.BufferFull });
+}
+
 private fn write_bytes(source: Slice, stream: Stream) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
     const stream_code: i32 = match stream {

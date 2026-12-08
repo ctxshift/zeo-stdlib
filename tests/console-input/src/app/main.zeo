@@ -1,0 +1,58 @@
+use std;
+use std.console;
+
+fn exercise() -> Result<i32, console.ReadError> {
+    var bytes: [u8; 4] = [0; 4];
+    const blank = try console.read_some(std.mem.subslice_mut(std.mem.slice_mut_from_array(&mut bytes), 0, 0));
+    if blank.count != 0 || blank.eof {
+        return Result.Ok(1);
+    }
+    const zero_line = try console.read_line(std.mem.subslice_mut(std.mem.slice_mut_from_array(&mut bytes), 0, 0));
+    if zero_line.count != 0 || zero_line.end != console.LineEnd.BufferFull {
+        return Result.Ok(2);
+    }
+    const first = try console.read_some(std.mem.slice_mut_from_array(&mut bytes));
+    if first.count != 2 || first.eof || bytes[0] != 0 || bytes[1] != 255 {
+        return Result.Ok(3);
+    }
+    match console.println("short read") {
+        Result.Ok => {
+        },
+        Result.Err(error) => {
+            _ = error;
+            return Result.Ok(4);
+        },
+    }
+    const crlf = try console.read_line(std.mem.slice_mut_from_array(&mut bytes));
+    if crlf.count != 2 || crlf.end != console.LineEnd.Newline || bytes[0] != b'\r' || bytes[1] != b'\n' {
+        return Result.Ok(5);
+    }
+    const empty = try console.read_line(std.mem.slice_mut_from_array(&mut bytes));
+    if empty.count != 1 || empty.end != console.LineEnd.Newline || bytes[0] != b'\n' {
+        return Result.Ok(6);
+    }
+    const full = try console.read_line(std.mem.slice_mut_from_array(&mut bytes));
+    if full.count != 4 || full.end != console.LineEnd.BufferFull || bytes[0] != b'a' || bytes[3] != b'd' {
+        return Result.Ok(7);
+    }
+    const rest = try console.read_line(std.mem.slice_mut_from_array(&mut bytes));
+    if rest.count != 2 || rest.end != console.LineEnd.Newline || bytes[0] != b'X' || bytes[1] != b'\n' {
+        return Result.Ok(8);
+    }
+    const tail = try console.read_line(std.mem.slice_mut_from_array(&mut bytes));
+    if tail.count != 3 || tail.end != console.LineEnd.EndOfInput || bytes[0] != b'f' || bytes[2] != b'n' {
+        return Result.Ok(9);
+    }
+    const end = try console.read_some(std.mem.slice_mut_from_array(&mut bytes));
+    if end.count != 0 || !end.eof {
+        return Result.Ok(10);
+    }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    return match exercise() {
+        Result.Ok(status) => status,
+        Result.Err(error) => { _ = error; 11 },
+    };
+}

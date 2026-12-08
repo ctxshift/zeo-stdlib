@@ -17,6 +17,15 @@ C-compatible string. The hosted console tests exercise UTF-8 stdout and stderr
 and an observable native write failure. The hosted file consumer exercises
 streaming I/O and bounded whole-file reads.
 
+`std.console.read_some` and `read_line` read stdin into a caller-owned
+`SliceMut`. `read_some` can return a short read while stdin remains open.
+An empty destination performs no I/O. `read_line` includes the LF byte and
+preserves a preceding CR. Its result distinguishes a newline, EOF, and a
+full destination. After `BufferFull`, the next read resumes at the next
+byte. On error, `ReadError.read` gives the number of bytes already stored.
+These are blocking byte reads. Callers can validate the returned bytes as
+UTF-8 when needed.
+
 The hosted Unix consumer checks pipes, polling, mapping, and socket descriptor
 passing on Unix. Windows and WASI consumers check the typed unsupported result.
 See the [Unix interop guide](unix-interop.md) for the public contracts.

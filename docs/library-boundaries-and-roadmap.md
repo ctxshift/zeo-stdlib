@@ -104,7 +104,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Scope:** Add `*_slice` / `*_into` helpers accepting `SliceMut` directly (`random.fill_slice`, `process.argument_slice`, `environment_slice`, `current_directory_slice`, `file.read_some_slice`, `read_exact_slice`, `next_entry_slice`).
 
 ### 4.2 Buffered `std.console.Writer` and `stdin` input
-- **Status:** [Buffered output](fmt-api.md) is available. Standard input is planned in Wave 2.
+- **Status:** [Buffered output](fmt-api.md) and [bounded stdin reads](consumer-contracts.md#working-package-consumers) are available.
 
 ### 4.3 Subprocess management (`std.process` `Command` / `Child`)
 - **Gap:** [std.process](../packages/std/src/process/process.zeo) handles `argument*`, `environment`, and `current_directory`, but has no portable child-process spawning API.
