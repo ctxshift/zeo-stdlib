@@ -210,14 +210,15 @@ jobs:
             for target in test_core test_text test_time test_buffer test_json test_path test_testing; do
               "$zeo" test packages/core/package.toml --target "$target" --profile iteration --locked
             done
-            "$zeo" test packages/std/package.toml --profile iteration --locked
-            for target in test_console test_file test_filesystem test_tcp test_udp test_unix; do
+            "$zeo" test packages/std/package.toml --target test_core --profile iteration --locked
+            for target in test_file test_filesystem test_tcp test_udp test_unix; do
               "$zeo" test tests/consumer/package.toml --target "$target" --profile iteration --locked
             done
             python3 scripts/ci-release.py smoke-local \
               --zeo "$zeo" \
               --archives-dir build/releases \
-              --packages '${{ needs.plan.outputs.packages_csv }}'
+              --packages '${{ needs.plan.outputs.packages_csv }}' \
+              --std-file-smoke
             exit 0
           fi
           "$zeo" test packages/core/package.toml --profile iteration --locked

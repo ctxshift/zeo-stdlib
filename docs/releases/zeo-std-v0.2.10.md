@@ -3,3 +3,4 @@
 - Added file metadata, resizing, recursive directory creation, and read-only file mapping. Unix descriptor APIs now cover nonblocking mode and permissions, and Linux supports anonymous memory-backed files.
 - Added host executable path and OS thread queries and native reactor wake and shutdown events.
 - Depends on Core 0.2.6 and requires Zeo 0.3.3.
+- On native Linux and macOS Arm64, `std.console` can require the strict floating-point runtime even for text output. Zeo 0.3.3 rejects that runtime on these targets. The Arm64 release checks exercise files, networking, and Unix APIs.

@@ -286,6 +286,7 @@ def run_smoke_project(
     versions: dict[str, str],
     include_http: bool,
     fetch_args: list[str],
+    std_file_smoke: bool = False,
 ) -> None:
     tmp_dir = Path(tempfile.mkdtemp(prefix="zeo-release-smoke-"))
     try:
@@ -332,12 +333,22 @@ def run_smoke_project(
                     "        Result.Ok(response) => { _ = client.close(move response); return 1; }",
                     "    }",
                 ])
-            lines.extend([
-                '    _ = std.console.println("release smoke ok");',
-                "    return 0;",
-                "}",
-                "",
-            ])
+            if std_file_smoke:
+                lines.extend([
+                    '    match std.file.metadata("package.toml") {',
+                    "        Result.Ok(metadata) => {",
+                    "            if metadata.kind == std.file.EntryKind.File && metadata.size > 0 { return 0; }",
+                    "        }",
+                    "        Result.Err(_) => {}",
+                    "    }",
+                    "    return 1;",
+                ])
+            else:
+                lines.extend([
+                    '    _ = std.console.println("release smoke ok");',
+                    "    return 0;",
+                ])
+            lines.extend(["}", ""])
             source = "\n".join(lines)
 
         manifest_path = tmp_dir / "package.toml"
@@ -381,7 +392,7 @@ def run_smoke_project(
             cwd=tmp_dir,
         )
         output = run_checked([str(exe_path)], cwd=tmp_dir).strip()
-        if not pure_core and output != "release smoke ok":
+        if not pure_core and not std_file_smoke and output != "release smoke ok":
             raise SystemExit(f"Unexpected smoke executable stdout: {output!r}")
         print(f"Smoke passed ({','.join(selected)}; http={use_http}; versions={expected_locks})")
     finally:
@@ -425,6 +436,7 @@ def cmd_smoke_local(args: argparse.Namespace) -> None:
                     versions=versions,
                     include_http=args.include_http,
                     fetch_args=["--registry-url", url],
+                    std_file_smoke=args.std_file_smoke,
                 )
             finally:
                 server.shutdown()
@@ -504,6 +516,8 @@ def build_parser() -> argparse.ArgumentParser:
     smoke_loc.add_argument("--archives-dir", required=True)
     smoke_loc.add_argument("--packages", required=True)
     smoke_loc.add_argument("--include-http", action="store_true")
+    smoke_loc.add_argument("--std-file-smoke", action="store_true",
+                           help="exercise Std file metadata on targets without strict floating-point support")
 
     smoke_pub = sub.add_parser("smoke-published")
     smoke_pub.add_argument("--zeo", required=True)
