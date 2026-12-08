@@ -1,0 +1,331 @@
+use std;
+
+const SUBPROCESS_UNSUPPORTED: i32 = 1;
+
+const STDIN: i32 = 0;
+
+const STDOUT: i32 = 1;
+
+const STDERR: i32 = 2;
+
+repr(C) struct NativeProcessOwner {
+    pub handle: RawPointer,
+    pub code: i32,
+}
+
+repr(C) struct NativeProcessStatus {
+    pub exit_code: i64,
+    pub signal: i32,
+    pub done: i32,
+    pub code: i32,
+}
+
+repr(C) struct NativeProcessTransfer {
+    pub count: usize,
+    pub code: i32,
+}
+
+extern C fn zstd_command_new(text: RawPointer, length: usize) -> NativeProcessOwner;
+
+extern C fn zstd_command_arg(command: RawPointer, text: RawPointer, length: usize) -> i32;
+
+extern C fn zstd_command_cwd(command: RawPointer, text: RawPointer, length: usize) -> i32;
+
+extern C fn zstd_command_close(command: RawPointer) -> void;
+
+extern C fn zstd_command_spawn(
+    command: RawPointer,
+    input: i32,
+    output: i32,
+    error: i32,
+) -> NativeProcessOwner;
+
+extern C fn zstd_child_id(child: RawPointer) -> i32;
+
+extern C fn zstd_child_status(child: RawPointer) -> NativeProcessStatus;
+
+extern C fn zstd_child_try_wait(child: RawPointer) -> NativeProcessStatus;
+
+extern C fn zstd_child_wait(child: RawPointer) -> NativeProcessStatus;
+
+extern C fn zstd_child_close(child: RawPointer) -> NativeProcessStatus;
+
+extern C fn zstd_child_kill(child: RawPointer) -> i32;
+
+extern C fn zstd_child_take_pipe(child: RawPointer, stream: i32) -> i32;
+
+extern C fn zstd_child_close_pipe(fd: i32) -> i32;
+
+extern C fn zstd_child_read(fd: i32, target: RawPointer, length: usize) -> NativeProcessTransfer;
+
+extern C fn zstd_child_write(fd: i32, source: RawPointer, length: usize) -> NativeProcessTransfer;
+
+pub enum Stdio {
+    Inherit,
+    Null,
+    Piped,
+}
+
+pub struct ChildStdio {
+    pub stdin: Stdio,
+    pub stdout: Stdio,
+    pub stderr: Stdio,
+}
+
+pub derive(Eq) enum ExitStatus { Exited(i64), Signalled(i32) }
+
+pub resource struct Command {
+    native: RawPointer,
+}
+
+pub resource struct Child {
+    native: RawPointer,
+}
+
+pub resource struct ChildReader {
+    descriptor: i32,
+}
+
+pub resource struct ChildWriter {
+    descriptor: i32,
+}
+
+pub struct PipeRead {
+    pub count: usize,
+    pub eof: bool,
+}
+
+fn subprocess_status(code: i32) -> Result<void, ProcessError> {
+    if code == 0 {
+        return Result.Ok();
+    }
+    if code == SUBPROCESS_UNSUPPORTED {
+        return Result.Err(ProcessError { kind: ErrorKind.Unsupported, native_code: 0, required: 0 });
+    }
+    return Result.Err(ProcessError { kind: ErrorKind.Native, native_code: code, required: 0 });
+}
+
+fn invalid_argument() -> ProcessError {
+    return ProcessError { kind: ErrorKind.InvalidArgument, native_code: 0, required: 0 };
+}
+
+fn argument_bytes(value: Text) -> Result<Slice, ProcessError> {
+    const source = std.text.bytes(value);
+    return match std.bytes.find_byte(source, 0) {
+        Option.Some(_) => Result.Err(invalid_argument()),
+        Option.None => Result.Ok(source),
+    };
+}
+
+fn stdio_code(mode: Stdio) -> i32 {
+    return match mode {
+        Stdio.Inherit => 0,
+        Stdio.Null => 1,
+        Stdio.Piped => 2,
+    };
+}
+
+fn exit_status(status: NativeProcessStatus) -> ExitStatus {
+    if status.signal != 0 {
+        return ExitStatus.Signalled(status.signal);
+    }
+    return ExitStatus.Exited(status.exit_code);
+}
+
+fn completed_status(status: NativeProcessStatus) -> Result<ExitStatus, ProcessError> {
+    try subprocess_status(status.code);
+    if status.done == 0 {
+        return Result.Err(ProcessError { kind: ErrorKind.Unavailable, native_code: 0, required: 0 });
+    }
+    return Result.Ok(exit_status(status));
+}
+
+impl Command {
+    pub fn new(program: Text) -> Result<Self,
+    ProcessError> {
+        const source = try argument_bytes(program);
+        if std.mem.len(source) == 0 {
+            return Result.Err(invalid_argument());
+        }
+        var native: NativeProcessOwner;
+        unsafe {
+            native = zstd_command_new(std.mem.raw_slice(source), std.mem.len(source));
+        }
+        try subprocess_status(native.code);
+        return Result.Ok(Command { native: native.handle });
+    }
+
+    pub fn arg(self: &mut Self, value: Text) -> Result<void,
+    ProcessError> {
+        const source = try argument_bytes(value);
+        unsafe {
+            return subprocess_status(zstd_command_arg((*self).native, std.mem.raw_slice(source), std.mem.len(source)));
+        }
+    }
+
+    pub fn working_directory(self: &mut Self, path: Text) -> Result<void,
+    ProcessError> {
+        const source = try argument_bytes(path);
+        if std.mem.len(source) == 0 {
+            return Result.Err(invalid_argument());
+        }
+        unsafe {
+            return subprocess_status(zstd_command_cwd((*self).native, std.mem.raw_slice(source), std.mem.len(source)));
+        }
+    }
+
+    pub fn spawn(self: &Self, streams: ChildStdio) -> Result<Child,
+    ProcessError> {
+        var native: NativeProcessOwner;
+        unsafe {
+            native = zstd_command_spawn(
+                (*self).native,
+                stdio_code(streams.stdin),
+                stdio_code(streams.stdout),
+                stdio_code(streams.stderr),
+            );
+        }
+        try subprocess_status(native.code);
+        return Result.Ok(Child { native: native.handle });
+    }
+
+    pub fn close(command: Self) -> void {
+        // SAFETY: ownership of the command and all copied arguments ends here.
+        unsafe {
+            zstd_command_close(command.native);
+            std.ownership.assume_released(move command);
+        }
+    }
+}
+
+impl Child {
+    pub fn id(self: &Self) -> i32 {
+        unsafe {
+            return zstd_child_id((*self).native);
+        }
+    }
+
+    pub fn status(self: &Self) -> Option<ExitStatus> {
+        var status: NativeProcessStatus;
+        unsafe {
+            status = zstd_child_status((*self).native);
+        }
+        if status.done == 0 {
+            return Option.None();
+        }
+        return Option.Some(exit_status(status));
+    }
+
+    pub fn try_wait(self: &mut Self) -> Result<Option<ExitStatus>,
+    ProcessError> {
+        var status: NativeProcessStatus;
+        unsafe {
+            status = zstd_child_try_wait((*self).native);
+        }
+        try subprocess_status(status.code);
+        if status.done == 0 {
+            return Result.Ok(Option.None());
+        }
+        return Result.Ok(Option.Some(exit_status(status)));
+    }
+
+    pub fn wait(self: &mut Self) -> Result<ExitStatus,
+    ProcessError> {
+        unsafe {
+            return completed_status(zstd_child_wait((*self).native));
+        }
+    }
+
+    pub fn kill(self: &mut Self) -> Result<void,
+    ProcessError> {
+        unsafe {
+            return subprocess_status(zstd_child_kill((*self).native));
+        }
+    }
+
+    pub fn take_stdin(self: &mut Self) -> Option<ChildWriter> {
+        var fd: i32;
+        unsafe {
+            fd = zstd_child_take_pipe((*self).native, STDIN);
+        }
+        if fd < 0 {
+            return Option.None();
+        }
+        return Option.Some(ChildWriter { descriptor: fd });
+    }
+
+    pub fn take_stdout(self: &mut Self) -> Option<ChildReader> {
+        return take_reader(&mut *self, STDOUT);
+    }
+
+    pub fn take_stderr(self: &mut Self) -> Option<ChildReader> {
+        return take_reader(&mut *self, STDERR);
+    }
+
+    pub fn close(child: Self) -> Result<ExitStatus,
+    ProcessError> {
+        var status: NativeProcessStatus;
+        // SAFETY: the native close reaps the child and releases this owned handle.
+        unsafe {
+            status = zstd_child_close(child.native);
+            std.ownership.assume_released(move child);
+        }
+        return completed_status(status);
+    }
+}
+
+fn take_reader(child: &mut Child, stream: i32) -> Option<ChildReader> {
+    var fd: i32;
+    unsafe {
+        fd = zstd_child_take_pipe((*child).native, stream);
+    }
+    if fd < 0 {
+        return Option.None();
+    }
+    return Option.Some(ChildReader { descriptor: fd });
+}
+
+impl ChildReader {
+    pub fn read_some(self: &mut Self, target: SliceMut) -> Result<PipeRead,
+    ProcessError> {
+        const length = std.mem.len(target);
+        var result: NativeProcessTransfer;
+        unsafe {
+            result = zstd_child_read((*self).descriptor, std.mem.raw_slice_mut(&target), length);
+        }
+        try subprocess_status(result.code);
+        return Result.Ok(PipeRead { count: result.count, eof: length > 0 && result.count == 0 });
+    }
+
+    pub fn close(pipe: Self) -> Result<void,
+    ProcessError> {
+        var code: i32;
+        unsafe {
+            code = zstd_child_close_pipe(pipe.descriptor);
+            std.ownership.assume_released(move pipe);
+        }
+        return subprocess_status(code);
+    }
+}
+
+impl ChildWriter {
+    pub fn write_some(self: &mut Self, source: Slice) -> Result<usize,
+    ProcessError> {
+        var result: NativeProcessTransfer;
+        unsafe {
+            result = zstd_child_write((*self).descriptor, std.mem.raw_slice(source), std.mem.len(source));
+        }
+        try subprocess_status(result.code);
+        return Result.Ok(result.count);
+    }
+
+    pub fn close(pipe: Self) -> Result<void,
+    ProcessError> {
+        var code: i32;
+        unsafe {
+            code = zstd_child_close_pipe(pipe.descriptor);
+            std.ownership.assume_released(move pipe);
+        }
+        return subprocess_status(code);
+    }
+}

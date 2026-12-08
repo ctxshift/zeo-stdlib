@@ -26,6 +26,8 @@ pub enum ErrorKind {
     InvalidName,
     InvalidText,
     Unavailable,
+    Unsupported,
+    InvalidArgument,
     Native,
 }
 

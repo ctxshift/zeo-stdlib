@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "uv.h"
+#include "subprocess.h"
 #include <errno.h>
+#include <limits.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -245,4 +248,229 @@ ThreadId zstd_thread_current_id(void) {
 
 uintptr_t zstd_thread_available_parallelism(void) {
     return uv_available_parallelism();
+}
+
+enum { PROCESS_STDIN, PROCESS_STDOUT, PROCESS_STDERR, PROCESS_STREAMS };
+enum { PROCESS_INHERIT, PROCESS_NULL, PROCESS_PIPE };
+enum { INITIAL_ARGUMENT_SLOTS = 4, NO_PROCESS_FD = -1 };
+
+typedef struct {
+    char **args;
+    size_t count;
+    size_t capacity;
+    char *cwd;
+} Command;
+
+typedef struct {
+    uv_loop_t loop;
+    uv_process_t process;
+    int fds[PROCESS_STREAMS];
+    ProcessStatus status;
+} ChildProcess;
+
+static char *copy_process_text(const uint8_t *text, uintptr_t length) {
+    if (length == SIZE_MAX) return NULL;
+    char *copy = malloc((size_t)length + 1);
+    if (!copy) return NULL;
+    if (length != 0) memcpy(copy, text, (size_t)length);
+    copy[length] = 0;
+    return copy;
+}
+
+int32_t zstd_command_arg(Command *command, const uint8_t *text, uintptr_t length) {
+    if (command->count == command->capacity - 1) {
+        if (command->capacity > SIZE_MAX / sizeof(*command->args) / 2) return UV_ENOMEM;
+        size_t next = command->capacity * 2;
+        char **args = realloc(command->args, next * sizeof(*args));
+        if (!args) return UV_ENOMEM;
+        command->args = args;
+        command->capacity = next;
+    }
+    char *arg = copy_process_text(text, length);
+    if (!arg) return UV_ENOMEM;
+    command->args[command->count++] = arg;
+    command->args[command->count] = NULL;
+    return 0;
+}
+
+void zstd_command_close(Command *command) {
+    for (size_t i = 0; i < command->count; ++i) free(command->args[i]);
+    free(command->args);
+    free(command->cwd);
+    free(command);
+}
+
+ProcessOwner zstd_command_new(const uint8_t *text, uintptr_t length) {
+    Command *command = calloc(1, sizeof(*command));
+    if (!command) return (ProcessOwner){NULL, UV_ENOMEM};
+    command->capacity = INITIAL_ARGUMENT_SLOTS;
+    command->args = calloc(command->capacity, sizeof(*command->args));
+    int code = command->args ? zstd_command_arg(command, text, length) : UV_ENOMEM;
+    if (code == 0) return (ProcessOwner){command, 0};
+    zstd_command_close(command);
+    return (ProcessOwner){NULL, code};
+}
+
+int32_t zstd_command_cwd(Command *command, const uint8_t *text, uintptr_t length) {
+    char *cwd = copy_process_text(text, length);
+    if (!cwd) return UV_ENOMEM;
+    free(command->cwd);
+    command->cwd = cwd;
+    return 0;
+}
+
+int32_t zstd_child_close_pipe(int32_t fd) {
+    if (fd == NO_PROCESS_FD) return 0;
+    uv_fs_t request;
+    int code = uv_fs_close(NULL, &request, fd, NULL);
+    uv_fs_req_cleanup(&request);
+    return code;
+}
+
+static int configure_stdio(uv_stdio_container_t *slot, int stream, int mode, int *parent, int *child) {
+    if (mode == PROCESS_NULL) {
+        slot->flags = UV_IGNORE;
+        return 0;
+    }
+    slot->flags = UV_INHERIT_FD;
+    if (mode == PROCESS_INHERIT) {
+        slot->data.fd = stream;
+        return 0;
+    }
+    uv_file ends[2];
+    int code = uv_pipe(ends, 0, 0);
+    if (code != 0) return code;
+    int input = stream == PROCESS_STDIN;
+    *parent = ends[input ? 1 : 0];
+    *child = ends[input ? 0 : 1];
+    slot->data.fd = *child;
+    return 0;
+}
+
+static void child_exited(uv_process_t *process, int64_t exit_code, int signal) {
+    ChildProcess *child = process->data;
+    child->status = (ProcessStatus){exit_code, signal, 1, 0};
+    uv_close((uv_handle_t *)process, NULL);
+}
+
+static void close_spawn_handle(uv_handle_t *handle, void *arg) {
+    (void)arg;
+    if (!uv_is_closing(handle)) uv_close(handle, NULL);
+}
+
+ProcessOwner zstd_command_spawn(const Command *command, int32_t input, int32_t output, int32_t error) {
+    ChildProcess *child = calloc(1, sizeof(*child));
+    if (!child) return (ProcessOwner){NULL, UV_ENOMEM};
+    int code = uv_loop_init(&child->loop);
+    if (code != 0) { free(child); return (ProcessOwner){NULL, code}; }
+    uv_stdio_container_t stdio[PROCESS_STREAMS] = {0};
+    const int modes[PROCESS_STREAMS] = {input, output, error};
+    int child_fds[PROCESS_STREAMS];
+    for (int i = 0; i < PROCESS_STREAMS; ++i) {
+        child_fds[i] = NO_PROCESS_FD;
+        child->fds[i] = NO_PROCESS_FD;
+    }
+    for (int i = 0; i < PROCESS_STREAMS && code == 0; ++i) {
+        code = configure_stdio(&stdio[i], i, modes[i], &child->fds[i], &child_fds[i]);
+    }
+    if (code == 0) {
+        uv_process_options_t options = {0};
+        options.file = command->args[0];
+        options.args = command->args;
+        options.cwd = command->cwd;
+        options.stdio = stdio;
+        options.stdio_count = PROCESS_STREAMS;
+        options.exit_cb = child_exited;
+        code = uv_spawn(&child->loop, &child->process, &options);
+        child->process.data = child;
+    }
+    for (int i = 0; i < PROCESS_STREAMS; ++i) zstd_child_close_pipe(child_fds[i]);
+    if (code == 0) return (ProcessOwner){child, 0};
+    for (int i = 0; i < PROCESS_STREAMS; ++i) zstd_child_close_pipe(child->fds[i]);
+    uv_walk(&child->loop, close_spawn_handle, NULL);
+    uv_run(&child->loop, UV_RUN_DEFAULT);
+    uv_loop_close(&child->loop);
+    free(child);
+    return (ProcessOwner){NULL, code};
+}
+
+int32_t zstd_child_id(const ChildProcess *child) { return (int32_t)uv_process_get_pid(&child->process); }
+ProcessStatus zstd_child_status(const ChildProcess *child) { return child->status; }
+
+ProcessStatus zstd_child_try_wait(ChildProcess *child) {
+    uv_run(&child->loop, UV_RUN_NOWAIT);
+    return child->status;
+}
+
+int32_t zstd_child_take_pipe(ChildProcess *child, int32_t stream) {
+    int fd = child->fds[stream];
+    child->fds[stream] = NO_PROCESS_FD;
+    return fd;
+}
+
+ProcessStatus zstd_child_wait(ChildProcess *child) {
+    int code = zstd_child_close_pipe(zstd_child_take_pipe(child, PROCESS_STDIN));
+    if (code != 0) return (ProcessStatus){0, 0, 0, code};
+    uv_run(&child->loop, UV_RUN_DEFAULT);
+    return child->status;
+}
+
+int32_t zstd_child_kill(ChildProcess *child) {
+    if (zstd_child_try_wait(child).done) return 0;
+    return uv_process_kill(&child->process, SIGKILL);
+}
+
+ProcessStatus zstd_child_close(ChildProcess *child) {
+    int code = 0;
+    for (int i = 0; i < PROCESS_STREAMS; ++i) {
+        int closed = zstd_child_close_pipe(child->fds[i]);
+        if (code == 0) code = closed;
+    }
+    uv_run(&child->loop, UV_RUN_DEFAULT);
+    ProcessStatus status = child->status;
+    int loop_closed = uv_loop_close(&child->loop);
+    status.code = code != 0 ? code : loop_closed;
+    free(child);
+    return status;
+}
+
+static ProcessTransfer pipe_transfer(int32_t fd, uint8_t *bytes, uintptr_t length, int writing) {
+    if (length == 0) return (ProcessTransfer){0, 0};
+    if (length > INT_MAX) length = INT_MAX;
+    uv_buf_t buffer = uv_buf_init((char *)bytes, (unsigned int)length);
+    uv_fs_t request;
+    int result = writing ? uv_fs_write(NULL, &request, fd, &buffer, 1, -1, NULL)
+                         : uv_fs_read(NULL, &request, fd, &buffer, 1, -1, NULL);
+    uv_fs_req_cleanup(&request);
+    return result < 0 ? (ProcessTransfer){0, result} : (ProcessTransfer){(uintptr_t)result, 0};
+}
+
+ProcessTransfer zstd_child_read(int32_t fd, uint8_t *target, uintptr_t length) {
+    return pipe_transfer(fd, target, length, 0);
+}
+
+ProcessTransfer zstd_child_write(int32_t fd, uint8_t *source, uintptr_t length) {
+#ifdef _WIN32
+    return pipe_transfer(fd, source, length, 1);
+#else
+    sigset_t mask, previous, pending;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGPIPE);
+    int code = pthread_sigmask(SIG_BLOCK, &mask, &previous);
+    if (code != 0) return (ProcessTransfer){0, uv_translate_sys_error(code)};
+    if (sigpending(&pending) != 0) {
+        code = errno;
+        pthread_sigmask(SIG_SETMASK, &previous, NULL);
+        return (ProcessTransfer){0, uv_translate_sys_error(code)};
+    }
+    int already_pending = sigismember(&pending, SIGPIPE);
+    ProcessTransfer result = pipe_transfer(fd, source, length, 1);
+    // Consume only the signal generated by this write, without changing the handler.
+    if (result.code == UV_EPIPE && !already_pending && sigpending(&pending) == 0 && sigismember(&pending, SIGPIPE)) {
+        int ignored;
+        sigwait(&mask, &ignored);
+    }
+    pthread_sigmask(SIG_SETMASK, &previous, NULL);
+    return result;
+#endif
 }

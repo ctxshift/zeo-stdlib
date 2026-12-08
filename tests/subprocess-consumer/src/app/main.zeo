@@ -1,0 +1,252 @@
+use std;
+use std.process;
+
+const CHILD_STATUS: i64 = 37;
+
+const QUOTED_ARG: Text = "two words \"quoted\"";
+
+fn child_mode(mode: Text) -> i32 {
+    if std.text.equals(mode, "exit") {
+        return 37;
+    }
+    var input: [u8; 1] = [0; 1];
+    const read = match std.console.read_some(std.mem.slice_mut_from_array(&mut input)) {
+        Result.Ok(result) => result,
+        Result.Err(_) => { return 21; }
+    };
+    if std.text.equals(mode, "quiet") {
+        if !read.eof {
+            return 22;
+        }
+        _ = std.console.println("stdout should go to null");
+        _ = std.console.eprintln("stderr should go to null");
+        return 37;
+    }
+    if !std.text.equals(mode, "echo") || read.count != 1 || input[0] != b'x' {
+        return 23;
+    }
+    var backing: [u8; 32] = [0; 32];
+    var target = std.mem.slice_mut_from_array(&mut backing);
+    const argument = match std.process.argument_slice(2, &mut target) {
+        Result.Ok(value) => value,
+        Result.Err(_) => { return 25; }
+    };
+    match argument {
+        Option.Some(value) => {
+            if !std.text.equals(value, QUOTED_ARG) {
+                return 24;
+            }
+        }
+        Option.None => { return 25; }
+    }
+    _ = std.console.println("child stdout");
+    _ = std.console.eprintln("child stderr");
+    return 37;
+}
+
+fn pipe_matches(
+    pipe: &mut process.ChildReader,
+    expected: Slice,
+) -> Result<bool, process.ProcessError> {
+    var backing: [u8; 32] = [0; 32];
+    var count: usize = 0;
+    while count < 32 {
+        const target = std.mem.subslice_mut(std.mem.slice_mut_from_array(&mut backing), count, 32 - count);
+        const result = try (*pipe).read_some(move target);
+        if result.eof {
+            break;
+        }
+        count = count + result.count;
+    }
+    return Result.Ok(std.bytes.equal(std.mem.subslice(std.mem.slice_from_array(&backing), 0, count), expected));
+}
+
+fn round_trip(program: Text) -> Result<bool, process.ProcessError> {
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg("echo");
+    try command.arg(QUOTED_ARG);
+    try command.working_directory(".");
+    var child = try command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Piped,
+        stdout: process.Stdio.Piped,
+        stderr: process.Stdio.Piped,
+    });
+    defer {
+        _ = process.Child.close(move child);
+    }
+    if child.id() <= 0 {
+        return Result.Ok(false);
+    }
+    match try child.try_wait() {
+        Option.None => {
+        }
+        Option.Some(_) => { return Result.Ok(false); }
+    }
+    {
+        var input = match child.take_stdin() {
+            Option.Some(pipe) => move pipe,
+            Option.None => { return Result.Ok(false); }
+        };
+        defer {
+            _ = process.ChildWriter.close(move input);
+        }
+        if try input.write_some(b"x") != 1 {
+            return Result.Ok(false);
+        }
+    }
+    {
+        var output = match child.take_stdout() {
+            Option.Some(pipe) => move pipe,
+            Option.None => { return Result.Ok(false); }
+        };
+        defer {
+            _ = process.ChildReader.close(move output);
+        }
+        if !try pipe_matches(&mut output, b"child stdout\n") {
+            return Result.Ok(false);
+        }
+    }
+    {
+        var error = match child.take_stderr() {
+            Option.Some(pipe) => move pipe,
+            Option.None => { return Result.Ok(false); }
+        };
+        defer {
+            _ = process.ChildReader.close(move error);
+        }
+        if !try pipe_matches(&mut error, b"child stderr\n") {
+            return Result.Ok(false);
+        }
+    }
+    if try child.wait() != process.ExitStatus.Exited(CHILD_STATUS) {
+        return Result.Ok(false);
+    }
+    return match child.status() {
+        Option.Some(status) => Result.Ok(status == process.ExitStatus.Exited(CHILD_STATUS)),
+        Option.None => Result.Ok(false),
+    };
+}
+
+fn null_streams(program: Text) -> Result<bool, process.ProcessError> {
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg("quiet");
+    const child = try command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Null,
+        stdout: process.Stdio.Null,
+        stderr: process.Stdio.Null,
+    });
+    return Result.Ok(try process.Child.close(move child) == process.ExitStatus.Exited(CHILD_STATUS));
+}
+
+fn broken_pipe(program: Text) -> Result<bool, process.ProcessError> {
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg("exit");
+    var child = try command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Piped,
+        stdout: process.Stdio.Null,
+        stderr: process.Stdio.Null,
+    });
+    defer {
+        _ = process.Child.close(move child);
+    }
+    var input = match child.take_stdin() {
+        Option.Some(pipe) => move pipe,
+        Option.None => { return Result.Ok(false); }
+    };
+    defer {
+        _ = process.ChildWriter.close(move input);
+    }
+    if try child.wait() != process.ExitStatus.Exited(CHILD_STATUS) {
+        return Result.Ok(false);
+    }
+    return match input.write_some(b"too late") {
+        Result.Ok(_) => Result.Ok(false),
+        Result.Err(error) => Result.Ok(error.native_code != 0),
+    };
+}
+
+fn terminate_child(program: Text) -> Result<bool, process.ProcessError> {
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg("hold");
+    var child = try command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Piped,
+        stdout: process.Stdio.Null,
+        stderr: process.Stdio.Null,
+    });
+    defer {
+        _ = process.Child.close(move child);
+    }
+    try child.kill();
+    return Result.Ok(try child.wait() != process.ExitStatus.Exited(0));
+}
+
+fn invalid_program() -> Result<bool, process.ProcessError> {
+    const command = try process.Command.new("./missing-zeo-test-executable");
+    defer process.Command.close(move command);
+    return match command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Inherit,
+        stdout: process.Stdio.Inherit,
+        stderr: process.Stdio.Inherit,
+    }) {
+        Result.Ok(child) => { _ = process.Child.close(move child); Result.Ok(false) }
+        Result.Err(error) => Result.Ok(error.native_code != 0),
+    };
+}
+
+fn run_host() -> Result<i32, process.ProcessError> {
+    var bytes: [u8; 32] = [0; 32];
+    var target = std.mem.slice_mut_from_array(&mut bytes);
+    match try process.argument_slice(1, &mut target) {
+        Option.Some(mode) => { return Result.Ok(child_mode(mode)); }
+        Option.None => {
+        }
+    }
+    var path: [u8; 4096] = [0; 4096];
+    var destination = std.mem.slice_mut_from_array(&mut path);
+    const program = try process.current_exe_slice(&mut destination);
+    if !try round_trip(program) {
+        return Result.Ok(2);
+    }
+    if !try null_streams(program) {
+        return Result.Ok(3);
+    }
+    if !try broken_pipe(program) {
+        return Result.Ok(4);
+    }
+    if !try terminate_child(program) {
+        return Result.Ok(5);
+    }
+    if !try invalid_program() {
+        return Result.Ok(6);
+    }
+    return Result.Ok(0);
+}
+
+fn main() -> i32 {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        return match run_host() {
+            Result.Ok(code) => code,
+            Result.Err(error) => {
+                var bytes: [u8; 48] = [0; 48];
+                var out = std.console.stderr(std.mem.slice_mut_from_array(&mut bytes));
+                _ = out.write_text("subprocess native code ");
+                _ = out.write_i32(error.native_code);
+                _ = out.write_newline();
+                _ = out.flush();
+                7
+            }
+        };
+    } else {
+        return match process.Command.new("unused") {
+            Result.Ok(command) => { process.Command.close(move command); 1 }
+            Result.Err(error) => match error.kind {
+                process.ErrorKind.Unsupported => 0,
+                _ => 1,
+            },
+        };
+    }
+}

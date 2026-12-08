@@ -138,6 +138,24 @@ environment value of `ZSTD_PROCESS_TEST=value Ω`; it returns status 37 when
 all process input checks pass. The probe is built and invoked separately
 because `zeo test` treats a nonzero exit status as failure.
 
+## Subprocesses
+
+`std.process.Command` owns copied arguments and an optional working directory.
+It inherits the parent's environment. A command can spawn several children,
+and each spawn takes an explicit `ChildStdio` choice for stdin, stdout, and
+stderr. `Stdio.Piped` creates an endpoint that the caller can take once.
+`ChildReader` and `ChildWriter` own those endpoints independently of the child.
+
+`try_wait` polls for exit without blocking. `wait` reaps the child and closes
+its untaken stdin first. Drain piped output while a child can still write to
+it, and close any taken stdin when the child expects EOF. `kill` requests
+termination. `Child.close` closes untaken pipes and waits for the child.
+The exit result distinguishes a normal code from a signal. On WASI, creating
+a command returns `Unsupported`.
+
+`zeo run tests/subprocess-consumer/package.toml --target host --locked`
+exercises real child processes. Target `wasi` checks the unsupported result.
+
 ## Secure random bytes
 
 `std.random.fill(&mut Buffer)` overwrites the whole caller-owned buffer with

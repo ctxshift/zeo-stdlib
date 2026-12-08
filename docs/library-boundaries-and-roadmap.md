@@ -107,9 +107,8 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Status:** [Buffered output](fmt-api.md) and [bounded stdin reads](consumer-contracts.md#working-package-consumers) are available.
 
 ### 4.3 Subprocess management (`std.process` `Command` / `Child`)
-- **Gap:** [std.process](../packages/std/src/process/process.zeo) handles `argument*`, `environment`, and `current_directory`, but has no portable child-process spawning API.
+- **Status:** [Owned subprocesses and stdio pipes](consumer-contracts.md#subprocesses) are available on native hosts. WASI returns typed `Unsupported`.
 - **Evidence:** `zeo-kernel/guest/src/desktopd/main.zeo` binds ~15 raw POSIX `extern C` functions (`fork`, `execve`, `waitpid`, `kill`, `dup2`, `chdir`, `setsid`) to spawn and manage child processes, and CLI/build tools routinely need cross-platform child execution with piped/null/inherited stdio.
-- **Scope:** Owned `Child` resource with explicit stdio configuration, `spawn`, `wait`, `try_wait`, `kill`, `status`/`id`, backed by `uv_process_t` on host and returning typed `Unsupported` on WASI 0.3.
 
 ### 4.4 Missing file-handle and Unix primitives
 - **`std.file`:** [Open-handle metadata, resizing, recursive directory creation, and read-only mapping](consumer-contracts.md#streaming-files) are available. The file-handle APIs cover operations that `typhon-zeo` and `zeo-kernel` previously reached through C bindings.

@@ -2,6 +2,43 @@
 #include <stdint.h>
 #include <string.h>
 #include <wasi/__generated_wasip3.h>
+#include "../subprocess.h"
+
+ProcessOwner zstd_command_new(const uint8_t *text, uintptr_t length) {
+    (void)text; (void)length;
+    return (ProcessOwner){NULL, ZSTD_SUBPROCESS_UNSUPPORTED};
+}
+int32_t zstd_command_arg(void *command, const uint8_t *text, uintptr_t length) {
+    (void)command; (void)text; (void)length;
+    return ZSTD_SUBPROCESS_UNSUPPORTED;
+}
+int32_t zstd_command_cwd(void *command, const uint8_t *text, uintptr_t length) {
+    (void)command; (void)text; (void)length;
+    return ZSTD_SUBPROCESS_UNSUPPORTED;
+}
+void zstd_command_close(void *command) { (void)command; }
+ProcessOwner zstd_command_spawn(const void *command, int32_t input, int32_t output, int32_t error) {
+    (void)command; (void)input; (void)output; (void)error;
+    return (ProcessOwner){NULL, ZSTD_SUBPROCESS_UNSUPPORTED};
+}
+int32_t zstd_child_id(const void *child) { (void)child; return 0; }
+ProcessStatus zstd_child_status(const void *child) {
+    (void)child; return (ProcessStatus){0, 0, 0, ZSTD_SUBPROCESS_UNSUPPORTED};
+}
+ProcessStatus zstd_child_try_wait(void *child) { return zstd_child_status(child); }
+ProcessStatus zstd_child_wait(void *child) { return zstd_child_status(child); }
+ProcessStatus zstd_child_close(void *child) { return zstd_child_status(child); }
+int32_t zstd_child_kill(void *child) { (void)child; return ZSTD_SUBPROCESS_UNSUPPORTED; }
+int32_t zstd_child_take_pipe(void *child, int32_t stream) { (void)child; (void)stream; return -1; }
+int32_t zstd_child_close_pipe(int32_t fd) { (void)fd; return ZSTD_SUBPROCESS_UNSUPPORTED; }
+ProcessTransfer zstd_child_read(int32_t fd, uint8_t *target, uintptr_t length) {
+    (void)fd; (void)target; (void)length;
+    return (ProcessTransfer){0, ZSTD_SUBPROCESS_UNSUPPORTED};
+}
+ProcessTransfer zstd_child_write(int32_t fd, uint8_t *source, uintptr_t length) {
+    (void)fd; (void)source; (void)length;
+    return (ProcessTransfer){0, ZSTD_SUBPROCESS_UNSUPPORTED};
+}
 
 typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
 enum { READ_OK, READ_ABSENT, READ_SHORT_BUFFER, READ_FAILURE };
