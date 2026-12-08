@@ -18,7 +18,7 @@ on:
       zeo_version:
         description: Zeo compiler release tag to test against
         required: true
-        default: v0.3.2
+        default: v0.3.3
         type: string
       prerelease:
         description: Mark created GitHub Releases as pre-release

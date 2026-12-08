@@ -1,0 +1,5 @@
+- Added `std.fmt`, buffered console writers, and bounded reads from stdin. File and network I/O also accept stack-backed slices.
+- Added owned native subprocesses with inherited, discarded, or piped standard streams.
+- Added file metadata, resizing, recursive directory creation, and read-only file mapping. Unix descriptor APIs now cover nonblocking mode and permissions, and Linux supports anonymous memory-backed files.
+- Added host executable path and OS thread queries and native reactor wake and shutdown events.
+- Depends on Core 0.2.6 and requires Zeo 0.3.3.

@@ -1,0 +1,5 @@
+- Added buffered formatting with `core.fmt.BufWriter`, typed writers, and a `Display` interface. Format text, integers, floats, and other values into caller-owned storage.
+- Added checked integer parsing in multiple radices, including parsers for byte slices and numeric prefixes.
+- Expanded ASCII classification and byte-slice search and split helpers.
+- Added hexadecimal and Base64 codecs, UTF-16LE transcoding, and a streaming JSON writer.
+- Requires Zeo 0.3.3 for ordinary package resolution of `core.fmt`.

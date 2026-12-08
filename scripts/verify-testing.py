@@ -36,11 +36,13 @@ def main() -> None:
     conformance = ROOT / "tests/testing-conformance/package.toml"
 
     listing = run(zeo, "test", str(core), "--list", success=True)
-    contains(listing, "ascii::ascii::ASCII digits stay within decimal range",
-             "decimal::decimal_test::decimal digit count stays private to its pair",
+    contains(listing, "decimal::decimal_test::decimal digit count stays private to its pair",
              "test_core::ASCII classification")
     if "test_decimal::" in listing:
         raise AssertionError("the migrated decimal tests were still listed as integration tests")
+
+    inline_listing = run(zeo, "test", str(http), "--list", "--locked", success=True)
+    contains(inline_listing, "client::client::GET method uses native code zero")
 
     focused = run(zeo, "test", str(core), "--filter", "decimal digit count",
                   success=True)

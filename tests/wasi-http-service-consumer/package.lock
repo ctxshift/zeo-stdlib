@@ -15,7 +15,7 @@ http_service = "zeo-http-service@editable:300059d44c061c5924a3f63f86d275f77d8d82
 [[packages]]
 id = "zeo-core@editable:529fc3b32304c97995cfedcd9f889004e406fb821cf2d4f69f93ce02c33eda1e"
 name = "zeo-core"
-version = "0.2.5"
+version = "0.2.6"
 source = "path"
 path = "../../packages/core"
 

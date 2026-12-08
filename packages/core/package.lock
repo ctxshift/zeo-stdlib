@@ -4,7 +4,7 @@ root = "zeo-core@editable:e662f984602b4c8292298f78fd451ce59972f367fb2199da1e6f8a
 [[packages]]
 id = "zeo-core@editable:e662f984602b4c8292298f78fd451ce59972f367fb2199da1e6f8ab0285e60c1"
 name = "zeo-core"
-version = "0.2.5"
+version = "0.2.6"
 source = "path"
 path = "."
 
