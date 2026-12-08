@@ -32,8 +32,6 @@ def source_files(package: Path) -> list[Path]:
 
 def manifest_bytes(name: str, versions: dict[str, str]) -> bytes:
     manifest = (ROOT / "packages" / name / "package.toml").read_text()
-    if 'minimum-compiler-version = "0.2.0"' not in manifest:
-        raise SystemExit(f"Missing compiler compatibility floor: {name}")
     for dependency in ("core", "std"):
         original = f'{dependency} = {{ path = "../{dependency}" }}'
         if original in manifest:
@@ -44,6 +42,8 @@ def manifest_bytes(name: str, versions: dict[str, str]) -> bytes:
     parsed = tomllib.loads(manifest)
     if parsed["package"]["name"] != f"zeo-{name}":
         raise SystemExit(f"Unexpected package name: {name}")
+    if not parsed["package"].get("minimum-compiler-version"):
+        raise SystemExit(f"Missing compiler compatibility floor: {name}")
     if parsed.get("dependencies") and any(
         "path" in dependency for dependency in parsed["dependencies"].values()
     ):

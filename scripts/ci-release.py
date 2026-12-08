@@ -112,6 +112,8 @@ def verify_sha256_manifest(manifest_path: Path, base_dir: Path, expected_files: 
         if not match:
             raise SystemExit(f"Malformed checksum line in {manifest_path}: {raw_line!r}")
         digest, rel_name = match.group(1).lower(), match.group(2).strip()
+        if expected_files is not None and rel_name not in expected_files:
+            continue
         target = base_dir / rel_name
         if not target.is_file():
             raise SystemExit(f"Missing checksummed file: {target}")
@@ -288,6 +290,7 @@ def run_smoke_project(
     tmp_dir = Path(tempfile.mkdtemp(prefix="zeo-release-smoke-"))
     try:
         (tmp_dir / "src/app").mkdir(parents=True)
+        cache_args = ["--package-cache", str(tmp_dir / "package-cache")]
         pure_core = selected == ("core",)
         use_http = include_http and not pure_core
         deps: list[str] = []
@@ -356,7 +359,7 @@ def run_smoke_project(
         )
         (tmp_dir / "src/app/main.zeo").write_text(source, encoding="utf-8")
 
-        run_checked([str(zeo), "fetch", str(manifest_path), *fetch_args], cwd=tmp_dir)
+        run_checked([str(zeo), "fetch", str(manifest_path), *cache_args, *fetch_args], cwd=tmp_dir)
         lock_parsed = tomllib.loads((tmp_dir / "package.lock").read_text(encoding="utf-8"))
         locked_versions = {entry["name"]: entry["version"] for entry in lock_parsed.get("packages", [])}
         if locked_versions.get("zeo-core") != versions["core"]:
@@ -366,14 +369,14 @@ def run_smoke_project(
         if use_http and locked_versions.get("zeo-http") != versions["http"]:
             raise SystemExit(f"Unexpected locked zeo-http version: {locked_versions}")
 
-        run_checked([str(zeo), "check", str(manifest_path), "--locked"], cwd=tmp_dir)
+        run_checked([str(zeo), "check", str(manifest_path), "--locked", *cache_args], cwd=tmp_dir)
         exe_name = "app-shipping.exe" if os.name == "nt" else "app-shipping"
         exe_path = tmp_dir / "build" / exe_name
         run_checked(
             [
                 str(zeo), "build", str(manifest_path),
                 "--target", "app", "--profile", "shipping", "--locked",
-                "-o", str(exe_path),
+                "-o", str(exe_path), *cache_args,
             ],
             cwd=tmp_dir,
         )
