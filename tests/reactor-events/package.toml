@@ -1,0 +1,18 @@
+manifest-version = 1
+
+[package]
+name = "reactor-event-consumer"
+version = "0.1.0"
+source-root = "src"
+
+[dependencies]
+std = { path = "../../packages/std" }
+
+[targets.host]
+kind = "executable"
+root-module = "app"
+
+[targets.wasi]
+kind = "component"
+root-module = "app"
+world = "wasi:cli/command@0.3.1"

@@ -115,8 +115,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **`std.unix`:** [Descriptor blocking controls, `chmod`, and Linux `memfd`](unix-interop.md#file-descriptors-and-polling) are available. They cover operations bound directly in `zeo-kernel`'s desktop and Wayland programs.
 
 ### 4.5 Graceful shutdown signals and cross-thread reactor wakeup
-- **`std.reactor` `Waker`:** `uv_async_t` wrapper letting background `std.cpu` / OS worker threads wake a sleeping `reactor.Loop` safely (needed by multi-threaded servers and VM runtimes like `typhon-zeo`).
-- **`std.signal`:** bounded Ctrl-C / `SIGINT`/`SIGTERM` cancellation integration feeding `CancelSource` so `async-web-server`-style daemons can shut down cleanly (`desktopd` currently drops down to raw `extern C fn signal(...)`).
+- **Status:** [Cross-thread wakes and signal-driven cancellation](consumer-contracts.md#reactor-wakes-and-shutdown) are available on native hosts. The hooks support worker-driven reactors and graceful shutdown in long-running applications.
 
 ### 4.6 `std.thread` and host system/process wrappers
 - **Status:** `std.thread.current_id`, `std.thread.available_parallelism`, and `std.process.current_exe` are available with [typed WASI results](consumer-contracts.md#working-package-consumers).

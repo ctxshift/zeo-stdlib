@@ -291,3 +291,23 @@ The caller then owns the task result and can release borrowed storage. The
 independent consumer runs three timers in one bounded `std.task.scoped` group
 and separately verifies that a cancelled timer completes before its borrowed
 buffer is released on Windows x64 and WSL Linux x64.
+
+## Reactor wakes and shutdown
+
+`std.reactor.waker(&loop)` owns a wake registration for the reactor. Its
+`sender()` returns a copyable `WakeSender` that can move to a worker thread.
+The worker calls `wake()` after publishing work. `reactor.wait` can then
+return so the reactor thread can consume the work. Calls may coalesce into
+one pending wake, which the owner clears with `take_pending()`. Close the
+`Waker` on the reactor thread. Retained senders report `Closed` after close.
+
+`std.signal.listen_shutdown(&loop)` subscribes to Ctrl-C on Windows and
+`SIGINT` and `SIGTERM` on Unix. Drive the reactor and await
+`cancel_on_shutdown(&listener, &source, stop_token)` to request cancellation
+on the first shutdown signal. The stop token ends the wait during ordinary
+application cleanup. Close the listener before closing its loop. WASI
+returns `Unsupported` for both wake and shutdown registrations.
+
+Run `python scripts/verify-reactor-events.py --zeo PATH_TO_ZEO` to verify
+worker wakes and signal delivery. Use `--target wasi` to check the typed
+unsupported results.

@@ -14,11 +14,20 @@ extern void zeo_wit_unregister_waitable(uint32_t) __attribute__((weak));
 extern void zeo_wit_detach_waitable(uint32_t) __attribute__((weak));
 extern void zeo_wit_rejoin_waitable(uint32_t) __attribute__((weak));
 
-enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000 };
+enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000, ZSTD_REACTOR_UNSUPPORTED = -10002 };
 typedef struct ZLoop ZLoop;
 typedef struct ZTimer ZTimer;
 typedef struct ZWait ZWait;
 typedef struct { void *handle; int32_t code; uint16_t port; } ZOpen;
+
+ZOpen zstd_waker_open(ZLoop *loop) { (void)loop; return (ZOpen){NULL, ZSTD_REACTOR_UNSUPPORTED, 0}; }
+uint64_t zstd_waker_id(const void *waker) { (void)waker; return 0; }
+int32_t zstd_waker_send(uint64_t id) { (void)id; return ZSTD_REACTOR_UNSUPPORTED; }
+int32_t zstd_waker_take(void *waker) { (void)waker; return 0; }
+void zstd_waker_close(void *waker) { (void)waker; }
+ZOpen zstd_signal_open(ZLoop *loop) { (void)loop; return (ZOpen){NULL, ZSTD_REACTOR_UNSUPPORTED, 0}; }
+int32_t zstd_signal_status(const void *shutdown) { (void)shutdown; return 0; }
+void zstd_signal_close(void *shutdown) { (void)shutdown; }
 
 struct ZTimer {
     ZTimer *next;

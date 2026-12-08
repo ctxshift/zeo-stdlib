@@ -1,0 +1,89 @@
+use std;
+use reactor;
+
+const SIGNAL_UNSUPPORTED: i32 = -10002;
+
+const SHUTDOWN_INTERRUPT: i32 = 1;
+
+const SHUTDOWN_TERMINATE: i32 = 2;
+
+repr(C) struct NativeOpen {
+    pub handle: RawPointer,
+    pub code: i32,
+    pub port: u16,
+}
+
+extern C fn zstd_signal_open(loop: RawPointer) -> NativeOpen;
+
+extern C fn zstd_signal_status(handle: RawPointer) -> i32;
+
+extern C fn zstd_signal_close(handle: RawPointer) -> void;
+
+pub derive(Eq) enum ErrorKind { Unsupported, Native }
+
+pub struct SignalError {
+    pub kind: ErrorKind,
+    pub native_code: i32,
+}
+
+pub derive(Eq) enum ShutdownSignal { Interrupt, Terminate }
+
+pub resource struct Shutdown<'a> {
+    native: RawPointer,
+    loop: Lease<'a>,
+}
+
+pub fn listen_shutdown<'a>(loop: &'a reactor.Loop) -> Result<Shutdown<'a>, SignalError> {
+    var result: NativeOpen;
+    unsafe {
+        result = zstd_signal_open(reactor.native(loop));
+    }
+    if result.code == SIGNAL_UNSUPPORTED {
+        return Result.Err(SignalError { kind: ErrorKind.Unsupported, native_code: 0 });
+    }
+    if result.code != 0 {
+        return Result.Err(SignalError { kind: ErrorKind.Native, native_code: result.code });
+    }
+    return Result.Ok(Shutdown { native: result.handle, loop: std.mem.lease(loop) });
+}
+
+impl<'a> Shutdown<'a> {
+    pub fn received(self: &Self) -> Option<ShutdownSignal> {
+        var event: i32;
+        unsafe {
+            event = zstd_signal_status((*self).native);
+        }
+        if event == SHUTDOWN_INTERRUPT {
+            return Option.Some(ShutdownSignal.Interrupt);
+        }
+        if event == SHUTDOWN_TERMINATE {
+            return Option.Some(ShutdownSignal.Terminate);
+        }
+        return Option.None();
+    }
+
+    pub fn close(shutdown: Self) -> void {
+        // SAFETY: the adapter closes all watchers before releasing the loop lease.
+        unsafe {
+            zstd_signal_close(shutdown.native);
+            std.ownership.assume_released(move shutdown);
+        }
+    }
+}
+
+pub async fn cancel_on_shutdown(
+    listener: &Shutdown,
+    source: &CancelSource,
+    stop: CancelToken,
+) -> Option<ShutdownSignal> {
+    while !std.cancel.requested(stop) {
+        match (*listener).received() {
+            Option.Some(event) => {
+                std.cancel.request(source);
+                return Option.Some(event);
+            }
+            Option.None => { await std.task.suspend(); }
+        }
+    }
+    return Option.None();
+}

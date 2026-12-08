@@ -1,0 +1,160 @@
+use std;
+use intrinsic;
+use std.reactor;
+use std.signal;
+
+const WORKER_DELAY_MS: u64 = 40;
+
+const EVENT_WAIT_MS: u64 = 2000;
+
+const SIGNAL_WAIT_TURNS: usize = 3;
+
+fn wake_after_delay(sender: reactor.WakeSender) -> bool {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        intrinsic.time.sleep_ms(WORKER_DELAY_MS);
+        return match sender.wake() {
+            Result.Ok => true,
+            Result.Err(_) => false,
+        };
+    } else {
+        return false;
+    }
+}
+
+fn wake_up_loop(loop: &reactor.Loop) -> i32 {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        var waker = match reactor.waker(loop) {
+            Result.Ok(value) => move value,
+            Result.Err(_) => { return 1; }
+        };
+        const sender = waker.sender();
+        const transferred = sender;
+        const worker = intrinsic.sync.spawn(closure[move transferred] wake_after_delay);
+        const waited = match reactor.wait(loop, EVENT_WAIT_MS) {
+            Result.Ok => waker.take_pending(),
+            Result.Err(_) => false,
+        };
+        const sent = intrinsic.sync.join(move worker);
+        const cleared = !waker.take_pending();
+        const polled = match sender.wake() {
+            Result.Ok => match reactor.wait(loop, 0) {
+                Result.Ok => waker.take_pending(),
+                Result.Err(_) => false,
+            },
+            Result.Err(_) => false,
+        };
+        reactor.Waker.close(move waker);
+        if !waited || !sent || !cleared || !polled {
+            return 2;
+        }
+        return match sender.wake() {
+            Result.Ok => 3,
+            Result.Err(problem) => if problem.kind == reactor.WakeErrorKind.Closed {
+                0
+            } else {
+                4
+            },
+        };
+    } else {
+        return 1;
+    }
+}
+
+fn signal_cancels(loop: &reactor.Loop, expected: signal.ShutdownSignal) -> i32 {
+    const listener = match signal.listen_shutdown(loop) {
+        Result.Ok(value) => move value,
+        Result.Err(_) => { return 5; }
+    };
+    defer signal.Shutdown.close(move listener);
+    const shutdown = std.cancel.source();
+    const stop = std.cancel.source();
+    const pending: Task<signal.cancel_on_shutdown> = std.task.create(&listener, &shutdown, std.cancel.token(&stop));
+    var storage = std.task.storage_for(&pending);
+    const running = std.task.start(&mut storage, move pending);
+    _ = std.console.println("signal ready");
+    for turn in 0..SIGNAL_WAIT_TURNS {
+        if std.task.poll(&running) {
+            break;
+        }
+        match reactor.wait(loop, EVENT_WAIT_MS) {
+            Result.Ok => {
+            }
+            Result.Err(_) => { break; }
+        }
+    }
+    std.cancel.request(&stop);
+    const result = std.task.run(move running);
+    return match result {
+        Option.Some(received) => if received == expected && std.cancel.requested(std.cancel.token(&shutdown)) {
+            0
+        } else {
+            6
+        },
+        Option.None => 7,
+    };
+}
+
+fn verify_host(loop: &reactor.Loop) -> i32 {
+    var backing: [u8; 24] = [0; 24];
+    var target = std.mem.slice_mut_from_array(&mut backing);
+    match std.process.argument_slice(1, &mut target) {
+        Result.Ok(mode) => {
+            match mode {
+                Option.Some(value) => {
+                    if std.text.equals(value, "interrupt") {
+                        return signal_cancels(loop, signal.ShutdownSignal.Interrupt);
+                    }
+                    if std.text.equals(value, "terminate") {
+                        return signal_cancels(loop, signal.ShutdownSignal.Terminate);
+                    }
+                    return 8;
+                }
+                Option.None => { return wake_up_loop(loop); }
+            }
+        }
+        Result.Err(_) => { return 9; }
+    }
+}
+
+fn verify_wasi(loop: &reactor.Loop) -> i32 {
+    match reactor.waker(loop) {
+        Result.Ok(waker) => {
+            reactor.Waker.close(move waker);
+            return 10;
+        }
+        Result.Err(error) => {
+            if error.kind != reactor.WakeErrorKind.Unsupported {
+                return 11;
+            }
+        }
+    }
+    match signal.listen_shutdown(loop) {
+        Result.Ok(shutdown) => {
+            signal.Shutdown.close(move shutdown);
+            return 12;
+        }
+        Result.Err(error) => {
+            if error.kind != signal.ErrorKind.Unsupported {
+                return 13;
+            }
+        }
+    }
+    return 0;
+}
+
+fn main() -> i32 {
+    const loop = match reactor.open() {
+        Result.Ok(value) => move value,
+        Result.Err(_) => { return 14; }
+    };
+    var code: i32;
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        code = verify_host(&loop);
+    } else {
+        code = verify_wasi(&loop);
+    }
+    match reactor.close(move loop) {
+        Result.Ok => { return code; }
+        Result.Err(_) => { return 15; }
+    }
+}

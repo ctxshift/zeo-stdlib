@@ -1,0 +1,93 @@
+use std;
+
+const WAKE_UNSUPPORTED: i32 = -10002;
+
+const WAKE_CLOSED: i32 = -10003;
+
+extern C fn zstd_waker_open(loop: RawPointer) -> NativeOpen;
+
+extern C fn zstd_waker_id(handle: RawPointer) -> u64;
+
+extern C fn zstd_waker_send(id: u64) -> i32;
+
+extern C fn zstd_waker_take(handle: RawPointer) -> i32;
+
+extern C fn zstd_waker_close(handle: RawPointer) -> void;
+
+pub derive(Eq) enum WakeErrorKind {
+    Unsupported,
+    Closed,
+    Native,
+}
+
+pub struct WakeError {
+    pub kind: WakeErrorKind,
+    pub native_code: i32,
+}
+
+pub resource struct Waker<'a> {
+    native: RawPointer,
+    loop: Lease<'a>,
+}
+
+pub struct WakeSender {
+    id: u64,
+}
+
+fn wake_error(code: i32) -> WakeError {
+    if code == WAKE_UNSUPPORTED {
+        return WakeError { kind: WakeErrorKind.Unsupported, native_code: 0 };
+    }
+    if code == WAKE_CLOSED {
+        return WakeError { kind: WakeErrorKind.Closed, native_code: 0 };
+    }
+    return WakeError { kind: WakeErrorKind.Native, native_code: code };
+}
+
+pub fn waker<'a>(loop: &'a Loop) -> Result<Waker<'a>, WakeError> {
+    var result: NativeOpen;
+    unsafe {
+        result = zstd_waker_open(native(loop));
+    }
+    if result.code != 0 {
+        return Result.Err(wake_error(result.code));
+    }
+    return Result.Ok(Waker { native: result.handle, loop: std.mem.lease(loop) });
+}
+
+impl WakeSender {
+    pub fn wake(self: Self) -> Result<void,
+    WakeError> {
+        var code: i32;
+        // SAFETY: the adapter protects the sender lookup and native wake against close.
+        unsafe {
+            code = zstd_waker_send(self.id);
+        }
+        if code != 0 {
+            return Result.Err(wake_error(code));
+        }
+        return Result.Ok();
+    }
+}
+
+impl<'a> Waker<'a> {
+    pub fn sender(self: &Self) -> WakeSender {
+        unsafe {
+            return WakeSender { id: zstd_waker_id((*self).native) };
+        }
+    }
+
+    pub fn take_pending(self: &mut Self) -> bool {
+        unsafe {
+            return zstd_waker_take((*self).native) != 0;
+        }
+    }
+
+    pub fn close(waker: Self) -> void {
+        // SAFETY: the owned watcher is unregistered and closed before releasing the loop lease.
+        unsafe {
+            zstd_waker_close(waker.native);
+            std.ownership.assume_released(move waker);
+        }
+    }
+}

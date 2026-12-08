@@ -4,6 +4,7 @@
 #include "uv.h"
 #include <errno.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,7 +25,7 @@
 #pragma comment(lib, "ole32.lib")
 #endif
 
-enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000, ZSTD_INVALID = -10001 };
+enum { ZSTD_PENDING = 1, ZSTD_CANCELLED = -10000, ZSTD_INVALID = -10001, ZSTD_WAKE_CLOSED = -10003 };
 typedef struct ZLoop ZLoop;
 typedef struct ZSocket ZSocket;
 typedef struct ZTimer ZTimer;
@@ -36,9 +37,30 @@ struct ZLoop {
     size_t sockets;
     size_t timers;
     size_t dns_requests;
+    size_t wakers;
+    size_t shutdowns;
     int wake_closed;
     int closing;
+    int closed;
 };
+
+typedef struct ZWaker {
+    uv_async_t async;
+    ZLoop *loop;
+    struct ZWaker *next;
+    uint64_t id;
+    int pending;
+    int closed;
+} ZWaker;
+
+enum { SHUTDOWN_INTERRUPT = 1, SHUTDOWN_TERMINATE = 2 };
+typedef struct {
+    uv_signal_t signals[2];
+    ZLoop *loop;
+    size_t initialized;
+    size_t closed;
+    int received;
+} ZShutdown;
 struct ZTimer {
     uv_timer_t timer;
     ZLoop *loop;
@@ -120,6 +142,47 @@ static void on_timer_close(uv_handle_t *handle) {
     timer->closed = 1;
 }
 
+static void release_closed_loop(ZLoop *loop) {
+    if (loop->closed && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0 &&
+        loop->wakers == 0 && loop->shutdowns == 0) free(loop);
+}
+
+static uv_once_t wakers_once = UV_ONCE_INIT;
+static uv_mutex_t wakers_mutex;
+static int wakers_init_status;
+static uint64_t next_waker_id = 1;
+static ZWaker *wakers;
+
+static void init_wakers(void) { wakers_init_status = uv_mutex_init(&wakers_mutex); }
+static void on_async_wake(uv_async_t *async) { ((ZWaker *)async->data)->pending = 1; }
+static void on_async_close(uv_handle_t *handle) { ((ZWaker *)handle->data)->closed = 1; }
+
+static void stop_waker(ZWaker *waker) {
+    uv_mutex_lock(&wakers_mutex);
+    ZWaker **slot = &wakers;
+    while (*slot && *slot != waker) slot = &(*slot)->next;
+    if (*slot) *slot = waker->next;
+    uv_mutex_unlock(&wakers_mutex);
+    uv_close((uv_handle_t *)&waker->async, on_async_close);
+}
+
+static void on_shutdown(uv_signal_t *handle, int signal_number) {
+    ZShutdown *shutdown = handle->data;
+    if (shutdown->received == 0) {
+        shutdown->received = signal_number == SIGINT ? SHUTDOWN_INTERRUPT : SHUTDOWN_TERMINATE;
+    }
+}
+
+static void on_shutdown_close(uv_handle_t *handle) { ((ZShutdown *)handle->data)->closed++; }
+
+static void stop_shutdown(ZShutdown *shutdown) {
+    for (size_t i = 0; i < shutdown->initialized; ++i) {
+        uv_handle_t *handle = (uv_handle_t *)&shutdown->signals[i];
+        if (!uv_is_closing(handle)) uv_close(handle, on_shutdown_close);
+    }
+    while (shutdown->closed < shutdown->initialized) uv_run(&shutdown->loop->uv, UV_RUN_ONCE);
+}
+
 ZOpen zstd_loop_open(void) {
     ZLoop *loop = calloc(1, sizeof(*loop));
     if (!loop) return (ZOpen){NULL, ENOMEM, 0};
@@ -154,6 +217,10 @@ static void close_loop_handle(uv_handle_t *handle, void *unused) {
         uv_close(handle, on_timer_close);
     else if (handle->type == UV_UDP)
         uv_close(handle, on_udp_close);
+    else if (handle->type == UV_ASYNC)
+        stop_waker(handle->data);
+    else if (handle->type == UV_SIGNAL)
+        uv_close(handle, on_shutdown_close);
     else
         uv_close(handle, on_socket_close);
 }
@@ -164,8 +231,99 @@ int32_t zstd_loop_close(ZLoop *loop) {
     uv_walk(&loop->uv, close_loop_handle, NULL);
     while (uv_loop_alive(&loop->uv)) uv_run(&loop->uv, UV_RUN_ONCE);
     int code = uv_loop_close(&loop->uv);
-    if (code == 0 && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0) free(loop);
+    if (code == 0) {
+        loop->closed = 1;
+        release_closed_loop(loop);
+    }
     return code;
+}
+
+ZOpen zstd_waker_open(ZLoop *loop) {
+    if (loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    uv_once(&wakers_once, init_wakers);
+    if (wakers_init_status != 0) return (ZOpen){NULL, wakers_init_status, 0};
+    ZWaker *waker = calloc(1, sizeof(*waker));
+    if (!waker) return (ZOpen){NULL, UV_ENOMEM, 0};
+    uv_mutex_lock(&wakers_mutex);
+    if (next_waker_id != 0) waker->id = next_waker_id++;
+    uv_mutex_unlock(&wakers_mutex);
+    if (waker->id == 0) { free(waker); return (ZOpen){NULL, UV_ENOSPC, 0}; }
+    int code = uv_async_init(&loop->uv, &waker->async, on_async_wake);
+    if (code != 0) { free(waker); return (ZOpen){NULL, code, 0}; }
+    waker->loop = loop;
+    waker->async.data = waker;
+    uv_mutex_lock(&wakers_mutex);
+    waker->next = wakers;
+    wakers = waker;
+    uv_mutex_unlock(&wakers_mutex);
+    loop->wakers++;
+    return (ZOpen){waker, 0, 0};
+}
+
+uint64_t zstd_waker_id(const ZWaker *waker) { return waker->id; }
+
+int32_t zstd_waker_send(uint64_t id) {
+    uv_once(&wakers_once, init_wakers);
+    if (wakers_init_status != 0) return wakers_init_status;
+    uv_mutex_lock(&wakers_mutex);
+    ZWaker *waker = wakers;
+    while (waker && waker->id != id) waker = waker->next;
+    int code = waker ? uv_async_send(&waker->async) : ZSTD_WAKE_CLOSED;
+    uv_mutex_unlock(&wakers_mutex);
+    return code;
+}
+
+int32_t zstd_waker_take(ZWaker *waker) {
+    int pending = waker->pending;
+    waker->pending = 0;
+    return pending;
+}
+
+void zstd_waker_close(ZWaker *waker) {
+    ZLoop *loop = waker->loop;
+    if (!uv_is_closing((uv_handle_t *)&waker->async)) stop_waker(waker);
+    while (!waker->closed) uv_run(&loop->uv, UV_RUN_ONCE);
+    free(waker);
+    loop->wakers--;
+    release_closed_loop(loop);
+}
+
+ZOpen zstd_signal_open(ZLoop *loop) {
+    if (loop->closing) return (ZOpen){NULL, UV_ECANCELED, 0};
+    ZShutdown *shutdown = calloc(1, sizeof(*shutdown));
+    if (!shutdown) return (ZOpen){NULL, UV_ENOMEM, 0};
+    shutdown->loop = loop;
+#ifdef _WIN32
+    const int watched[] = {SIGINT};
+#else
+    const int watched[] = {SIGINT, SIGTERM};
+#endif
+    for (size_t i = 0; i < sizeof(watched) / sizeof(watched[0]); ++i) {
+        uv_signal_t *handle = &shutdown->signals[i];
+        int code = uv_signal_init(&loop->uv, handle);
+        if (code == 0) {
+            shutdown->initialized++;
+            handle->data = shutdown;
+            code = uv_signal_start(handle, on_shutdown, watched[i]);
+        }
+        if (code != 0) {
+            stop_shutdown(shutdown);
+            free(shutdown);
+            return (ZOpen){NULL, code, 0};
+        }
+    }
+    loop->shutdowns++;
+    return (ZOpen){shutdown, 0, 0};
+}
+
+int32_t zstd_signal_status(const ZShutdown *shutdown) { return shutdown->received; }
+
+void zstd_signal_close(ZShutdown *shutdown) {
+    ZLoop *loop = shutdown->loop;
+    stop_shutdown(shutdown);
+    free(shutdown);
+    loop->shutdowns--;
+    release_closed_loop(loop);
 }
 
 static void on_sleep(uv_timer_t *handle) {
@@ -211,7 +369,7 @@ int32_t zstd_timer_release(ZTimer *timer) {
     ZLoop *loop = timer->loop;
     loop->timers--;
     free(timer);
-    if (loop->closing && loop->timers == 0 && loop->sockets == 0 && loop->dns_requests == 0) free(loop);
+    release_closed_loop(loop);
     return 0;
 }
 
@@ -398,7 +556,7 @@ int32_t zstd_tcp_close(ZSocket *socket) {
     }
     loop->sockets--;
     free(socket);
-    if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0) free(loop);
+    release_closed_loop(loop);
     return 0;
 }
 
@@ -539,8 +697,7 @@ int32_t zstd_udp_close(ZUdp *socket) {
     }
     loop->sockets--;
     free(socket);
-    if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0)
-        free(loop);
+    release_closed_loop(loop);
     return 0;
 }
 
@@ -606,7 +763,6 @@ int32_t zstd_dns_release(ZDns *dns) {
     ZLoop *loop = dns->loop;
     loop->dns_requests--;
     free(dns);
-    if (loop->closing && loop->sockets == 0 && loop->timers == 0 && loop->dns_requests == 0)
-        free(loop);
+    release_closed_loop(loop);
     return 0;
 }
