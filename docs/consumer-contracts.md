@@ -178,6 +178,18 @@ Package consumers test missing files, invalid paths, partial and exact reads,
 size limits, close failure reporting, and explicit cleanup on both hosts.
 
 `std.file.metadata(path)` reports byte size and file, directory, or other kind.
+`File.metadata()` queries the open handle. Flush pending writes before
+querying their size. `File.set_len` flushes pending writes, preserves the
+file position, and truncates or zero-extends the file to the requested size.
+`create_directory_all` creates missing ancestors and accepts existing
+directories. A file in the middle of the path is an error.
+
+`std.file.map_read(path)` owns a native read-only file mapping. Its `len()`
+is zero for an empty file. Dereferencing `address()` requires unsafe access
+and a guarantee that the backing file stays stable and the mapping stays
+live. `unmap_read` releases the mapping or returns its owner on failure so
+the caller can retry. On WASI, `map_read` returns `Unsupported`.
+
 `create_directory`, `remove_directory`, `remove_file`, and `rename` perform one
 filesystem operation and return a typed native error on failure. `open_directory`
 returns an owned directory listing; `next_entry` copies one UTF-8 name into a

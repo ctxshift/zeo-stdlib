@@ -13,6 +13,66 @@ fn close_ignoring_error(file: std.file.File) -> void {
     }
 }
 
+fn resize_fixture(path: Text) -> Result<bool, std.file.FileError> {
+    var file = try std.file.open(path, std.file.Mode.Write);
+    defer close_ignoring_error(move file);
+    try std.file.write_all(&mut file, b"abcdef");
+    try file.set_len(4);
+    const shortened = try file.metadata();
+    if shortened.kind != std.file.EntryKind.File || shortened.size != 4 {
+        return Result.Ok(false);
+    }
+    const position = try std.file.seek(&mut file, 0, std.file.SeekFrom.Current);
+    if position != 6 {
+        return Result.Ok(false);
+    }
+    try file.set_len(6);
+    const extended = try file.metadata();
+    return Result.Ok(extended.size == 6);
+}
+
+fn mapping_matches(path: Text, expected: Slice) -> bool {
+    match std.file.map_read(path) {
+        Result.Err(_) => { return false; }
+        Result.Ok(mapping) => {
+            var matches = false;
+            if mapping.len() == std.mem.len(expected) {
+                const address = mapping.address();
+                const length = mapping.len();
+                // SAFETY: this test controls the backing file and keeps the mapping live.
+                unsafe {
+                    const actual = std.mem.slice_from_raw(std.mem.lease(&mapping), address, length);
+                    matches = std.bytes.equal(actual, expected);
+                }
+            }
+            match std.file.unmap_read(move mapping) {
+                Result.Ok => { return matches; }
+                Result.Err(failure) => {
+                    std.ownership.leak(move failure.mapping);
+                    return false;
+                }
+            }
+        }
+    }
+}
+
+test "open file metadata, resize, and read-only mapping" {
+    const path = "zeo-file-resize-fixture.bin";
+    defer {
+        _ = std.file.remove_file(path);
+    }
+    match resize_fixture(path) {
+        Result.Ok(passed) => { try std.testing.expect(passed); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+    try std.testing.expect(mapping_matches(path, b"abcd\x00\x00"));
+    match std.file.open(path, std.file.Mode.Write) {
+        Result.Ok(file) => { close_ignoring_error(move file); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+    try std.testing.expect(mapping_matches(path, b""));
+}
+
 fn write_open(input: std.file.File) -> i32 {
     var file = move input;
     var result: i32 = 0;

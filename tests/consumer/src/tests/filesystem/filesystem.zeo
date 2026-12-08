@@ -186,3 +186,41 @@ test "filesystem rejects invalid and missing paths" {
 test "filesystem manages directories and files" {
     try std.testing.expect(check_directory() == 0);
 }
+
+fn recursive_directories() -> Result<bool, std.file.FileError> {
+    const parent = "zeo-fs-tree-fixture";
+    const middle = "zeo-fs-tree-fixture/middle";
+    const leaf = "zeo-fs-tree-fixture/middle/leaf";
+    const file_path = "zeo-fs-tree-fixture/middle/leaf/file";
+    defer {
+        _ = std.file.remove_directory(parent);
+    }
+    defer {
+        _ = std.file.remove_directory(middle);
+    }
+    defer {
+        _ = std.file.remove_directory(leaf);
+    }
+    defer {
+        _ = std.file.remove_file(file_path);
+    }
+    try std.file.create_directory_all("zeo-fs-tree-fixture//middle/leaf/");
+    try std.file.create_directory_all(leaf);
+    const info = try std.file.metadata(leaf);
+    if info.kind != std.file.EntryKind.Directory {
+        return Result.Ok(false);
+    }
+    const file = try std.file.open(file_path, std.file.Mode.Write);
+    try std.file.close(move file);
+    return match std.file.create_directory_all("zeo-fs-tree-fixture/middle/leaf/file/child") {
+        Result.Err(_) => Result.Ok(true),
+        Result.Ok => Result.Ok(false),
+    };
+}
+
+test "recursive directory creation tolerates existing directories" {
+    match recursive_directories() {
+        Result.Ok(passed) => { try std.testing.expect(passed); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+}

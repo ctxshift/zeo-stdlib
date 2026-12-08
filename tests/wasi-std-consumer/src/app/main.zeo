@@ -159,6 +159,39 @@ test "preopened file supports write and bounded whole read" {
     try std.testing.expect(preopened_file_writes());
 }
 
+fn preopened_file_resize() -> Result<bool, std.file.FileError> {
+    try std.file.create_directory_all("/fixture/deep/one/two");
+    const path = "/fixture/deep/one/two/resize.bin";
+    var file = try std.file.open(path, std.file.Mode.Write);
+    defer {
+        _ = std.file.close(move file);
+    }
+    try std.file.write_all(&mut file, b"abcdef");
+    try file.set_len(4);
+    const info = try file.metadata();
+    return Result.Ok(info.size == 4 && info.kind == std.file.EntryKind.File);
+}
+
+test "preopened handle metadata and resizing" {
+    match preopened_file_resize() {
+        Result.Ok(passed) => { try std.testing.expect(passed); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+    match std.file.map_read("/fixture/deep/one/two/resize.bin") {
+        Result.Ok(mapping) => {
+            std.ownership.leak(move mapping);
+            try std.testing.expect(false);
+        }
+        Result.Err(error) => {
+            match error.kind {
+                std.file.ErrorKind.Unsupported => {
+                }
+                _ => { try std.testing.expect(false); }
+            }
+        }
+    }
+}
+
 async fn streamed_file_write() -> bool {
     match std.file.open_stream("/input/stream.txt", std.file.Mode.Write) {
         Result.Err(_) => { return false; }

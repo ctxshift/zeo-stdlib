@@ -62,6 +62,13 @@ def main() -> None:
             )
             assert "1 passed; 0 failed" in opened.stdout, opened.stdout
 
+        resized = run(
+            zeo, "test", "package.toml", "--target", "app", "--locked",
+            "--filter", "preopened handle metadata and resizing", "--profile", "iteration",
+            "--allow-dir", f"{temporary}::/fixture/deep",
+        )
+        assert "1 passed; 0 failed" in resized.stdout, resized.stdout
+
     denied = run(
         zeo, "test", "package.toml", "--target", "app", "--locked",
         "--filter", "environment grant", "--profile", "iteration", success=False,

@@ -6,15 +6,23 @@
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
+#include <io.h>
+#include <sys/stat.h>
 #include <windows.h>
 #include <wchar.h>
 #else
+#include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
+#ifndef __wasi__
+#include <sys/mman.h>
+#endif
 #endif
 
 typedef struct { FILE *handle; int32_t code; } NativeOpen;
 typedef struct { uintptr_t count; int32_t code; int32_t eof; } NativeIo;
 typedef struct { int64_t position; int32_t code; } NativePosition;
+typedef struct { uint64_t size; int32_t kind; int32_t code; } NativeStat;
 
 NativeOpen zstd_file_open(uint8_t *path, uintptr_t length, int32_t mode) {
     if (length == 0 || memchr(path, 0, (size_t)length) || mode < 0 || mode > 3)
@@ -85,7 +93,80 @@ int32_t zstd_file_flush(FILE *file) {
     return fflush(file) == 0 ? 0 : (errno ? errno : EIO);
 }
 
+NativeStat zstd_file_stat(FILE *file) {
+    errno = 0;
+#ifdef _WIN32
+    struct _stat64 info;
+    if (_fstat64(_fileno(file), &info) != 0) return (NativeStat){0, 0, errno ? errno : EIO};
+    int mode = info.st_mode & _S_IFMT;
+    int kind = mode == _S_IFREG ? 1 : mode == _S_IFDIR ? 2 : 3;
+#else
+    struct stat info;
+    if (fstat(fileno(file), &info) != 0) return (NativeStat){0, 0, errno ? errno : EIO};
+    int kind = S_ISREG(info.st_mode) ? 1 : S_ISDIR(info.st_mode) ? 2 : 3;
+#endif
+    return (NativeStat){(uint64_t)info.st_size, kind, 0};
+}
+
+int32_t zstd_file_set_len(FILE *file, int64_t length) {
+    if (length < 0) return EINVAL;
+    int32_t flushed = zstd_file_flush(file);
+    if (flushed != 0) return flushed;
+#ifdef _WIN32
+    int32_t code = _chsize_s(_fileno(file), length);
+    if (code != 0) return code;
+#else
+    if (ftruncate(fileno(file), (off_t)length) != 0) return errno ? errno : EIO;
+#endif
+    clearerr(file);
+    return 0;
+}
+
 int32_t zstd_file_close(FILE *file) {
     errno = 0;
     return fclose(file) == 0 ? 0 : (errno ? errno : EIO);
 }
+
+#ifndef __wasi__
+typedef struct { void *address; uintptr_t size; int32_t code; } NativeReadMap;
+
+static NativeReadMap map_open_file(FILE *file) {
+    static const uint8_t empty = 0;
+    NativeStat info = zstd_file_stat(file);
+    if (info.code != 0) return (NativeReadMap){NULL, 0, info.code};
+    if (info.kind != 1) return (NativeReadMap){NULL, 0, EINVAL};
+    if (info.size > SIZE_MAX) return (NativeReadMap){NULL, 0, EOVERFLOW};
+    if (info.size == 0) return (NativeReadMap){(void *)&empty, 0, 0};
+    size_t size = (size_t)info.size;
+#ifdef _WIN32
+    HANDLE file_handle = (HANDLE)_get_osfhandle(_fileno(file));
+    HANDLE mapping = CreateFileMappingW(file_handle, NULL, PAGE_READONLY, 0, 0, NULL);
+    if (!mapping) return (NativeReadMap){NULL, 0, (int32_t)GetLastError()};
+    void *view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, size);
+    int32_t code = view ? 0 : (int32_t)GetLastError();
+    CloseHandle(mapping);
+    if (!view) return (NativeReadMap){NULL, 0, code};
+#else
+    void *view = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(file), 0);
+    if (view == MAP_FAILED) return (NativeReadMap){NULL, 0, errno ? errno : EIO};
+#endif
+    return (NativeReadMap){view, size, 0};
+}
+
+NativeReadMap zstd_file_map_read(uint8_t *path, uintptr_t length) {
+    NativeOpen opened = zstd_file_open(path, length, 0);
+    if (opened.code != 0) return (NativeReadMap){NULL, 0, opened.code};
+    NativeReadMap mapping = map_open_file(opened.handle);
+    fclose(opened.handle);
+    return mapping;
+}
+
+int32_t zstd_file_unmap_read(void *address, uintptr_t size) {
+    if (size == 0) return 0;
+#ifdef _WIN32
+    return UnmapViewOfFile(address) ? 0 : (int32_t)GetLastError();
+#else
+    return munmap(address, size) == 0 ? 0 : (errno ? errno : EIO);
+#endif
+}
+#endif

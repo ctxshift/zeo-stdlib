@@ -1,4 +1,5 @@
 use std;
+use core.ascii;
 
 // Size of the fixed stack path buffer, including the terminator.
 // Changes affect stack use and the 4095-byte UTF-8 path limit.
@@ -7,6 +8,8 @@ const PATH_CAPACITY: usize = 4096;
 // The documented write_some limit in bytes per call.
 // Changes affect both single-call transfers and write_all chunking.
 const WRITE_CHUNK_CAPACITY: usize = 4096;
+
+const MAX_FILE_LENGTH: u64 = 0x7fff_ffff_ffff_ffff;
 
 repr(C) struct NativeOpen {
     pub handle: RawPointer,
@@ -41,11 +44,25 @@ extern C fn zstd_file_flush(handle: RawPointer) -> i32;
 
 extern C fn zstd_file_close(handle: RawPointer) -> i32;
 
+extern C fn zstd_file_set_len(handle: RawPointer, length: i64) -> i32;
+
 repr(C) struct NativeStat {
     pub size: u64,
     pub kind: i32,
     pub code: i32,
 }
+
+repr(C) struct NativeReadMap {
+    pub address: RawPointer,
+    pub size: usize,
+    pub code: i32,
+}
+
+extern C fn zstd_file_stat(handle: RawPointer) -> NativeStat;
+
+extern C fn zstd_file_map_read(path: RawPointer, length: usize) -> NativeReadMap;
+
+extern C fn zstd_file_unmap_read(address: RawPointer, length: usize) -> i32;
 
 repr(C) struct NativeDirectoryOpen {
     pub handle: RawPointer,
@@ -101,6 +118,7 @@ pub enum ErrorKind {
     InvalidText,
     InsufficientCapacity,
     UnsupportedMode,
+    Unsupported,
     Native,
     Cancelled,
     UnexpectedEof,
@@ -124,11 +142,21 @@ pub resource struct File {
     native: RawPointer,
 }
 
+pub resource struct ReadMapping {
+    address: RawPointer,
+    length: usize,
+}
+
+pub struct UnmapError {
+    pub mapping: ReadMapping,
+    pub error: FileError,
+}
+
 pub resource struct Directory {
     native: RawPointer,
 }
 
-pub enum EntryKind {
+pub derive(Eq) enum EntryKind {
     File,
     Directory,
     Other,
@@ -173,20 +201,52 @@ fn entry_kind(code: i32) -> EntryKind {
     return EntryKind.Other;
 }
 
-pub fn metadata(path: Text) -> Result<Metadata, FileError> {
-    const source = try path_view(path);
-    var result = NativeStat { size: 0, kind: 0, code: 0 };
-    unsafe {
-        result = zstd_fs_stat(std.mem.raw_slice(source), std.mem.len(source));
-    }
+fn decode_metadata(result: NativeStat) -> Result<Metadata, FileError> {
     if result.code != 0 {
         return Result.Err(error(ErrorKind.Native, result.code, 0));
     }
     return Result.Ok(Metadata { size: result.size, kind: entry_kind(result.kind) });
 }
 
-pub fn create_directory(path: Text) -> Result<void, FileError> {
-    const source = try path_view(path);
+fn metadata_view(source: Slice) -> Result<Metadata, FileError> {
+    var result: NativeStat;
+    unsafe {
+        result = zstd_fs_stat(std.mem.raw_slice(source), std.mem.len(source));
+    }
+    return decode_metadata(result);
+}
+
+pub fn metadata(path: Text) -> Result<Metadata, FileError> {
+    return metadata_view(try path_view(path));
+}
+
+impl File {
+    pub fn metadata(self: &Self) -> Result<Metadata,
+    FileError> {
+        var result: NativeStat;
+        unsafe {
+            result = zstd_file_stat((*self).native);
+        }
+        return decode_metadata(result);
+    }
+
+    pub fn set_len(self: &mut Self, length: u64) -> Result<void,
+    FileError> {
+        if length > MAX_FILE_LENGTH {
+            return Result.Err(error(ErrorKind.TooLarge, 0, 0));
+        }
+        var code: i32;
+        unsafe {
+            code = zstd_file_set_len((*self).native, std.num.assert_exact(i64, length));
+        }
+        if code != 0 {
+            return Result.Err(error(ErrorKind.Native, code, 0));
+        }
+        return Result.Ok();
+    }
+}
+
+fn create_directory_view(source: Slice) -> Result<void, FileError> {
     var code: i32 = 0;
     unsafe {
         code = zstd_fs_create_directory(std.mem.raw_slice(source), std.mem.len(source));
@@ -195,6 +255,165 @@ pub fn create_directory(path: Text) -> Result<void, FileError> {
         return Result.Err(error(ErrorKind.Native, code, 0));
     }
     return Result.Ok();
+}
+
+pub fn create_directory(path: Text) -> Result<void, FileError> {
+    return create_directory_view(try path_view(path));
+}
+
+fn directory_separator(byte: u8) -> bool {
+    return byte == b'/' || (std.comptime.is_windows() && byte == b'\\');
+}
+
+fn skip_separators(path: Slice, start: usize) -> usize {
+    var at = start;
+    while at < std.mem.len(path) && directory_separator(path[at]) {
+        at = at + 1;
+    }
+    return at;
+}
+
+fn component_end(path: Slice, start: usize) -> usize {
+    var at = start;
+    while at < std.mem.len(path) && !directory_separator(path[at]) {
+        at = at + 1;
+    }
+    return at;
+}
+
+fn parent_end(path: Slice, end: usize, root: usize) -> usize {
+    var at = end;
+    while at > root && directory_separator(path[at - 1]) {
+        at = at - 1;
+    }
+    while at > root && !directory_separator(path[at - 1]) {
+        at = at - 1;
+    }
+    while at > root && directory_separator(path[at - 1]) {
+        at = at - 1;
+    }
+    return at;
+}
+
+fn path_components_start(path: Slice) -> usize {
+    const first = skip_separators(path, 0);
+    comptime if std.comptime.is_windows() {
+        if std.mem.len(path) >= 2 && path[1] == b':' {
+            return skip_separators(path, 2);
+        }
+        if first == 2 && first < std.mem.len(path) {
+            const name_end = component_end(path, first);
+            const next = skip_separators(path, name_end);
+            if name_end - first == 1 && (path[first] == b'?' || path[first] == b'.') {
+                const device_end = component_end(path, next);
+                const root = skip_separators(path, device_end);
+                if !ascii.equal_ignore_ascii_case(std.mem.subslice(path, next, device_end - next), b"UNC") {
+                    return root;
+                }
+                const share = skip_separators(path, component_end(path, root));
+                return skip_separators(path, component_end(path, share));
+            }
+            return skip_separators(path, component_end(path, next));
+        }
+    }
+    return first;
+}
+
+fn ensure_directory(path: Slice) -> Result<void, FileError> {
+    match create_directory_view(path) {
+        Result.Ok => { return Result.Ok(); }
+        Result.Err(failure) => {
+            match metadata_view(path) {
+                Result.Ok(info) => {
+                    if info.kind == EntryKind.Directory {
+                        return Result.Ok();
+                    }
+                }
+                Result.Err(_) => {
+                }
+            }
+            return Result.Err(failure);
+        }
+    }
+}
+
+pub fn create_directory_all(path: Text) -> Result<void, FileError> {
+    const source = try path_view(path);
+    const length = std.mem.len(source);
+    const initial_error = match ensure_directory(source) {
+        Result.Ok => { return Result.Ok(); }
+        Result.Err(failure) => failure,
+    };
+    const root = path_components_start(source);
+    if root == length {
+        return Result.Err(initial_error);
+    }
+    var at = root;
+    var parent = parent_end(source, length, root);
+    while parent > root {
+        match metadata_view(std.mem.subslice(source, 0, parent)) {
+            Result.Ok(info) => {
+                if info.kind != EntryKind.Directory {
+                    return Result.Err(initial_error);
+                }
+                at = skip_separators(source, parent);
+                break;
+            }
+            Result.Err(_) => { parent = parent_end(source, parent, root); }
+        }
+    }
+    while at < length {
+        const end = component_end(source, at);
+        try ensure_directory(std.mem.subslice(source, 0, end));
+        at = skip_separators(source, end);
+    }
+    return Result.Ok();
+}
+
+pub fn map_read(path: Text) -> Result<ReadMapping, FileError> {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        const source = try path_view(path);
+        var mapped: NativeReadMap;
+        unsafe {
+            mapped = zstd_file_map_read(std.mem.raw_slice(source), std.mem.len(source));
+        }
+        if mapped.code != 0 {
+            return Result.Err(error(ErrorKind.Native, mapped.code, 0));
+        }
+        return Result.Ok(ReadMapping { address: mapped.address, length: mapped.size });
+    } else {
+        return Result.Err(error(ErrorKind.Unsupported, 0, 0));
+    }
+}
+
+impl ReadMapping {
+    pub fn len(self: &Self) -> usize {
+        return (*self).length;
+    }
+
+    // Before dereferencing, ensure the mapping stays live and the file cannot change or truncate.
+    pub fn address(self: &Self) -> RawPointer {
+        return (*self).address;
+    }
+}
+
+pub fn unmap_read(mapping: ReadMapping) -> Result<void, UnmapError> {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        var code: i32;
+        unsafe {
+            code = zstd_file_unmap_read(mapping.address, mapping.length);
+        }
+        if code != 0 {
+            return Result.Err(UnmapError { mapping: move mapping, error: error(ErrorKind.Native, code, 0) });
+        }
+        // SAFETY: the native call released the full mapping owned by this value.
+        unsafe {
+            std.ownership.assume_released(move mapping);
+        }
+        return Result.Ok();
+    } else {
+        return Result.Err(UnmapError { mapping: move mapping, error: error(ErrorKind.Unsupported, 0, 0) });
+    }
 }
 
 pub fn remove_directory(path: Text) -> Result<void, FileError> {

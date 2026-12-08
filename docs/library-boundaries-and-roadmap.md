@@ -112,11 +112,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Scope:** Owned `Child` resource with explicit stdio configuration, `spawn`, `wait`, `try_wait`, `kill`, `status`/`id`, backed by `uv_process_t` on host and returning typed `Unsupported` on WASI 0.3.
 
 ### 4.4 Missing file-handle and Unix primitives
-- **`std.file`:**
-  - `File.metadata()` (`fstat`) / remaining-byte query on an open handle (manually C-shimmed as `typhon_file_remaining` in `typhon-zeo/src/port/guest_files.c`)—note the existing `file.metadata(path)` only works by path.
-  - `File.set_len(size)` (`ftruncate`, manually `extern C`-bound in `zeo-kernel/guest/src/wayland_demo/main.zeo`).
-  - `create_directory_all(path)` recursive directory helper.
-  - Cross-platform read-only file mapping `std.file.map_read` (currently only reachable via the compiler's `std.fs.mmap_read` intrinsic, used in `typhon-zeo/src/cli/main.zeo` for reading bundled binaries), returning typed `Unsupported` on WASI.
+- **`std.file`:** [Open-handle metadata, resizing, recursive directory creation, and read-only mapping](consumer-contracts.md#streaming-files) are available. The file-handle APIs cover operations that `typhon-zeo` and `zeo-kernel` previously reached through C bindings.
 - **`std.unix`:**
   - `set_nonblocking(fd, bool)` (manually built via raw `fcntl(F_GETFL`/`F_SETFL)` in `desktopd/main.zeo`).
   - Anonymous shared memory / `memfd` helper + `chmod` (manually `extern C`-bound in `wayland_demo/main.zeo` and `desktopd/main.zeo`).
