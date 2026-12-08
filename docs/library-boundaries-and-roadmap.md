@@ -38,7 +38,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **Evidence:** Repeated `print_text`/`print_i32` in playground examples (`zeo-kernel/bringup/workspace/examples/`), hand-written backward digit loop `write_i64_stdout` in `typhon-zeo/src/cli/main.zeo`, arbitrary-base formatter `int_to_Wait_bytes` (`2..=36`) and `append_str_bytes`/`append_int_bytes` in `typhon-zeo/src/nif/dispatch.zeo`, and `show_count` in `zeo-projects/wasi-toolbox/src/app/main.zeo`.
 
 ### 3.2 Complete `core.bytes` and `core.ascii`
-- **Gap:** [core.bytes](../packages/core/src/bytes/bytes.zeo) only has `equal` and `starts_with`; [core.ascii](../packages/core/src/ascii/ascii.zeo) only has `is_digit` and `to_lower`.
+- **Status:** Available in [core.bytes](../packages/core/src/bytes/bytes.zeo) and [core.ascii](../packages/core/src/ascii/ascii.zeo), with hosted forwarding through `std.bytes` and `std.ascii`. See the [public API contracts](core-api.md#ascii-and-bytes).
 - **Evidence:**
   - `ends_with_beam` and `is_*_flag` comparisons in `typhon-zeo/src/cli/main.zeo`
   - Manual `\r\n\r\n` scan `headers_complete` in `zeo-projects/async-web-server/src/app/main.zeo`

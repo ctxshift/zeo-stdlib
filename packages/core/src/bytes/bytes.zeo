@@ -1,4 +1,5 @@
 use core;
+use ascii;
 
 pub fn equal(left: Slice, right: Slice) -> bool {
     if core.mem.len(left) != core.mem.len(right) {
@@ -26,4 +27,107 @@ pub fn starts_with(value: Slice, prefix: Slice) -> bool {
         index = index + 1;
     }
     return true;
+}
+
+pub fn ends_with(value: Slice, suffix: Slice) -> bool {
+    const length = core.mem.len(value);
+    const suffix_length = core.mem.len(suffix);
+    if suffix_length > length {
+        return false;
+    }
+    return equal(core.mem.subslice(value, length - suffix_length, suffix_length), suffix);
+}
+
+pub fn compare(left: Slice, right: Slice) -> i32 {
+    const left_length = core.mem.len(left);
+    const right_length = core.mem.len(right);
+    var index: usize = 0;
+    while index < left_length && index < right_length {
+        if left[index] < right[index] {
+            return -1;
+        }
+        if left[index] > right[index] {
+            return 1;
+        }
+        index = index + 1;
+    }
+    if left_length < right_length {
+        return -1;
+    }
+    if left_length > right_length {
+        return 1;
+    }
+    return 0;
+}
+
+pub fn find(value: Slice, needle: Slice) -> Option<usize> {
+    const length = core.mem.len(value);
+    const needle_length = core.mem.len(needle);
+    if needle_length == 0 {
+        return Option.Some(0);
+    }
+    if needle_length > length {
+        return Option.None;
+    }
+    for start in 0..(length - needle_length + 1) {
+        if equal(core.mem.subslice(value, start, needle_length), needle) {
+            return Option.Some(start);
+        }
+    }
+    return Option.None;
+}
+
+pub fn find_byte(value: Slice, needle: u8) -> Option<usize> {
+    for index in 0..core.mem.len(value) {
+        if value[index] == needle {
+            return Option.Some(index);
+        }
+    }
+    return Option.None;
+}
+
+pub fn rfind_byte(value: Slice, needle: u8) -> Option<usize> {
+    var end = core.mem.len(value);
+    while end > 0 {
+        end = end - 1;
+        if value[end] == needle {
+            return Option.Some(end);
+        }
+    }
+    return Option.None;
+}
+
+pub fn trim_start<'a>(value: Slice<'a>) -> Slice<'a> {
+    const length = core.mem.len(value);
+    var start: usize = 0;
+    while start < length && ascii.is_whitespace(value[start]) {
+        start = start + 1;
+    }
+    return core.mem.subslice(value, start, length - start);
+}
+
+pub fn constant_time_equal(left: Slice, right: Slice) -> bool {
+    const length = core.mem.len(left);
+    if length != core.mem.len(right) {
+        return false;
+    }
+    var difference: u8 = 0;
+    for index in 0..length {
+        difference = difference | (left[index] ^ right[index]);
+    }
+    return difference == 0;
+}
+
+pub fn index_of_any(value: Slice, needles: Slice) -> Option<usize> {
+    if core.mem.len(needles) == 0 {
+        return Option.None;
+    }
+    for index in 0..core.mem.len(value) {
+        match find_byte(needles, value[index]) {
+            Option.Some(_) => { return Option.Some(index); }
+            Option.None => {
+            }
+        }
+    }
+    return Option.None;
 }

@@ -38,18 +38,23 @@ on `zeo-core`. [Consumer manifest](../tests/freestanding-core-consumer/package.t
 
 | Function | Contract |
 | --- | --- |
-| `ascii.is_digit(byte: u8) -> bool` | True for ASCII `0` through `9` only. |
-| `ascii.to_lower(byte: u8) -> u8` | Converts ASCII `A` through `Z`; returns every other byte unchanged. |
-| `bytes.equal(left: Slice, right: Slice) -> bool` | Compares lengths and every byte, including zero bytes. |
-| `bytes.starts_with(value: Slice, prefix: Slice) -> bool` | True if the prefix is no longer than the value and its bytes match; an empty prefix always matches. |
+| `ascii.is_digit`, `is_alpha`, `is_alphanumeric`, `is_hex_digit` | Test ASCII decimal digits, letters, their union, or hexadecimal digits. |
+| `ascii.is_whitespace`, `is_control` | Whitespace covers space and bytes 0x09 through 0x0D. Control covers bytes 0x00 through 0x1F and 0x7F. |
+| `ascii.to_lower`, `to_upper` | Fold ASCII letters to the requested case and preserve other bytes. |
+| `ascii.equal_ignore_ascii_case(left, right)` | Compares slices after folding ASCII letters. Other bytes compare exactly. |
+| `ascii.hex_nibble(byte)` | Returns the value of an ASCII hexadecimal digit or `None`. |
+| `bytes.equal(left, right)` | Compares lengths and byte contents, including zero bytes. |
+| `bytes.constant_time_equal(left, right)` | Checks lengths first. For equal lengths the source scans every byte, accumulating differences without content-dependent branches. Timing across compiled targets depends on optimization and hardware. |
+| `bytes.starts_with`, `ends_with` | Tests for a matching prefix or suffix. An empty prefix or suffix always matches. |
+| `bytes.compare(left, right)` | Returns −1, 0, or 1 in lexicographic order over unsigned bytes. A proper prefix sorts first. |
+| `bytes.find(value, needle)` | Returns the first matching byte offset or `None`. An empty needle matches at offset zero. |
+| `bytes.find_byte`, `rfind_byte` | Return the first or last matching byte offset or `None`. |
+| `bytes.index_of_any(value, needles)` | Returns the first offset in `value` matching any byte in `needles` or `None`. |
+| `bytes.trim_start(value)` | Borrows the suffix following the initial run of ASCII whitespace. |
 
-All four functions are total for valid arguments. They do not allocate, return
-errors, own resources, or access the OS. `Slice` is the compiler-provided
-immutable borrowed byte view. The caller keeps its backing storage alive; the
-functions retain no reference after returning. Bounds checks follow the
-compiler's runtime-check setting. The compiler also provides `Result`,
-`Option`, and explicit `core.mem`, `core.text`, and `core.ownership`
-operations; this package does not copy those facilities.
+These functions use borrowed `Slice` views without allocation or OS access.
+Keep the backing storage alive while using the slice returned by `trim_start`.
+Bounds checks follow the compiler's runtime-check setting.
 
 The [consumer application](../tests/consumer/src/app/main.zeo) and
 [consumer test](../tests/consumer/src/tests/core/core.zeo) exercise imports

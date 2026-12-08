@@ -7,3 +7,35 @@ pub fn equal(left: Slice, right: Slice) -> bool {
 pub fn starts_with(value: Slice, prefix: Slice) -> bool {
     return core_bytes.starts_with(value, prefix);
 }
+
+pub fn ends_with(value: Slice, suffix: Slice) -> bool {
+    return core_bytes.ends_with(value, suffix);
+}
+
+pub fn compare(left: Slice, right: Slice) -> i32 {
+    return core_bytes.compare(left, right);
+}
+
+pub fn find(value: Slice, needle: Slice) -> Option<usize> {
+    return core_bytes.find(value, needle);
+}
+
+pub fn find_byte(value: Slice, needle: u8) -> Option<usize> {
+    return core_bytes.find_byte(value, needle);
+}
+
+pub fn rfind_byte(value: Slice, needle: u8) -> Option<usize> {
+    return core_bytes.rfind_byte(value, needle);
+}
+
+pub fn trim_start<'a>(value: Slice<'a>) -> Slice<'a> {
+    return core_bytes.trim_start(value);
+}
+
+pub fn constant_time_equal(left: Slice, right: Slice) -> bool {
+    return core_bytes.constant_time_equal(left, right);
+}
+
+pub fn index_of_any(value: Slice, needles: Slice) -> Option<usize> {
+    return core_bytes.index_of_any(value, needles);
+}

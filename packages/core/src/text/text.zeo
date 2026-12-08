@@ -1,4 +1,6 @@
 use core;
+use ascii;
+use bytes as byte_ops;
 
 const UTF8_ASCII_LIMIT: u8 = 128;
 
@@ -13,12 +15,6 @@ const UTF8_CONTINUATION_RADIX: u32 = 64;
 const UTF8_THREE_BYTE_WEIGHT: u32 = 4096;
 
 const UTF8_FOUR_BYTE_WEIGHT: u32 = 262144;
-
-const ASCII_SPACE: u8 = b' ';
-
-const ASCII_TAB: u8 = b'\t';
-
-const ASCII_CARRIAGE_RETURN: u8 = b'\r';
 
 pub enum BoundaryError { OutOfRange, InsideScalar }
 
@@ -59,67 +55,20 @@ pub fn next_scalar(value: Text, offset: usize) -> Result<Option<Scalar>, Boundar
 }
 
 pub fn compare(left: Text, right: Text) -> i32 {
-    const a = core.text.bytes(left);
-    const b = core.text.bytes(right);
-    var index: usize = 0;
-    while index < core.mem.len(a) && index < core.mem.len(b) {
-        if a[index] < b[index] {
-            return -1;
-        }
-        if a[index] > b[index] {
-            return 1;
-        }
-        index = index + 1;
-    }
-    if core.mem.len(a) < core.mem.len(b) {
-        return -1;
-    }
-    if core.mem.len(a) > core.mem.len(b) {
-        return 1;
-    }
-    return 0;
+    return byte_ops.compare(core.text.bytes(left), core.text.bytes(right));
 }
 
 pub fn find(value: Text, needle: Text) -> Option<usize> {
-    const haystack = core.text.bytes(value);
-    const target = core.text.bytes(needle);
-    const haystack_length = core.mem.len(haystack);
-    const target_length = core.mem.len(target);
-    if target_length == 0 {
-        return Option.Some(0);
-    }
-    if target_length > haystack_length {
-        return Option.None;
-    }
-    var start: usize = 0;
-    while start <= haystack_length - target_length {
-        var index: usize = 0;
-        while index < target_length && haystack[start + index] == target[index] {
-            index = index + 1;
-        }
-        if index == target_length {
-            return Option.Some(start);
-        }
-        start = start + 1;
-    }
-    return Option.None;
-}
-
-fn ascii_space(byte: u8) -> bool {
-    return byte == ASCII_SPACE ||(byte >= ASCII_TAB && byte <= ASCII_CARRIAGE_RETURN);
+    return byte_ops.find(core.text.bytes(value), core.text.bytes(needle));
 }
 
 pub fn trim<'a>(value: Text<'a>) -> Result<Text<'a>, TextError> {
-    const bytes = core.text.bytes(value);
-    var start: usize = 0;
+    const bytes = byte_ops.trim_start(core.text.bytes(value));
     var end = core.mem.len(bytes);
-    while start < end && ascii_space(bytes[start]) {
-        start = start + 1;
-    }
-    while end > start && ascii_space(bytes[end - 1]) {
+    while end > 0 && ascii.is_whitespace(bytes[end - 1]) {
         end = end - 1;
     }
-    return core.text.validate(core.mem.subslice(bytes, start, end - start));
+    return core.text.validate(core.mem.subslice(bytes, 0, end));
 }
 
 pub fn split_once<'a>(

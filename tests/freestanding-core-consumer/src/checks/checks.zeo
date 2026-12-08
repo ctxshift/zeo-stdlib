@@ -35,11 +35,70 @@ const BYTE_RING_CAPACITY: usize = 8;
 const TYPED_RING_CAPACITY: usize = 2;
 
 pub fn ascii_classification() -> bool {
-    return ascii.is_digit(b'9') && !ascii.is_digit(b':') && ascii.to_lower(b'Z') == b'z';
+    if !(ascii.is_digit(b'9') && !ascii.is_digit(b':') && ascii.to_lower(b'Z') == b'z') {
+        return false;
+    }
+    if !(ascii.is_alpha(b'z') && !ascii.is_alpha(b'[') && ascii.is_alphanumeric(b'0') && !ascii.is_alphanumeric(b'_')) {
+        return false;
+    }
+    if !(ascii.is_whitespace(0x0b) && ascii.is_whitespace(0x0c) && !ascii.is_whitespace(0x85)) {
+        return false;
+    }
+    if !(ascii.is_control(0x7f) && ascii.is_control(0) && !ascii.is_control(b' ') && !ascii.is_control(0x80)) {
+        return false;
+    }
+    if !(ascii.is_hex_digit(b'F') && !ascii.is_hex_digit(b'g') && ascii.to_upper(b'z') == b'Z' && ascii.to_upper(0xff) == 0xff) {
+        return false;
+    }
+    if !ascii.equal_ignore_ascii_case(b"X\0yz", b"x\0YZ") || ascii.equal_ignore_ascii_case(b"X", b"xy") {
+        return false;
+    }
+    return match ascii.hex_nibble(b'F') {
+        Option.Some(nibble) => nibble == 0x0f,
+        Option.None => false,
+    }
+    && match ascii.hex_nibble(b'g') {
+        Option.Some(_) => false,
+        Option.None => true,
+    };
 }
 
 pub fn byte_comparison() -> bool {
-    return bytes.starts_with(b"a\0b", b"a\0") && !bytes.equal(b"a\0b", b"a\0c");
+    if !(bytes.starts_with(b"a\0b", b"a\0") && !bytes.equal(b"a\0b", b"a\0c")) {
+        return false;
+    }
+    if !(bytes.ends_with(b"a\0b", b"\0b") && bytes.ends_with(b"", b"") && !bytes.ends_with(b"b", b"\0b")) {
+        return false;
+    }
+    if !(bytes.compare(b"a\0", b"a") > 0 && bytes.compare(b"a\0", b"a\n") < 0 && bytes.compare(b"a", b"a") == 0) {
+        return false;
+    }
+    if !(bytes.equal(bytes.trim_start(b" \t\r\n\0a "), b"\0a ") && bytes.equal(bytes.trim_start(b" \n"), b"")) {
+        return false;
+    }
+    if !(bytes.constant_time_equal(b"a\0b", b"a\0b") && !bytes.constant_time_equal(b"a\0b", b"b\0a") && !bytes.constant_time_equal(b"ab", b"a")) {
+        return false;
+    }
+    return search_offsets();
+}
+
+fn search_offsets() -> bool {
+    const value = b"a\0a\0b";
+    return at(bytes.find(value, b"\0b"), 3) && at(bytes.find(value, b"\0"), 1) && at(bytes.find(b"", b""), 0) && missing(bytes.find(b"", b"a")) && at(bytes.find_byte(value, 0), 1) && missing(bytes.find_byte(b"", 0)) && at(bytes.rfind_byte(value, 0), 3) && at(bytes.rfind_byte(b"a", b'a'), 0) && missing(bytes.rfind_byte(b"", b'a')) && at(bytes.index_of_any(value, b"b\0"), 1) && missing(bytes.index_of_any(value, b"")) && missing(bytes.index_of_any(value, b"z"));
+}
+
+fn at(offset: Option<usize>, expected: usize) -> bool {
+    return match offset {
+        Option.Some(found) => found == expected,
+        Option.None => false,
+    };
+}
+
+fn missing(offset: Option<usize>) -> bool {
+    return match offset {
+        Option.Some(_) => false,
+        Option.None => true,
+    };
 }
 
 pub fn bit_operations() -> Result<void, i32> {

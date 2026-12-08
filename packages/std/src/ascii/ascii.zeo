@@ -9,6 +9,38 @@ pub fn to_lower(byte: u8) -> u8 {
     return core_ascii.to_lower(byte);
 }
 
+pub fn to_upper(byte: u8) -> u8 {
+    return core_ascii.to_upper(byte);
+}
+
+pub fn is_alpha(byte: u8) -> bool {
+    return core_ascii.is_alpha(byte);
+}
+
+pub fn is_alphanumeric(byte: u8) -> bool {
+    return core_ascii.is_alphanumeric(byte);
+}
+
+pub fn is_whitespace(byte: u8) -> bool {
+    return core_ascii.is_whitespace(byte);
+}
+
+pub fn is_control(byte: u8) -> bool {
+    return core_ascii.is_control(byte);
+}
+
+pub fn is_hex_digit(byte: u8) -> bool {
+    return core_ascii.is_hex_digit(byte);
+}
+
+pub fn hex_nibble(byte: u8) -> Option<u8> {
+    return core_ascii.hex_nibble(byte);
+}
+
+pub fn equal_ignore_ascii_case(left: Slice, right: Slice) -> bool {
+    return core_ascii.equal_ignore_ascii_case(left, right);
+}
+
 test "hosted ASCII forwarding" {
     try std.testing.expect(is_digit(b'7') && to_lower(b'Z') == b'z');
 }

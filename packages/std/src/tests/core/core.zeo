@@ -25,3 +25,14 @@ test "hosted core reexports" {
         Result.Err(error) => { try std.testing.expect(false); }
     }
 }
+
+test "hosted ASCII classification and byte search share core behavior" {
+    try std.testing.expect(ascii.equal_ignore_ascii_case(b"Ab", b"aB"));
+    try std.testing.expect(ascii.is_hex_digit(b'F'));
+    try std.testing.expect(bytes.equal(bytes.trim_start(b" \tX"), b"X"));
+    try std.testing.expect(bytes.ends_with(b"X\0", b"\0"));
+    try std.testing.expect(match bytes.rfind_byte(b"a\0b\0", 0) {
+        Option.Some(offset) => offset == 3,
+        Option.None => false,
+    });
+}

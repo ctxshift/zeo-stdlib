@@ -1,5 +1,12 @@
 use core;
-use testing;
+
+const CASE_OFFSET: u8 = b'a' - b'A';
+
+const HEX_LETTER_OFFSET: u8 = 10;
+
+const FIRST_PRINTABLE: u8 = b' ';
+
+const DELETE: u8 = 127;
 
 pub fn is_digit(byte: u8) -> bool {
     const first: u8 = b'0';
@@ -8,15 +15,68 @@ pub fn is_digit(byte: u8) -> bool {
 }
 
 pub fn to_lower(byte: u8) -> u8 {
-    const uppercase_a: u8 = b'A';
-    const uppercase_z: u8 = b'Z';
-    const case_offset: u8 = 32;
-    if byte >= uppercase_a && byte <= uppercase_z {
-        return byte + case_offset;
+    if is_upper(byte) {
+        return byte + CASE_OFFSET;
     }
     return byte;
 }
 
-test "ASCII digits stay within decimal range" {
-    try core.testing.expect(is_digit(b'0') && is_digit(b'9') && !is_digit(b'/'));
+pub fn to_upper(byte: u8) -> u8 {
+    if is_lower(byte) {
+        return byte - CASE_OFFSET;
+    }
+    return byte;
+}
+
+fn is_upper(byte: u8) -> bool {
+    return byte >= b'A' && byte <= b'Z';
+}
+
+fn is_lower(byte: u8) -> bool {
+    return byte >= b'a' && byte <= b'z';
+}
+
+pub fn is_alpha(byte: u8) -> bool {
+    return is_upper(byte) || is_lower(byte);
+}
+
+pub fn is_alphanumeric(byte: u8) -> bool {
+    return is_alpha(byte) || is_digit(byte);
+}
+
+pub fn is_whitespace(byte: u8) -> bool {
+    return byte == b' ' || (byte >= b'\t' && byte <= b'\r');
+}
+
+pub fn is_control(byte: u8) -> bool {
+    return byte < FIRST_PRINTABLE || byte == DELETE;
+}
+
+pub fn is_hex_digit(byte: u8) -> bool {
+    const lower = to_lower(byte);
+    return is_digit(byte) || (lower >= b'a' && lower <= b'f');
+}
+
+pub fn hex_nibble(byte: u8) -> Option<u8> {
+    if is_digit(byte) {
+        return Option.Some(byte - b'0');
+    }
+    const lower = to_lower(byte);
+    if lower >= b'a' && lower <= b'f' {
+        return Option.Some(lower - b'a' + HEX_LETTER_OFFSET);
+    }
+    return Option.None;
+}
+
+pub fn equal_ignore_ascii_case(left: Slice, right: Slice) -> bool {
+    const length = core.mem.len(left);
+    if length != core.mem.len(right) {
+        return false;
+    }
+    for index in 0..length {
+        if to_lower(left[index]) != to_lower(right[index]) {
+            return false;
+        }
+    }
+    return true;
 }
