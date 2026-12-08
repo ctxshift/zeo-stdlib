@@ -56,7 +56,7 @@ pub fn argument_count() -> Result<usize, ProcessError> {
     return Result.Ok(result.count);
 }
 
-fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>, ProcessError> {
+fn decode<'a>(result: NativeRead, target: Slice<'a>) -> Result<Option<Text<'a>>, ProcessError> {
     if result.code == READ_ABSENT {
         return Result.Ok(Option.None);
     }
@@ -74,8 +74,7 @@ fn decode<'a>(result: NativeRead, target: &'a Buffer) -> Result<Option<Text<'a>>
             required: 0,
         });
     }
-    const all = std.mem.slice(target);
-    const view = std.mem.subslice(all, 0, result.count);
+    const view = std.mem.subslice(target, 0, result.count);
     match std.text.validate(view) {
         Result.Ok(value) => { return Result.Ok(Option.Some(value)); }
         Result.Err(error) => {
@@ -91,10 +90,23 @@ pub fn argument<'a>(index: usize, target: &'a mut Buffer) -> Result<Option<Text<
     unsafe {
         result = zstd_process_arg(index, std.mem.raw(&mut *target), capacity);
     }
-    return decode(result, &*target);
+    return decode(result, std.mem.slice(&*target));
 }
 
-pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
+pub fn argument_slice<'a>(
+    index: usize,
+    target: &'a mut SliceMut,
+) -> Result<Option<Text<'a>>, ProcessError> {
+    const capacity = std.mem.len(*target);
+    var result: NativeRead;
+    // SAFETY: the native argument reader copies at most capacity bytes and retains no pointer.
+    unsafe {
+        result = zstd_process_arg(index, std.mem.raw_slice_mut(&*target), capacity);
+    }
+    return decode(result, std.mem.slice_as_const(&*target));
+}
+
+fn environment_name<'a>(name: Text<'a>) -> Result<Slice<'a>, ProcessError> {
     const source = std.text.bytes(name);
     if std.mem.len(source) == 0 {
         return Result.Err(ProcessError { kind: ErrorKind.InvalidName, native_code: 0, required: 0 });
@@ -106,6 +118,11 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
         }
         index = index + 1;
     }
+    return Result.Ok(source);
+}
+
+pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {
+    const source = try environment_name(name);
     const available = std.mem.slice(&*target);
     const capacity = std.mem.len(available);
     var result = NativeRead { count: 0, code: READ_FAILURE, native_code: 0 };
@@ -117,7 +134,33 @@ pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text
             capacity,
         );
     }
-    return decode(result, &*target);
+    return decode(result, std.mem.slice(&*target));
+}
+
+pub fn environment_slice<'a>(
+    name: Text,
+    target: &'a mut SliceMut,
+) -> Result<Option<Text<'a>>, ProcessError> {
+    const source = try environment_name(name);
+    const capacity = std.mem.len(*target);
+    var result: NativeRead;
+    // SAFETY: the native reader borrows the name and copies at most capacity bytes.
+    unsafe {
+        result = zstd_process_env(
+            std.mem.raw_slice(source),
+            std.mem.len(source),
+            std.mem.raw_slice_mut(&*target),
+            capacity,
+        );
+    }
+    return decode(result, std.mem.slice_as_const(&*target));
+}
+
+fn directory_result<'a>(result: NativeRead, view: Slice<'a>) -> Result<Text<'a>, ProcessError> {
+    return match try decode(result, view) {
+        Option.Some(path) => Result.Ok(path),
+        Option.None => Result.Err(ProcessError { kind: ErrorKind.Unavailable, native_code: 0, required: 0 }),
+    };
 }
 
 pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, ProcessError> {
@@ -127,15 +170,15 @@ pub fn current_directory<'a>(target: &'a mut Buffer) -> Result<Text<'a>, Process
     unsafe {
         result = zstd_process_cwd(std.mem.raw(&mut *target), capacity);
     }
-    match decode(result, &*target) {
-        Result.Ok(value) => {
-            match value {
-                Option.Some(path) => { return Result.Ok(path); }
-                Option.None => {
-                    return Result.Err(ProcessError { kind: ErrorKind.Unavailable, native_code: 0, required: 0 });
-                }
-            }
-        }
-        Result.Err(error) => { return Result.Err(error); }
+    return directory_result(result, std.mem.slice(&*target));
+}
+
+pub fn current_directory_slice<'a>(target: &'a mut SliceMut) -> Result<Text<'a>, ProcessError> {
+    const capacity = std.mem.len(*target);
+    var result: NativeRead;
+    // SAFETY: the native directory reader copies at most capacity bytes and retains no pointer.
+    unsafe {
+        result = zstd_process_cwd(std.mem.raw_slice_mut(&*target), capacity);
     }
+    return directory_result(result, std.mem.slice_as_const(&*target));
 }

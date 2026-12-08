@@ -15,14 +15,18 @@ pub struct RandomError {
 }
 
 pub fn fill(target: &mut Buffer) -> Result<void, RandomError> {
-    const view = std.mem.slice(&*target);
-    const length = std.mem.len(view);
+    return fill_slice(std.mem.slice_mut(&mut *target));
+}
+
+pub fn fill_slice(target: SliceMut) -> Result<void, RandomError> {
+    const length = std.mem.len(target);
     var offset: usize = 0;
     while offset < length {
         var result = NativeFill { count: 0, code: 0 };
         {
-            const all = std.mem.slice_mut(&mut *target);
+            const all = std.mem.slice_as_mut(&mut target);
             const remaining = std.mem.subslice_mut(move all, offset, length - offset);
+            // SAFETY: the provider writes at most the supplied length and retains no pointer.
             unsafe {
                 result = zstd_random_fill_once(std.mem.raw_slice_mut(&remaining), std.mem.len(remaining));
             }

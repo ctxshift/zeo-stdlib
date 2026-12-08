@@ -133,17 +133,14 @@ fn check_listing(folder: Text) -> i32 {
 }
 
 fn check_entries(directory: &mut std.file.Directory) -> i32 {
-    var backing: [u8; 128] = [0; 128];
-    var allocator = std.mem.fixed(&mut backing);
-    defer std.mem.end(move allocator);
-    var small = std.mem.allocate_or_panic(&mut allocator, 2, 0);
-    defer std.mem.release(move small);
-    match std.file.next_entry(&mut *directory, &mut small) {
+    var backing: [u8; 2] = [b'.'; 2];
+    var small = std.mem.slice_mut_from_array(&mut backing);
+    match std.file.next_entry_slice(&mut *directory, &mut small) {
         Result.Ok(entry) => { return 21; }
         Result.Err(failure) => {
             match failure.kind {
                 std.file.ErrorKind.InsufficientCapacity => {
-                    if failure.transferred != 9 {
+                    if failure.transferred != 9 || !std.bytes.equal(std.mem.slice_from_array(&backing), b"..") {
                         return 22;
                     }
                 }

@@ -99,7 +99,7 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 ## 4. Genuine gaps belonging in `zeo-std`
 
 ### 4.1 `SliceMut`-accepting overloads across I/O, process, and random APIs
-- **Gap:** [std.random.fill](../packages/std/src/random/random.zeo), [std.process.argument](../packages/std/src/process/process.zeo) / `environment` / `current_directory`, [std.file.read_some](../packages/std/src/file/file.zeo) / `read_exact` / `next_entry` only accept `&mut Buffer` (requiring callers with a stack `[u8; N]` array to set up `FixedAllocator` + `allocate_or_panic` + two `defer`s—repeated verbatim in `show_count`, `show_label`, `show_utc`, `show_run_id`, and `digest` inside `zeo-projects/wasi-toolbox/src/app/main.zeo`), even while `std.file.write_some` already accepts `Slice`.
+- **Status:** The slice variants in `std.random`, `std.process`, and `std.file` accept stack storage directly. This removes the fixed allocator setup repeated in `zeo-projects/wasi-toolbox/src/app/main.zeo`. See the [consumer contracts](consumer-contracts.md).
 - **Scope:** Add `*_slice` / `*_into` helpers accepting `SliceMut` directly (`random.fill_slice`, `process.argument_slice`, `environment_slice`, `current_directory_slice`, `file.read_some_slice`, `read_exact_slice`, `next_entry_slice`).
 
 ### 4.2 Buffered `std.console.Writer` and `stdin` input

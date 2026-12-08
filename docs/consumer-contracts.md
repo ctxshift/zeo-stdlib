@@ -111,6 +111,11 @@ converts native UTF-16; Linux reads process arguments from `/proc/self/cmdline`
 and uses UTF-8 environment and directory bytes. Programs select their exit
 status through their `main() -> i32` return value.
 
+`argument_slice`, `environment_slice`, and `current_directory_slice` accept
+`&mut SliceMut` and share the same results and errors. Use
+`std.mem.slice_mut_from_array` to supply stack storage. Returned text borrows
+the slice, so use it before borrowing the slice for another call.
+
 The standalone `probe_process` target accepts one Unicode argument and an
 environment value of `ZSTD_PROCESS_TEST=value Ω`; it returns status 37 when
 all process input checks pass. The probe is built and invoked separately
@@ -120,7 +125,8 @@ because `zeo test` treats a nonzero exit status as failure.
 
 `std.random.fill(&mut Buffer)` overwrites the whole caller-owned buffer with
 bytes from the operating system's cryptographic random provider. It makes no
-Zeo allocation. On Windows the provider is CNG; on Linux it is `getrandom`.
+Zeo allocation. `std.random.fill_slice(SliceMut)` accepts a mutable slice
+with the same behavior. On Windows the provider is CNG and on Linux it is `getrandom`.
 Zeo repeats short native fills until the buffer is complete; the native seam
 performs one provider call at a time (at most 256 bytes for WASI `getentropy`).
 `RandomError` identifies a provider failure and retains its native code.
@@ -136,7 +142,9 @@ existing file. Windows converts paths to UTF-16 at the native boundary.
 
 `read_some` fills a caller-owned `Buffer` and reports its byte count and EOF;
 `read_exact` fills the whole buffer or returns `UnexpectedEof` with the number
-of bytes transferred. `write_some` accepts a borrowed byte slice and may
+of bytes transferred. `read_some_slice` and `read_exact_slice` accept a
+`SliceMut` with the same transfer and error reporting.
+`write_some` accepts a borrowed byte slice and may
 write at most 4096 bytes per call. `write_all` repeats until the slice is
 written or returns the partial count with an error. `seek` returns the new
 position, and `flush` reports buffered write failures. `close` consumes the
@@ -157,7 +165,8 @@ size limits, close failure reporting, and explicit cleanup on both hosts.
 filesystem operation and return a typed native error on failure. `open_directory`
 returns an owned directory listing; `next_entry` copies one UTF-8 name into a
 caller buffer and returns `None` at the end. An insufficient buffer reports its
-required byte count without consuming that entry. `close_directory` consumes
+required byte count without consuming that entry. `next_entry_slice` borrows
+an `&mut SliceMut` with the same semantics. `close_directory` consumes
 the listing. These operations reject empty, embedded-NUL, and overlong paths.
 Unix directory entries that are not UTF-8 return `InvalidText`.
 

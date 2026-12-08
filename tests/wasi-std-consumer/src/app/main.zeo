@@ -82,17 +82,13 @@ fn preopened_file_reads() -> bool {
                 _ = std.file.close(move file);
             }
             var backing: [u8; 5] = [0; 5];
-            var allocator = std.mem.fixed(&mut backing);
-            defer std.mem.end(move allocator);
-            var buffer = std.mem.allocate_or_panic(&mut allocator, 5, 0);
-            defer std.mem.release(move buffer);
-            match std.file.read_exact(&mut file, &mut buffer) {
+            match std.file.read_exact_slice(&mut file, std.mem.slice_mut_from_array(&mut backing)) {
                 Result.Ok => {
                 }
                 Result.Err(_) => { return false; }
             }
             {
-                const bytes = std.mem.slice(&buffer);
+                const bytes = std.mem.slice_from_array(&backing);
                 if bytes[0] != b'a' || bytes[4] != b'e' {
                     return false;
                 }
@@ -449,16 +445,12 @@ fn main() -> i32 {
         Result.Err(error) => { return 3; }
     }
     var backing: [u8; 600] = [0; 600];
-    var allocator = std.mem.fixed(&mut backing);
-    defer std.mem.end(move allocator);
-    var random = std.mem.allocate_or_panic(&mut allocator, 600, 0);
-    defer std.mem.release(move random);
-    match std.random.fill(&mut random) {
+    match std.random.fill_slice(std.mem.slice_mut_from_array(&mut backing)) {
         Result.Ok => {
         }
         Result.Err(error) => { return 4; }
     }
-    const bytes = std.mem.slice(&random);
+    const bytes = std.mem.slice_from_array(&backing);
     var nonzero = false;
     var index: usize = 0;
     while index < std.mem.len(bytes) {
@@ -487,11 +479,8 @@ test "hosted std basics" {
 
 test "process inputs" {
     var backing: [u8; 256] = [0; 256];
-    var allocator = std.mem.fixed(&mut backing);
-    defer std.mem.end(move allocator);
-    var output = std.mem.allocate_or_panic(&mut allocator, 256, 0);
-    defer std.mem.release(move output);
-    match std.process.argument(0, &mut output) {
+    var output = std.mem.slice_mut_from_array(&mut backing);
+    match std.process.argument_slice(0, &mut output) {
         Result.Ok(value) => {
             match value {
                 Option.Some(text) => { try std.testing.expect(std.text.len(text) > 0); }
@@ -500,7 +489,7 @@ test "process inputs" {
         }
         Result.Err(error) => { try std.testing.expect(false); }
     }
-    match std.process.current_directory(&mut output) {
+    match std.process.current_directory_slice(&mut output) {
         Result.Ok(path) => { try std.testing.expect(std.text.len(path) > 0); }
         Result.Err(error) => {
             match error.kind {
@@ -529,11 +518,8 @@ test "monotonic and wall clocks" {
 
 test "environment grant" {
     var backing: [u8; 16] = [0; 16];
-    var allocator = std.mem.fixed(&mut backing);
-    defer std.mem.end(move allocator);
-    var output = std.mem.allocate_or_panic(&mut allocator, 16, 0);
-    defer std.mem.release(move output);
-    match std.process.environment("ZEO_WASI_FLAG", &mut output) {
+    var output = std.mem.slice_mut_from_array(&mut backing);
+    match std.process.environment_slice("ZEO_WASI_FLAG", &mut output) {
         Result.Ok(value) => {
             match value {
                 Option.Some(text) => { try std.testing.expect(std.text.len(text) == 2); }

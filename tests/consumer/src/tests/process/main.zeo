@@ -5,6 +5,8 @@ fn check() -> Result<i32, AllocError> {
     defer std.mem.end(move heap);
     var output = try std.mem.allocate_heap(&heap, 4096, 0);
     defer std.mem.release(move output);
+    var stack: [u8; 4096] = [0; 4096];
+    var slice = std.mem.slice_mut_from_array(&mut stack);
     match std.process.argument_count() {
         Result.Ok(count) => {
             if count != 2 {
@@ -13,7 +15,7 @@ fn check() -> Result<i32, AllocError> {
         }
         Result.Err(error) => { return Result.Ok(2); }
     }
-    match std.process.argument(1, &mut output) {
+    match std.process.argument_slice(1, &mut slice) {
         Result.Ok(value) => {
             match value {
                 Option.Some(argument) => {
@@ -36,7 +38,7 @@ fn check() -> Result<i32, AllocError> {
         }
         Result.Err(error) => { return Result.Ok(7); }
     }
-    match std.process.environment("ZSTD_PROCESS_TEST", &mut output) {
+    match std.process.environment_slice("ZSTD_PROCESS_TEST", &mut slice) {
         Result.Ok(value) => {
             match value {
                 Option.Some(found) => {
@@ -69,7 +71,7 @@ fn check() -> Result<i32, AllocError> {
         }
         Result.Ok(_) => { return Result.Ok(19); }
     }
-    match std.process.current_directory(&mut output) {
+    match std.process.current_directory_slice(&mut slice) {
         Result.Ok(path) => {
             if std.text.len(path) == 0 {
                 return Result.Ok(13);

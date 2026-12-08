@@ -68,9 +68,10 @@ fn read_open(input: std.file.File) -> Result<i32, AllocError> {
     defer std.mem.end(move heap);
     var first = try std.mem.allocate_heap(&heap, 3, 0);
     defer std.mem.release(move first);
-    match std.file.read_some(&mut file, &mut first) {
+    var prefix: [u8; 3] = [0; 3];
+    match std.file.read_some_slice(&mut file, std.mem.slice_mut_from_array(&mut prefix)) {
         Result.Ok(part) => {
-            if part.count != 3 || part.eof {
+            if part.count != 3 || part.eof || !std.bytes.equal(std.mem.slice_from_array(&prefix), b"abc") {
                 return Result.Ok(8);
             }
         }
@@ -118,14 +119,13 @@ fn read_open(input: std.file.File) -> Result<i32, AllocError> {
         }
         Result.Err(error) => { return Result.Ok(18); }
     }
-    var too_long = try std.mem.allocate_heap(&heap, 6, 0);
-    defer std.mem.release(move too_long);
-    match std.file.read_exact(&mut file, &mut too_long) {
+    var too_long: [u8; 6] = [b'.'; 6];
+    match std.file.read_exact_slice(&mut file, std.mem.slice_mut_from_array(&mut too_long)) {
         Result.Ok => { return Result.Ok(19); }
         Result.Err(error) => {
             match error.kind {
                 std.file.ErrorKind.UnexpectedEof => {
-                    if error.transferred != 5 {
+                    if error.transferred != 5 || !std.bytes.equal(std.mem.slice_from_array(&too_long), b"abcde.") {
                         return Result.Ok(20);
                     }
                 }

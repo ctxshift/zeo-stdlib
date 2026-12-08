@@ -267,6 +267,26 @@ pub fn next_entry<'a>(
     unsafe {
         result = zstd_fs_next_directory((*directory).native, std.mem.raw(&mut *target), capacity);
     }
+    return decode_directory_entry(result, std.mem.slice(&*target));
+}
+
+pub fn next_entry_slice<'a>(
+    directory: &mut Directory,
+    target: &'a mut SliceMut,
+) -> Result<Option<Text<'a>>, FileError> {
+    const capacity = std.mem.len(*target);
+    var result: NativeDirectoryEntry;
+    // SAFETY: the native iterator copies at most capacity bytes and retains no pointer.
+    unsafe {
+        result = zstd_fs_next_directory((*directory).native, std.mem.raw_slice_mut(&*target), capacity);
+    }
+    return decode_directory_entry(result, std.mem.slice_as_const(&*target));
+}
+
+fn decode_directory_entry<'a>(
+    result: NativeDirectoryEntry,
+    view: Slice<'a>,
+) -> Result<Option<Text<'a>>, FileError> {
     if result.code == 1 {
         return Result.Ok(Option.None);
     }
@@ -276,7 +296,6 @@ pub fn next_entry<'a>(
     if result.code != 0 {
         return Result.Err(error(ErrorKind.Native, result.code, 0));
     }
-    const view = std.mem.slice(&*target);
     const entry = std.mem.subslice(view, 0, result.count);
     match std.text.validate(entry) {
         Result.Ok(name) => { return Result.Ok(Option.Some(name)); }
@@ -334,17 +353,18 @@ pub fn open(path: Text, mode: Mode) -> Result<File, FileError> {
 
 fn read_at(
     file: &mut File,
-    target: &mut Buffer,
+    target: &mut SliceMut,
     offset: usize,
     length: usize,
 ) -> Result<ReadResult, FileError> {
-    const view = std.mem.slice(&*target);
-    if offset > std.mem.len(view) || length > std.mem.len(view) - offset {
+    const capacity = std.mem.len(*target);
+    if offset > capacity || length > capacity - offset {
         return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
     }
     var result = NativeIo { count: 0, code: -1, eof: 0 };
+    // SAFETY: the offset and length fit the exclusive slice, and the reader retains no pointer.
     unsafe {
-        result = zstd_file_read((*file).native, std.mem.raw(&mut *target), offset, length);
+        result = zstd_file_read((*file).native, std.mem.raw_slice_mut(&*target), offset, length);
     }
     if result.code != 0 {
         return Result.Err(error(ErrorKind.Native, result.code, result.count));
@@ -353,23 +373,23 @@ fn read_at(
 }
 
 pub fn read_some(file: &mut File, target: &mut Buffer) -> Result<ReadResult, FileError> {
-    var length: usize = 0;
-    {
-        const view = std.mem.slice(&*target);
-        length = std.mem.len(view);
-    }
-    return read_at(&mut *file, &mut *target, 0, length);
+    return read_some_slice(&mut *file, std.mem.slice_mut(&mut *target));
+}
+
+pub fn read_some_slice(file: &mut File, target: SliceMut) -> Result<ReadResult, FileError> {
+    const length = std.mem.len(target);
+    return read_at(&mut *file, &mut target, 0, length);
 }
 
 pub fn read_exact(file: &mut File, target: &mut Buffer) -> Result<void, FileError> {
-    var needed: usize = 0;
-    {
-        const view = std.mem.slice(&*target);
-        needed = std.mem.len(view);
-    }
+    return read_exact_slice(&mut *file, std.mem.slice_mut(&mut *target));
+}
+
+pub fn read_exact_slice(file: &mut File, target: SliceMut) -> Result<void, FileError> {
+    const needed = std.mem.len(target);
     var offset: usize = 0;
     while offset < needed {
-        match read_at(&mut *file, &mut *target, offset, needed - offset) {
+        match read_at(&mut *file, &mut target, offset, needed - offset) {
             Result.Ok(result) => {
                 offset = offset + result.count;
                 if offset < needed &&(result.eof || result.count == 0) {
@@ -519,7 +539,8 @@ fn read_whole_open<'a>(
     var failed = false;
     var failure = error(ErrorKind.Native, 0, 0);
     while length < maximum + 1 {
-        match read_at(&mut file, &mut data, length, maximum + 1 - length) {
+        var output = std.mem.slice_mut(&mut data);
+        match read_at(&mut file, &mut output, length, maximum + 1 - length) {
             Result.Ok(part) => {
                 length = length + part.count;
                 if part.eof || part.count == 0 {
