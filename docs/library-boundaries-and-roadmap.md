@@ -126,8 +126,8 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
 - **`std.signal`:** bounded Ctrl-C / `SIGINT`/`SIGTERM` cancellation integration feeding `CancelSource` so `async-web-server`-style daemons can shut down cleanly (`desktopd` currently drops down to raw `extern C fn signal(...)`).
 
 ### 4.6 `std.thread` and host system/process wrappers
-- **`std.thread.current_id() -> u64`:** `typhon-zeo` had to write `typhon_current_thread_id()` in C across Windows, Linux, and macOS (`typhon-zeo/src/port/pollset.c` and `port_table.zeo`) because neither `std` nor the compiler exposes OS thread IDs.
-- **`std.thread.available_parallelism()` and `std.process.current_exe`:** `typhon-zeo` (`port_table.zeo` `cpu_count`, `cli/main.zeo` `std.os.current_exe`) relies on compiler-internal intrinsics (`std.os.cpu_count`, `std.os.current_exe`) instead of public `zeo-std` contracts. Exposing them in `std.thread` / `std.process` gives portable typed signatures and clean WASI contracts.
+- **Status:** `std.thread.current_id`, `std.thread.available_parallelism`, and `std.process.current_exe` are available with [typed WASI results](consumer-contracts.md#working-package-consumers).
+- **Evidence:** `typhon-zeo` adds a native thread ID shim and uses compiler intrinsics for CPU count and the executable path in its port table and CLI.
 
 ---
 

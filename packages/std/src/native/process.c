@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "uv.h"
 #include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -13,11 +14,16 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <crt_externs.h>
+#include <mach-o/dyld.h>
+#else
+#include <sys/syscall.h>
 #endif
 #endif
 
 typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
+typedef struct { uint64_t id; int32_t code; } ThreadId;
 enum { READ_OK, READ_ABSENT, READ_SHORT_BUFFER, READ_FAILURE };
+enum { INITIAL_EXE_PATH_CAPACITY = 256 };
 static ProcessRead ok(uintptr_t count) { return (ProcessRead){count, READ_OK, 0}; }
 static ProcessRead absent(void) { return (ProcessRead){0, READ_ABSENT, 0}; }
 static ProcessRead short_buffer(uintptr_t required) { return (ProcessRead){required, READ_SHORT_BUFFER, 0}; }
@@ -101,6 +107,24 @@ ProcessRead zstd_process_cwd(uint8_t *target, uintptr_t capacity) {
     free(path);
     return result;
 }
+
+ProcessRead zstd_process_exe(uint8_t *target, uintptr_t capacity) {
+    for (DWORD size = INITIAL_EXE_PATH_CAPACITY;; size *= 2) {
+        wchar_t *path = malloc((size_t)size * sizeof(wchar_t));
+        if (!path) return failure(ERROR_OUTOFMEMORY);
+        DWORD length = GetModuleFileNameW(NULL, path, size);
+        if (length < size) {
+            ProcessRead result = length == 0
+                ? failure((int32_t)GetLastError()) : copy_wide(path, target, capacity);
+            free(path);
+            return result;
+        }
+        free(path);
+        if (size > UINT32_MAX / 2 || size > SIZE_MAX / sizeof(wchar_t) / 2) {
+            return failure(ERROR_FILENAME_EXCED_RANGE);
+        }
+    }
+}
 #else
 static ProcessRead copy_bytes(const char *source, size_t length,
                               uint8_t *target, uintptr_t capacity) {
@@ -175,4 +199,50 @@ ProcessRead zstd_process_cwd(uint8_t *target, uintptr_t capacity) {
     free(path);
     return result;
 }
+
+ProcessRead zstd_process_exe(uint8_t *target, uintptr_t capacity) {
+#ifdef __APPLE__
+    uint32_t size = 0;
+    char probe[1];
+    if (_NSGetExecutablePath(probe, &size) == 0 || size == 0) return failure(EIO);
+    char *path = malloc(size);
+    if (!path) return failure(ENOMEM);
+    ProcessRead result = _NSGetExecutablePath(path, &size) == 0
+        ? copy_bytes(path, strlen(path), target, capacity) : failure(ENAMETOOLONG);
+    free(path);
+    return result;
+#else
+    for (size_t size = INITIAL_EXE_PATH_CAPACITY;; size *= 2) {
+        char *path = malloc(size);
+        if (!path) return failure(ENOMEM);
+        ssize_t length = readlink("/proc/self/exe", path, size);
+        if (length < 0 || (size_t)length < size) {
+            ProcessRead result = length < 0
+                ? failure(errno) : copy_bytes(path, (size_t)length, target, capacity);
+            free(path);
+            return result;
+        }
+        free(path);
+        if (size > SIZE_MAX / 2) return failure(ENAMETOOLONG);
+    }
 #endif
+}
+#endif
+
+ThreadId zstd_thread_current_id(void) {
+#ifdef _WIN32
+    return (ThreadId){GetCurrentThreadId(), 0};
+#elif defined(__APPLE__)
+    uint64_t id = 0;
+    int code = pthread_threadid_np(NULL, &id);
+    return (ThreadId){id, code};
+#else
+    long id = syscall(SYS_gettid);
+    if (id < 0) return (ThreadId){0, errno};
+    return (ThreadId){(uint64_t)id, 0};
+#endif
+}
+
+uintptr_t zstd_thread_available_parallelism(void) {
+    return uv_available_parallelism();
+}

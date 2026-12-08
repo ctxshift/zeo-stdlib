@@ -1,5 +1,6 @@
 use std;
 use std.reactor as reactor;
+use std.thread as host_thread;
 use std.timer as timer;
 use std.time as time;
 
@@ -504,6 +505,28 @@ test "process inputs" {
                 }
                 _ => { try std.testing.expect(false); }
             }
+        }
+    }
+    match std.process.current_exe_slice(&mut output) {
+        Result.Ok(_) => { try std.testing.expect(false); }
+        Result.Err(error) => {
+            match error.kind {
+                std.process.ErrorKind.Unavailable => {
+                }
+                _ => { try std.testing.expect(false); }
+            }
+        }
+    }
+    match host_thread.current_id() {
+        Result.Ok(_) => { try std.testing.expect(false); }
+        Result.Err(error) => {
+            try std.testing.expect(error.kind == host_thread.ErrorKind.Unsupported);
+        }
+    }
+    match host_thread.available_parallelism() {
+        Result.Ok(_) => { try std.testing.expect(false); }
+        Result.Err(error) => {
+            try std.testing.expect(error.kind == host_thread.ErrorKind.Unsupported);
         }
     }
 }

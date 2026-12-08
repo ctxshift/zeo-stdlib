@@ -6,6 +6,12 @@
 typedef struct { uintptr_t count; int32_t code; int32_t native_code; } ProcessRead;
 enum { READ_OK, READ_ABSENT, READ_SHORT_BUFFER, READ_FAILURE };
 
+ProcessRead zstd_process_exe(uint8_t *target, uintptr_t capacity) {
+    (void)target;
+    (void)capacity;
+    return (ProcessRead){0, READ_ABSENT, 0};
+}
+
 static ProcessRead copy(const uint8_t *source, size_t length,
                         uint8_t *target, uintptr_t capacity) {
     if (length > capacity) return (ProcessRead){length, READ_SHORT_BUFFER, 0};

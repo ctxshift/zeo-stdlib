@@ -1,4 +1,5 @@
 use std;
+use std.thread as host_thread;
 
 fn check() -> Result<i32, AllocError> {
     var heap = std.mem.heap();
@@ -106,6 +107,48 @@ fn check() -> Result<i32, AllocError> {
                 _ => { return Result.Ok(17); }
             }
         }
+    }
+    const first_id = match host_thread.current_id() {
+        Result.Ok(id) => id,
+        Result.Err(_) => { return Result.Ok(23); },
+    };
+    match host_thread.current_id() {
+        Result.Ok(id) => {
+            if id == 0 || id != first_id {
+                return Result.Ok(24);
+            }
+        }
+        Result.Err(_) => { return Result.Ok(23); }
+    }
+    match host_thread.available_parallelism() {
+        Result.Ok(count) => {
+            if count == 0 {
+                return Result.Ok(25);
+            }
+        }
+        Result.Err(_) => { return Result.Ok(25); }
+    }
+    match std.process.current_exe_slice(&mut slice) {
+        Result.Ok(path) => {
+            const expected = std.text.len(path);
+            if expected <= 1 {
+                return Result.Ok(26);
+            }
+            match std.process.current_exe(&mut small) {
+                Result.Err(error) => {
+                    match error.kind {
+                        std.process.ErrorKind.InsufficientCapacity => {
+                            if error.required != expected {
+                                return Result.Ok(27);
+                            }
+                        }
+                        _ => { return Result.Ok(28); }
+                    }
+                }
+                Result.Ok(_) => { return Result.Ok(29); }
+            }
+        }
+        Result.Err(_) => { return Result.Ok(26); }
     }
     return Result.Ok(37);
 }

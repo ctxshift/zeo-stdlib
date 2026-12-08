@@ -26,6 +26,14 @@ byte. On error, `ReadError.read` gives the number of bytes already stored.
 These are blocking byte reads. Callers can validate the returned bytes as
 UTF-8 when needed.
 
+Import `std.thread` with `use std.thread as host_thread;` to query the current
+OS thread ID and available parallelism. The ID is stable for the lifetime of
+the calling thread and can be reused after it exits. Available parallelism is
+an estimate for scheduling. `std.process.current_exe` and `current_exe_slice`
+return the OS-reported executable path as borrowed UTF-8. A short buffer
+reports the required byte count. On WASI, the thread queries report
+`Unsupported` and the executable-path query reports `Unavailable`.
+
 The hosted Unix consumer checks pipes, polling, mapping, and socket descriptor
 passing on Unix. Windows and WASI consumers check the typed unsupported result.
 See the [Unix interop guide](unix-interop.md) for the public contracts.

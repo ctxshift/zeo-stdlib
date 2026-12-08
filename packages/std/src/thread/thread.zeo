@@ -1,0 +1,42 @@
+use std;
+
+repr(C) struct NativeId {
+    pub id: u64,
+    pub code: i32,
+}
+
+extern C fn zstd_thread_current_id() -> NativeId;
+
+extern C fn zstd_thread_available_parallelism() -> usize;
+
+pub derive(Eq) enum ErrorKind { Unsupported, Native }
+
+pub struct ThreadError {
+    pub kind: ErrorKind,
+    pub native_code: i32,
+}
+
+pub fn current_id() -> Result<u64, ThreadError> {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        var native: NativeId;
+        unsafe {
+            native = zstd_thread_current_id();
+        }
+        if native.code != 0 {
+            return Result.Err(ThreadError { kind: ErrorKind.Native, native_code: native.code });
+        }
+        return Result.Ok(native.id);
+    } else {
+        return Result.Err(ThreadError { kind: ErrorKind.Unsupported, native_code: 0 });
+    }
+}
+
+pub fn available_parallelism() -> Result<usize, ThreadError> {
+    comptime if std.comptime.is_windows() || std.comptime.is_linux() || std.comptime.is_macos() {
+        unsafe {
+            return Result.Ok(zstd_thread_available_parallelism());
+        }
+    } else {
+        return Result.Err(ThreadError { kind: ErrorKind.Unsupported, native_code: 0 });
+    }
+}

@@ -19,6 +19,8 @@ extern C fn zstd_process_env(
 
 extern C fn zstd_process_cwd(target: RawPointer, capacity: usize) -> NativeRead;
 
+extern C fn zstd_process_exe(target: RawPointer, capacity: usize) -> NativeRead;
+
 pub enum ErrorKind {
     InsufficientCapacity,
     InvalidName,
@@ -179,6 +181,24 @@ pub fn current_directory_slice<'a>(target: &'a mut SliceMut) -> Result<Text<'a>,
     // SAFETY: the native directory reader copies at most capacity bytes and retains no pointer.
     unsafe {
         result = zstd_process_cwd(std.mem.raw_slice_mut(&*target), capacity);
+    }
+    return directory_result(result, std.mem.slice_as_const(&*target));
+}
+
+pub fn current_exe<'a>(target: &'a mut Buffer) -> Result<Text<'a>, ProcessError> {
+    const capacity = std.mem.len(std.mem.slice(&*target));
+    var result: NativeRead;
+    unsafe {
+        result = zstd_process_exe(std.mem.raw(&mut *target), capacity);
+    }
+    return directory_result(result, std.mem.slice(&*target));
+}
+
+pub fn current_exe_slice<'a>(target: &'a mut SliceMut) -> Result<Text<'a>, ProcessError> {
+    const capacity = std.mem.len(*target);
+    var result: NativeRead;
+    unsafe {
+        result = zstd_process_exe(std.mem.raw_slice_mut(&*target), capacity);
     }
     return directory_result(result, std.mem.slice_as_const(&*target));
 }
