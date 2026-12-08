@@ -1,0 +1,78 @@
+use core;
+use core.json_writer as json;
+
+fn json_failed(error: json.Error) -> i32 {
+    return 1;
+}
+
+pub fn check_document() -> Result<void, i32> {
+    var storage: [u8; 128] = [0; 128];
+    var output = json.buffer(core.mem.slice_mut_from_array(&mut storage));
+    try output.begin_object().map_err(json_failed);
+    try output.write_key("message").map_err(json_failed);
+    try output.write_string("é\0\"\\").map_err(json_failed);
+    try output.write_key("values").map_err(json_failed);
+    try output.begin_array().map_err(json_failed);
+    try output.write_i64(-9_223_372_036_854_775_808).map_err(json_failed);
+    try output.write_u64(18_446_744_073_709_551_615).map_err(json_failed);
+    try output.write_number("1.25e-4").map_err(json_failed);
+    try output.write_bool(false).map_err(json_failed);
+    try output.write_null().map_err(json_failed);
+    try output.end().map_err(json_failed);
+    try output.end().map_err(json_failed);
+    try core.testing.expect_eq_text(
+        "{\"message\":\"é\\u0000\\\"\\\\\",\"values\":[-9223372036854775808,18446744073709551615,1.25e-4,false,null]}",
+        try output.finish().map_err(json_failed),
+    );
+    try core.testing.expect(match output.write_null() {
+        Result.Err(error) => error == json.Error.InvalidState,
+        _ => false,
+    });
+    return Result.Ok();
+}
+
+pub fn check_invalid_or_short() -> Result<void, i32> {
+    var bytes: [u8; 5] = [b'.'; 5];
+    var output = json.buffer(core.mem.slice_mut_from_array(&mut bytes));
+    try output.begin_array().map_err(json_failed);
+    try output.write_number("0").map_err(json_failed);
+    try core.testing.expect(match output.write_string("too long") {
+        Result.Err(error) => error == json.Error.InsufficientCapacity,
+        _ => false,
+    });
+    try core.testing.expect(match output.write_number("01") {
+        Result.Err(error) => error == json.Error.InvalidNumber,
+        _ => false,
+    });
+    try core.testing.expect(match output.write_number("1e+") {
+        Result.Err(error) => error == json.Error.InvalidNumber,
+        _ => false,
+    });
+    try core.testing.expect(match output.write_key("key") {
+        Result.Err(error) => error == json.Error.InvalidState,
+        _ => false,
+    });
+    try core.testing.expect(match output.finish() {
+        Result.Err(error) => error == json.Error.IncompleteDocument,
+        _ => false,
+    });
+    try core.testing.expect_eq_usize(2, output.written());
+    try output.write_number("1").map_err(json_failed);
+    try output.end().map_err(json_failed);
+    try core.testing.expect_eq_text("[0,1]", try output.finish().map_err(json_failed));
+
+    var nested: [u8; 64] = [0; 64];
+    var deep = json.buffer(core.mem.slice_mut_from_array(&mut nested));
+    for level in 0..json.MAX_DEPTH {
+        try deep.begin_array().map_err(json_failed);
+    }
+    try core.testing.expect(match deep.begin_array() {
+        Result.Err(error) => error == json.Error.DepthLimit,
+        _ => false,
+    });
+    for level in 0..json.MAX_DEPTH {
+        try deep.end().map_err(json_failed);
+    }
+    try core.testing.expect_eq_usize(64, core.text.len(try deep.finish().map_err(json_failed)));
+    return Result.Ok();
+}

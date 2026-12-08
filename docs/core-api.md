@@ -215,6 +215,21 @@ and capacity before writing into the caller's slice. The codec uses
 explicit little-endian order and leaves U+FEFF in the text when present.
 [RFC 2781](https://www.rfc-editor.org/rfc/rfc2781.html)
 
+## Streaming JSON
+
+`core.json_writer.buffer(output)` constructs a writer over a caller-owned
+byte slice. Call `begin_object` or `begin_array`, write keys and values, and
+close each open container with `end`. The writer escapes strings and keys
+and inserts punctuation. It supports booleans, null, signed and unsigned
+64-bit integers, and a caller-supplied number token checked against the
+JSON number grammar. It accepts one root and up to 32 nested containers.
+Callers choose unique object keys. [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html)
+
+Each operation checks ordering and available space before modifying the
+document. A failed operation leaves the accepted prefix and nesting state
+available for another attempt. `finish` borrows the completed UTF-8 document.
+Import the streaming module directly for allocation-free use on direct Wasm.
+
 ## Formatting into caller storage
 
 Import `use core.fmt;` and construct `fmt.buffer(output)` over a

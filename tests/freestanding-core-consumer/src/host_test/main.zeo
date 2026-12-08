@@ -2,6 +2,7 @@ use core;
 use core.fmt as formatting;
 use checks;
 use codec_checks;
+use json_checks;
 use format_checks;
 
 test "Core formats text and integers into caller storage" {
@@ -18,6 +19,14 @@ test "Core Base64 handles both alphabets and canonical padding" {
 
 test "Core UTF-16LE transcodes surrogate pairs and rejects malformed input" {
     try codec_checks.check_utf16();
+}
+
+test "Core JSON writer streams nested values with correct escaping" {
+    try json_checks.check_document();
+}
+
+test "Core JSON writer preserves state after invalid or oversized operations" {
+    try json_checks.check_invalid_or_short();
 }
 
 test "Core formatting preserves bytes on overflow and supports reset" {

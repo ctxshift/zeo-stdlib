@@ -1,0 +1,344 @@
+use core;
+use ascii;
+use fmt as formatting;
+
+pub const MAX_DEPTH: usize = 32;
+
+const INTEGER_CAPACITY: usize = 20;
+
+const QUOTE: u8 = b'"';
+
+const ESCAPE: u8 = b'\\';
+
+const CONTROL_LIMIT: u8 = 0x20;
+
+const EXTRA_CONTROL_BYTES: usize = 5;
+
+const HEX_RADIX: u8 = 16;
+
+pub derive(Eq) enum Error {
+    InvalidState,
+    IncompleteDocument,
+    DepthLimit,
+    InvalidNumber,
+    InsufficientCapacity,
+    InvalidText,
+}
+
+enum Frame {
+    ArrayEmpty,
+    ArrayItems,
+    ObjectEmpty,
+    ObjectMembers,
+    ObjectNeedsValue,
+}
+
+pub struct Writer<'a> {
+    output: formatting.BufWriter<'a>,
+    stack: [Frame; MAX_DEPTH],
+    depth: usize,
+    has_root: bool,
+}
+
+pub fn buffer<'a>(storage: SliceMut<'a>) -> Writer<'a> {
+    return Writer {
+        output: formatting.buffer(move storage),
+        stack: [Frame.ArrayEmpty; MAX_DEPTH],
+        depth: 0,
+        has_root: false,
+    };
+}
+
+fn output_error(error: formatting.FormatError) -> Error {
+    return match error {
+        formatting.FormatError.InsufficientCapacity => Error.InsufficientCapacity,
+        _ => Error.InvalidText,
+    };
+}
+
+fn add_size(left: usize, right: usize) -> Result<usize, Error> {
+    const sum = core.num.checked_add(left, right);
+    if !core.num.is_ok(sum) {
+        return Result.Err(Error.InsufficientCapacity);
+    }
+    return Result.Ok(core.num.value_or(sum, 0));
+}
+
+fn quoted_size(bytes: Slice) -> Result<usize, Error> {
+    const length = core.mem.len(bytes);
+    var size = try add_size(length, 2);
+    for index in 0..length {
+        const byte = bytes[index];
+        if byte < CONTROL_LIMIT {
+            size = try add_size(size, EXTRA_CONTROL_BYTES);
+        } else if byte == QUOTE || byte == ESCAPE {
+            size = try add_size(size, 1);
+        }
+    }
+    return Result.Ok(size);
+}
+
+fn skip_digits(input: Slice, first: usize) -> usize {
+    var end = first;
+    while end < core.mem.len(input) && ascii.is_digit(input[end]) {
+        end = end + 1;
+    }
+    return end;
+}
+
+fn valid_number(input: Slice) -> bool {
+    const length = core.mem.len(input);
+    var offset: usize = 0;
+    if length != 0 && input[0] == b'-' {
+        offset = 1;
+    }
+    if offset >= length || !ascii.is_digit(input[offset]) {
+        return false;
+    }
+    if input[offset] == b'0' {
+        offset = offset + 1;
+    } else {
+        offset = skip_digits(input, offset);
+    }
+    if offset < length && input[offset] == b'.' {
+        const first = offset + 1;
+        offset = skip_digits(input, first);
+        if offset == first {
+            return false;
+        }
+    }
+    if offset < length && (input[offset] == b'e' || input[offset] == b'E') {
+        offset = offset + 1;
+        if offset < length && (input[offset] == b'+' || input[offset] == b'-') {
+            offset = offset + 1;
+        }
+        const first = offset;
+        offset = skip_digits(input, first);
+        if offset == first {
+            return false;
+        }
+    }
+    return offset == length;
+}
+
+impl Writer {
+    pub fn written(self: &Self) -> usize {
+        return (*self).output.written();
+    }
+
+    pub fn finish(self: &Self) -> Result<Text,
+    Error> {
+        if (*self).depth != 0 || !(*self).has_root {
+            return Result.Err(Error.IncompleteDocument);
+        }
+        return (*self).output.finish().map_err(output_error);
+    }
+
+    fn room(self: &Self, size: usize, overhead: usize) -> Result<void,
+    Error> {
+        const remaining = (*self).output.remaining();
+        if overhead > remaining || size > remaining - overhead {
+            return Result.Err(Error.InsufficientCapacity);
+        }
+        return Result.Ok();
+    }
+
+    fn value_prefix(self: &Self) -> Result<usize,
+    Error> {
+        const depth = (*self).depth;
+        if depth == 0 {
+            if (*self).has_root {
+                return Result.Err(Error.InvalidState);
+            }
+            return Result.Ok(0);
+        }
+        return match (*self).stack[depth - 1] {
+            Frame.ArrayEmpty => Result.Ok(0),
+            Frame.ArrayItems => Result.Ok(1),
+            Frame.ObjectNeedsValue => Result.Ok(0),
+            Frame.ObjectEmpty => Result.Err(Error.InvalidState),
+            Frame.ObjectMembers => Result.Err(Error.InvalidState),
+        };
+    }
+
+    fn complete_value(self: &mut Self) -> void {
+        const depth = (*self).depth;
+        if depth == 0 {
+            (*self).has_root = true;
+        } else if match (*self).stack[depth - 1] {
+            Frame.ObjectNeedsValue => true,
+            _ => false
+        }
+        {
+            (*self).stack[depth - 1] = Frame.ObjectMembers;
+        } else {
+            (*self).stack[depth - 1] = Frame.ArrayItems;
+        }
+    }
+
+    fn write_comma(self: &mut Self, prefix: usize) -> Result<void,
+    Error> {
+        if prefix != 0 {
+            return (*self).output.write_ascii(b',').map_err(output_error);
+        }
+        return Result.Ok();
+    }
+
+    fn start(self: &mut Self, frame: Frame, opener: u8) -> Result<void,
+    Error> {
+        if (*self).depth == MAX_DEPTH {
+            return Result.Err(Error.DepthLimit);
+        }
+        const prefix = try self.value_prefix();
+        try self.room(1, prefix);
+        try self.write_comma(prefix);
+        try (*self).output.write_ascii(opener).map_err(output_error);
+        self.complete_value();
+        (*self).stack[(*self).depth] = frame;
+        (*self).depth = (*self).depth + 1;
+        return Result.Ok();
+    }
+
+    pub fn begin_array(self: &mut Self) -> Result<void,
+    Error> {
+        return self.start(Frame.ArrayEmpty, b'[');
+    }
+
+    pub fn begin_object(self: &mut Self) -> Result<void,
+    Error> {
+        return self.start(Frame.ObjectEmpty, b'{');
+    }
+
+    pub fn end(self: &mut Self) -> Result<void,
+    Error> {
+        const depth = (*self).depth;
+        if depth == 0 {
+            return Result.Err(Error.InvalidState);
+        }
+        const closer = match (*self).stack[depth - 1] {
+            Frame.ArrayEmpty => b']',
+            Frame.ArrayItems => b']',
+            Frame.ObjectEmpty => b'}',
+            Frame.ObjectMembers => b'}',
+            Frame.ObjectNeedsValue => { return Result.Err(Error.InvalidState); }
+        };
+        try self.room(1, 0);
+        try (*self).output.write_ascii(closer).map_err(output_error);
+        (*self).depth = depth - 1;
+        return Result.Ok();
+    }
+
+    fn copy_text(self: &mut Self, bytes: Slice) -> Result<void,
+    Error> {
+        match core.text.validate(bytes) {
+            Result.Ok(text) => { return (*self).output.write_text(text).map_err(output_error); }
+            Result.Err(error) => { return Result.Err(Error.InvalidText); }
+        }
+    }
+
+    fn write_quoted(self: &mut Self, bytes: Slice) -> Result<void,
+    Error> {
+        try (*self).output.write_ascii(QUOTE).map_err(output_error);
+        const length = core.mem.len(bytes);
+        const hex = b"0123456789abcdef";
+        var start: usize = 0;
+        for offset in 0..length {
+            const byte = bytes[offset];
+            if byte < CONTROL_LIMIT || byte == QUOTE || byte == ESCAPE {
+                // ASCII bytes that need escaping always lie on UTF-8 boundaries.
+                try self.copy_text(core.mem.subslice(bytes, start, offset - start));
+                if byte < CONTROL_LIMIT {
+                    try (*self).output.write_text("\\u00").map_err(output_error);
+                    try (*self).output.write_ascii(hex[core.num.assert_exact(usize, byte / HEX_RADIX)]).map_err(output_error);
+                    try (*self).output.write_ascii(hex[core.num.assert_exact(usize, byte % HEX_RADIX)]).map_err(output_error);
+                } else {
+                    try (*self).output.write_ascii(ESCAPE).map_err(output_error);
+                    try (*self).output.write_ascii(byte).map_err(output_error);
+                }
+                start = offset + 1;
+            }
+        }
+        try self.copy_text(core.mem.subslice(bytes, start, length - start));
+        return (*self).output.write_ascii(QUOTE).map_err(output_error);
+    }
+
+    pub fn write_key(self: &mut Self, name: Text) -> Result<void,
+    Error> {
+        const depth = (*self).depth;
+        if depth == 0 {
+            return Result.Err(Error.InvalidState);
+        }
+        const prefix: usize = match (*self).stack[depth - 1] {
+            Frame.ObjectEmpty => 0,
+            Frame.ObjectMembers => 1,
+            _ => { return Result.Err(Error.InvalidState); }
+        };
+        const bytes = core.text.bytes(name);
+        const size = try quoted_size(bytes);
+        try self.room(size, prefix + 1);
+        try self.write_comma(prefix);
+        try self.write_quoted(bytes);
+        try (*self).output.write_ascii(b':').map_err(output_error);
+        (*self).stack[depth - 1] = Frame.ObjectNeedsValue;
+        return Result.Ok();
+    }
+
+    pub fn write_string(self: &mut Self, value: Text) -> Result<void,
+    Error> {
+        const prefix = try self.value_prefix();
+        const bytes = core.text.bytes(value);
+        const size = try quoted_size(bytes);
+        try self.room(size, prefix);
+        try self.write_comma(prefix);
+        try self.write_quoted(bytes);
+        self.complete_value();
+        return Result.Ok();
+    }
+
+    fn write_token(self: &mut Self, token: Text) -> Result<void,
+    Error> {
+        const prefix = try self.value_prefix();
+        try self.room(core.text.len(token), prefix);
+        try self.write_comma(prefix);
+        try (*self).output.write_text(token).map_err(output_error);
+        self.complete_value();
+        return Result.Ok();
+    }
+
+    pub fn write_null(self: &mut Self) -> Result<void,
+    Error> {
+        return self.write_token("null");
+    }
+
+    pub fn write_bool(self: &mut Self, value: bool) -> Result<void,
+    Error> {
+        if value {
+            return self.write_token("true");
+        }
+        return self.write_token("false");
+    }
+
+    pub fn write_number(self: &mut Self, value: Text) -> Result<void,
+    Error> {
+        if !valid_number(core.text.bytes(value)) {
+            return Result.Err(Error.InvalidNumber);
+        }
+        return self.write_token(value);
+    }
+
+    pub fn write_i64(self: &mut Self, value: i64) -> Result<void,
+    Error> {
+        var storage: [u8; INTEGER_CAPACITY] = [0; INTEGER_CAPACITY];
+        var scratch = formatting.buffer(core.mem.slice_mut_from_array(&mut storage));
+        try scratch.write_i64(value).map_err(output_error);
+        return self.write_token(try scratch.finish().map_err(output_error));
+    }
+
+    pub fn write_u64(self: &mut Self, value: u64) -> Result<void,
+    Error> {
+        var storage: [u8; INTEGER_CAPACITY] = [0; INTEGER_CAPACITY];
+        var scratch = formatting.buffer(core.mem.slice_mut_from_array(&mut storage));
+        try scratch.write_u64(value).map_err(output_error);
+        return self.write_token(try scratch.finish().map_err(output_error));
+    }
+}

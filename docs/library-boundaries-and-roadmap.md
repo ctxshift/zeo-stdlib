@@ -84,10 +84,10 @@ Each item below is pure Zeo, freestanding-safe (zero `extern C`, zero implicit h
   - Manual insertion/quicksort patterns across BEAM literal pools and timer wheels.
 - **Scope:** Complete `core.vector.Vec<T>` methods, add slice `sort`/`binary_search` (over `T: Ord`), explicit-allocator `Deque<T>` and `BinaryHeap<T>`, and a minimal `Hash`/`Hasher` interface + explicit-allocator `core.map.HashMap<K, V>` (separate from compiler-magic ambient `std.map`).
 
-### 3.7 Zero-allocation streaming JSON writer (`core.json.Writer`)
-- **Gap:** `core.json` today only serializes an allocated `json.Value` DOM tree backed by an explicit allocator, which also excludes it from freestanding `direct-wasm` builds.
+### 3.7 Zero-allocation streaming JSON writer (`core.json_writer.Writer`)
+- **Status:** [The streaming writer](core-api.md#streaming-json) emits JSON into caller storage on hosted and freestanding targets.
 - **Evidence:** `rt_json_encode_term` in `typhon-zeo/src/vm/runtime.zeo` and JSON output in `typhon-zeo/src/wasm_phoenix/mod.zeo` hand-roll a streaming JSON encoder directly into `SliceMut` to avoid DOM tree allocation.
-- **Scope:** Pure-Zeo `core.json.Writer` over `SliceMut` / `core.fmt.BufWriter` (with key/string escaping, primitive/number emission, comma/nesting state tracking, and zero allocator dependency) usable on both hosted and freestanding `direct-wasm` targets.
+- **Scope:** Escaped strings and keys, primitives and validated number tokens, and automatic comma and nesting state.
 
 ### 3.8 Minimal UTF-8 ↔ UTF-16LE codec (`core.utf16`)
 - **Status:** [The caller-storage codec](core-api.md#utf-16le) sizes and converts UTF-16LE on hosted and freestanding targets.
@@ -165,7 +165,7 @@ Functionality observed in real Zeo codebases that **should not** enter `zeo-core
    - `core.bytes` (`ends_with`, `find`, `find_byte`, `rfind_byte`, `compare`, `constant_time_equal`) and `core.ascii` (`is_hex_digit`, `is_alpha`, `is_alphanumeric`, `is_whitespace`, `to_upper`, `equal_ignore_ascii_case`, `hex_nibble`)
    - `core.decimal` typed integer and arbitrary-radix (`2..=36`) parsers (`parse_u8`..`u64`, `parse_i8`..`i64`, `parse_hex_u64`, `parse_u64_radix`/`parse_i64_radix`, cursor/prefix helpers)
    - `core.hex` and RFC 4648 `core.base64` caller-storage encoder/decoder modules
-   - Freestanding zero-allocation `core.json.Writer` and pure-Zeo `core.utf16` codec
+   - Freestanding zero-allocation `core.json_writer.Writer` and pure-Zeo `core.utf16` codec
    - `SliceMut` overloads in `std.random.fill_slice`, `std.process.*_slice`, and `std.file.read_*_slice` / `next_entry_slice`
 2. **Wave 2 — Hosted OS primitives:**
    - `std.console` `stdin` (`read_some` / `read_line`)

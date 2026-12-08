@@ -1,5 +1,6 @@
 use checks;
 use codec_checks;
+use json_checks;
 use format_checks;
 
 // verify_core uses distinct return codes to identify failed checks in Node.
@@ -31,6 +32,10 @@ const HEX_FAILURE: i32 = 17;
 const BASE64_FAILURE: i32 = 18;
 
 const UTF16_FAILURE: i32 = 19;
+
+const JSON_DOCUMENT_FAILURE: i32 = 20;
+
+const JSON_STATE_FAILURE: i32 = 21;
 
 export C fn verify_core() -> i32 {
     if !checks.ascii_classification() {
@@ -115,6 +120,16 @@ export C fn verify_core() -> i32 {
         Result.Ok => {
         }
         Result.Err(code) => { return UTF16_FAILURE; }
+    }
+    match json_checks.check_document() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return JSON_DOCUMENT_FAILURE; }
+    }
+    match json_checks.check_invalid_or_short() {
+        Result.Ok => {
+        }
+        Result.Err(code) => { return JSON_STATE_FAILURE; }
     }
     return 0;
 }
