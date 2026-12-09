@@ -1,0 +1,96 @@
+name: Build Arm64 native package assets
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci/**']
+    paths:
+      - '.github/workflows/arm64-native-assets.yml'
+      - 'packages/http/src/native/build-native.py'
+      - 'packages/std/src/native/build-libuv.py'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Package objects (${{ matrix.host }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: linux-arm64
+            runner: ubuntu-24.04-arm
+          - host: macos-arm64
+            runner: macos-15
+          - host: windows-arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install native build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake perl binutils
+
+      - name: Build HTTP assets (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 packages/http/src/native/build-native.py
+
+      - name: Build HTTP and Std assets (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python packages/http/src/native/build-native.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packages/std/src/native/build-libuv.py
+          exit $LASTEXITCODE
+
+      - name: Verify ELF archive members
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          for archive in packages/http/src/native/assets/linux-arm64/*.a; do
+            readelf -h "$archive" | awk '$1 == "Machine:" { found = 1; if ($2 != "AArch64") wrong = 1 } END { exit (!found || wrong) }'
+          done
+
+      - name: Verify Mach-O archives
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          for archive in packages/http/src/native/assets/macos-arm64/*.a; do
+            lipo -verify_arch arm64 "$archive"
+          done
+
+      - name: Verify COFF archive members
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $readobj = Join-Path $env:ProgramFiles 'LLVM/bin/llvm-readobj.exe'
+          $archives = Get-ChildItem -File -Path @(
+              'packages/http/src/native/assets/windows-arm64/*.lib',
+              'packages/std/src/native/assets/windows-arm64/*.lib'
+          )
+          if ($archives.Count -ne 5) { throw "Expected five archives, received $($archives.Count)" }
+          foreach ($archive in $archives) {
+              $headers = & $readobj --file-headers $archive.FullName
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $machines = $headers | Select-String '^\s*Machine:'
+              if (!$machines -or ($machines | Where-Object Line -NotMatch 'IMAGE_FILE_MACHINE_ARM64\b')) {
+                  throw "Invalid Arm64 machine type in $($archive.Name)"
+              }
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: native-assets-${{ matrix.host }}
+          path: |
+            packages/http/src/native/assets/${{ matrix.host }}
+            packages/std/src/native/assets/${{ matrix.host }}
+          if-no-files-found: error

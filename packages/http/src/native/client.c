@@ -8,6 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __APPLE__
+/* Satisfy the static libcurl dependencies for IPv6 resolution and SecTrust. */
+__asm__(".linker_option \"-framework\", \"CoreFoundation\"\n"
+        ".linker_option \"-framework\", \"CoreServices\"\n"
+        ".linker_option \"-framework\", \"Security\"\n"
+        ".linker_option \"-framework\", \"SystemConfiguration\"");
+#endif
+
 enum {
     HTTP_IO_CAPACITY = 65536,
     HTTP_TEXT_MAX = 4095,

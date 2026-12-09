@@ -15,6 +15,8 @@ machine = platform.machine().lower()
 HOST = {
     ("Windows", "amd64"): "windows-x64",
     ("Windows", "x86_64"): "windows-x64",
+    ("Windows", "arm64"): "windows-arm64",
+    ("Windows", "aarch64"): "windows-arm64",
     ("Linux", "x86_64"): "linux-x64",
     ("Linux", "amd64"): "linux-x64",
     ("Linux", "aarch64"): "linux-arm64",
@@ -47,9 +49,11 @@ config = [
     "-DLIBUV_BUILD_SHARED=OFF", "-DLIBUV_BUILD_TESTS=OFF",
     "-DBUILD_TESTING=OFF", "-DENABLE_CLANG_TIDY=OFF",
 ]
-if HOST == "windows-x64":
+if HOST.startswith("windows-"):
     config.extend(["-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded",
                    "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW"])
+    if HOST == "windows-arm64":
+        config.extend(["-A", "ARM64"])
 else:
     config.append("-DCMAKE_BUILD_TYPE=Release")
     if HOST == "macos-arm64":
@@ -73,7 +77,7 @@ for name in ("unix.h", "win.h"):
     header.write_text(content)
 shutil.copyfile(SOURCE / "LICENSE", NATIVE / "LIBUV-LICENSE")
 
-archive = (BUILD / "Release/libuv.lib" if HOST == "windows-x64"
+archive = (BUILD / "Release/libuv.lib" if HOST.startswith("windows-")
            else BUILD / "libuv.a")
 asset = NATIVE / "assets" / HOST / archive.name
 asset.parent.mkdir(parents=True, exist_ok=True)
