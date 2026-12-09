@@ -144,7 +144,7 @@ curl_options = [
     "-DCURL_ZLIB=ON", "-DCURL_ZSTD=OFF", "-DCURL_BROTLI=OFF",
     f"-DZLIB_LIBRARY={zlib_archive}",
     f"-DZLIB_INCLUDE_DIR={zlib_prefix / 'include'}",
-    "-DCURL_USE_LIBPSL=OFF",
+    "-DCURL_USE_LIBPSL=OFF", "-DCURL_USE_LIBSSH2=OFF",
 ]
 if WINDOWS:
     curl_options += ["-DCURL_USE_SCHANNEL=ON", "-DCURL_USE_OPENSSL=OFF",
