@@ -17,6 +17,7 @@
 #ifdef _WIN32
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
+#pragma comment(lib, "shell32.lib") // libuv subprocess startup uses SHGetKnownFolderPath.
 #pragma comment(lib, "psapi.lib")
 #pragma comment(lib, "userenv.lib")
 #pragma comment(lib, "advapi32.lib")

@@ -9,9 +9,7 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
-#include <shellapi.h>
 #include <wchar.h>
-#pragma comment(lib, "shell32.lib")
 #else
 #include <stdio.h>
 #include <unistd.h>
@@ -33,8 +31,8 @@ static ProcessRead short_buffer(uintptr_t required) { return (ProcessRead){requi
 static ProcessRead failure(int32_t code) { return (ProcessRead){0, READ_FAILURE, code}; }
 
 #ifdef _WIN32
-static ProcessRead copy_wide(const wchar_t *source, uint8_t *target, uintptr_t capacity) {
-    size_t length = wcslen(source);
+static ProcessRead copy_wide_span(const wchar_t *source, size_t length,
+                                  uint8_t *target, uintptr_t capacity) {
     if (length > INT32_MAX) return failure(ERROR_INVALID_PARAMETER);
     int required = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, source,
                                       (int)length, NULL, 0, NULL, NULL);
@@ -46,21 +44,79 @@ static ProcessRead copy_wide(const wchar_t *source, uint8_t *target, uintptr_t c
     return ok((uintptr_t)required);
 }
 
+static ProcessRead copy_wide(const wchar_t *source, uint8_t *target, uintptr_t capacity) {
+    return copy_wide_span(source, wcslen(source), target, capacity);
+}
+
+static int command_space(wchar_t ch) { return ch == L' ' || ch == L'\t'; }
+
+static const wchar_t *skip_command_space(const wchar_t *source) {
+    while (command_space(*source)) source++;
+    return source;
+}
+
+// Scan one argument using the Windows C command-line rules. When output is
+// NULL, the same scan finds the decoded length without allocating storage.
+static size_t scan_command_arg(const wchar_t **cursor, int first, wchar_t *output) {
+    const wchar_t *source = *cursor;
+    size_t length = 0;
+    int quoted = 0;
+    while (*source && (quoted || !command_space(*source))) {
+        if (!first && *source == L'\\') {
+            const wchar_t *start = source;
+            while (*source == L'\\') source++;
+            size_t slashes = (size_t)(source - start);
+            size_t literal = *source == L'"' ? slashes / 2 : slashes;
+            for (size_t i = 0; output && i < literal; i++) output[length + i] = L'\\';
+            length += literal;
+            if (*source != L'"') continue;
+            if (slashes % 2 != 0) {
+                if (output) output[length] = *source;
+                length++;
+                source++;
+                continue;
+            }
+        }
+        if (*source == L'"') {
+            source++;
+            if (first || !quoted || *source != L'"') {
+                quoted = !quoted;
+                continue;
+            }
+        }
+        if (output) output[length] = *source;
+        length++;
+        source++;
+    }
+    *cursor = skip_command_space(source);
+    return length;
+}
+
 ProcessRead zstd_process_arg_count(void) {
-    int count = 0;
-    wchar_t **arguments = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!arguments) return failure((int32_t)GetLastError());
-    LocalFree(arguments);
-    return ok((uintptr_t)count);
+    const wchar_t *cursor = GetCommandLineW();
+    scan_command_arg(&cursor, 1, NULL);
+    uintptr_t count = 1;
+    while (*cursor) {
+        scan_command_arg(&cursor, 0, NULL);
+        count++;
+    }
+    return ok(count);
 }
 
 ProcessRead zstd_process_arg(uintptr_t index, uint8_t *target, uintptr_t capacity) {
-    int count = 0;
-    wchar_t **arguments = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!arguments) return failure((int32_t)GetLastError());
-    ProcessRead result = index < (uintptr_t)count
-        ? copy_wide(arguments[index], target, capacity) : absent();
-    LocalFree(arguments);
+    const wchar_t *cursor = GetCommandLineW();
+    for (uintptr_t i = 0; i < index; i++) {
+        scan_command_arg(&cursor, i == 0, NULL);
+        if (!*cursor) return absent();
+    }
+    const wchar_t *argument = cursor;
+    size_t length = scan_command_arg(&cursor, index == 0, NULL);
+    wchar_t local[256];
+    wchar_t *wide = length <= sizeof(local) / sizeof(*local) ? local : malloc(length * sizeof(*wide));
+    if (!wide) return failure(ERROR_OUTOFMEMORY);
+    scan_command_arg(&argument, index == 0, wide);
+    ProcessRead result = copy_wide_span(wide, length, target, capacity);
+    if (wide != local) free(wide);
     return result;
 }
 

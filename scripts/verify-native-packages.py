@@ -34,7 +34,8 @@ def main() -> None:
         "tests/freestanding-core-consumer/package.toml",
     ):
         run(zeo, "test", manifest, "--profile", "iteration", "--locked")
-    for test in ("verify-testing.py", "verify-freestanding-core.py", "verify-reactor-events.py"):
+    for test in ("verify-testing.py", "verify-freestanding-core.py", "verify-reactor-events.py",
+                 "verify-process.py"):
         run(sys.executable, f"scripts/{test}", "--zeo", zeo)
     run(sys.executable, "scripts/verify-console-input.py", "--zeo", zeo, "--target", "host")
     run(zeo, "run", "tests/subprocess-consumer/package.toml", "--target", "host", "--locked")
