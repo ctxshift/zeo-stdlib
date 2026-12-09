@@ -10,9 +10,10 @@ PROJECT = pathlib.Path(__file__).resolve().parents[1] / "tests" / "wasi-std-cons
 
 
 def run(zeo: str, *args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
+    print(subprocess.list2cmdline(["zeo", *args]), flush=True)
     result = subprocess.run(
         [zeo, *args], cwd=PROJECT, text=True, encoding="utf-8",
-        capture_output=True, check=False,
+        capture_output=True, check=False, timeout=180,
     )
     if (result.returncode == 0) != success:
         raise AssertionError(

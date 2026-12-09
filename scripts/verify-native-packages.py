@@ -9,9 +9,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(*args: str | Path) -> None:
+def run(*args: str | Path, timeout: int = 360) -> None:
     print(subprocess.list2cmdline(map(str, args)), flush=True)
-    subprocess.run(args, cwd=ROOT, check=True, timeout=360)
+    subprocess.run(args, cwd=ROOT, check=True, timeout=timeout)
 
 
 def main() -> None:
@@ -57,7 +57,7 @@ def main() -> None:
         run(zeo, "setup", "wasm")
         run(zeo, "doctor", "wasm")
         run(zeo, "test", "tests/wasi-core-consumer/package.toml", "--target", "app", "--locked")
-        run(sys.executable, "scripts/verify-wasi-std.py", "--zeo", zeo)
+        run(sys.executable, "scripts/verify-wasi-std.py", "--zeo", zeo, timeout=900)
 
 
 if __name__ == "__main__":
