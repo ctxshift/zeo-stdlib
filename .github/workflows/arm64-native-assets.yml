@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: |
           for archive in packages/http/src/native/assets/macos-arm64/*.a; do
-            lipo -verify_arch arm64 "$archive"
+            test "$(lipo -archs "$archive")" = arm64
           done
 
       - name: Verify COFF archive members
