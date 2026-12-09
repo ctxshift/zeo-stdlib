@@ -45,6 +45,7 @@ REQUIRED_ARCHIVE_FILES = {
     "std": (
         "package.toml",
         "src/native/assets/linux-arm64/libuv.a",
+        "src/native/assets/windows-arm64/libuv.lib",
         "src/native/unix.c",
         "src/native/wasi/unix.c",
         "src/unix/unix.zeo",
@@ -54,6 +55,9 @@ REQUIRED_ARCHIVE_FILES = {
         "package.toml",
         "src/client/client.zeo",
         "src/native/client.c",
+        "src/native/assets/linux-arm64/libcurl.a",
+        "src/native/assets/macos-arm64/libcurl.a",
+        "src/native/assets/windows-arm64/libcurl.lib",
     ),
 }
 
@@ -171,6 +175,8 @@ def cmd_plan(args: argparse.Namespace) -> None:
     lock_count = verify_lockfiles(versions)
     native_dir = ROOT / "packages/std/src/native"
     verify_sha256_manifest(native_dir / "assets.sha256", native_dir)
+    http_dir = ROOT / "packages/http"
+    verify_sha256_manifest(http_dir / "src/native/assets.sha256", http_dir)
 
     dry_run = args.dry_run.strip().lower() == "true"
     tags = {name: f"zeo-{name}-v{versions[name]}" for name in selected}

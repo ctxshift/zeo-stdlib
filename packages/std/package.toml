@@ -6,6 +6,9 @@ wasi-sources = ["src/native/file.c", "src/native/wasi/file_stream.c", "src/nativ
 [native-assets.windows-x64]
 link-inputs = ["src/native/assets/windows-x64/libuv.lib"]
 
+[native-assets.windows-arm64]
+link-inputs = ["src/native/assets/windows-arm64/libuv.lib"]
+
 [native-assets.linux-x64]
 link-inputs = ["src/native/assets/linux-x64/libuv.a"]
 
@@ -17,10 +20,10 @@ link-inputs = ["src/native/assets/macos-arm64/libuv.a"]
 
 [package]
 name = "zeo-std"
-version = "0.2.10"
+version = "0.2.11"
 source-root = "src"
 namespace = "std"
-minimum-compiler-version = "0.3.3"
+minimum-compiler-version = "0.3.4"
 
 [dependencies]
 core = { path = "../core" }

@@ -2,8 +2,9 @@
 
 This optional source package depends on hosted `zeo-std`. Its native foundation
 contains pinned libcurl 8.22.0, nghttp2 1.70.0, libuv 1.52.1, and zlib 1.3.2 builds for
-Windows x64 and WSL Linux x64. Windows uses Schannel and the system trust store.
-Linux uses a pinned OpenSSL 3.5.8 static build and `/etc/ssl` for host trust.
+Windows and Linux x64 and Arm64, and Apple Silicon macOS. Windows uses
+Schannel and the system trust store. Linux and macOS link a pinned OpenSSL
+3.5.8 build. Linux uses `/etc/ssl` for host trust, and macOS uses SecTrust.
 `http.client` exposes an owned, single-request `Client`, a configurable
 `Request`, and an owned streaming `Response`. `client.open()` creates the
 request owner; `client.get(move owner, url, timeout_ms)` consumes it and returns
@@ -34,7 +35,7 @@ is a direct connection. These policies must be set before the transfer starts.
 The optional
 `get_with_ca` supplies a PEM trust file while keeping verification enabled and
 can request HTTP/1.1. `begin_with_ca` provides the same trust choice for other
-methods. Client certificates use `identity_pkcs12` on Linux and
+methods. Client certificates use `identity_pkcs12` on Linux and macOS and
 `identity_store` with a `CurrentUser\\MY\\<thumbprint>` selector on Windows.
 Each backend rejects the other identity form with a typed unsupported error;
 the API never disables peer or host verification.

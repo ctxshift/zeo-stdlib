@@ -24,7 +24,7 @@ path = "../../packages/core"
 [[packages]]
 id = "zeo-http@editable:cea19aa28d917feef7b344ed911810b32153c8c01971b1cbb6846728c31ca003"
 name = "zeo-http"
-version = "0.2.6"
+version = "0.2.7"
 source = "path"
 path = "../../packages/http"
 
@@ -34,7 +34,7 @@ std = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02
 [[packages]]
 id = "zeo-std@editable:8e6793b10853646fdf9e792e702b263fff80030fa77624eed9535c02d12e9c4c"
 name = "zeo-std"
-version = "0.2.10"
+version = "0.2.11"
 source = "path"
 path = "../../packages/std"
 
