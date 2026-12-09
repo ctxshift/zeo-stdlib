@@ -73,6 +73,32 @@ test "open file metadata, resize, and read-only mapping" {
     try std.testing.expect(mapping_matches(path, b""));
 }
 
+fn append_after_seek(path: Text) -> Result<bool, std.file.FileError> {
+    var file = try std.file.open(path, std.file.Mode.Append);
+    defer close_ignoring_error(move file);
+    try std.file.write_all(&mut file, b"left");
+    const start = try std.file.seek(&mut file, 0, std.file.SeekFrom.Start);
+    if start != 0 {
+        return Result.Ok(false);
+    }
+    try std.file.write_all(&mut file, b"right");
+    const position = try std.file.seek(&mut file, 0, std.file.SeekFrom.Current);
+    return Result.Ok(position == 9);
+}
+
+test "append creates a Unicode path and writes at the end after seeking" {
+    const path = "zeo-append-café.bin";
+    _ = std.file.remove_file(path);
+    defer {
+        _ = std.file.remove_file(path);
+    }
+    match append_after_seek(path) {
+        Result.Ok(passed) => { try std.testing.expect(passed); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+    try std.testing.expect(mapping_matches(path, b"leftright"));
+}
+
 fn write_open(input: std.file.File) -> i32 {
     var file = move input;
     var result: i32 = 0;

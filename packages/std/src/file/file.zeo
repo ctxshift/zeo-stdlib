@@ -36,7 +36,12 @@ extern C fn zstd_file_read(
     length: usize,
 ) -> NativeIo;
 
-extern C fn zstd_file_write(handle: RawPointer, source: RawPointer, length: usize) -> NativeIo;
+extern C fn zstd_file_write(
+    handle: RawPointer,
+    source: RawPointer,
+    length: usize,
+    append: i32,
+) -> NativeIo;
 
 extern C fn zstd_file_seek(handle: RawPointer, offset: i64, origin: i32) -> NativePosition;
 
@@ -140,6 +145,7 @@ pub struct ReadResult {
 
 pub resource struct File {
     native: RawPointer,
+    append: i32,
 }
 
 pub resource struct ReadMapping {
@@ -540,34 +546,20 @@ fn mode_code(mode: Mode) -> i32 {
 }
 
 pub fn open(path: Text, mode: Mode) -> Result<File, FileError> {
-    const source = std.text.bytes(path);
-    if std.mem.len(source) == 0 || std.mem.len(source) >= PATH_CAPACITY {
-        return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
-    }
-    var backing: [u8; PATH_CAPACITY] = [0; PATH_CAPACITY];
-    var allocator = std.mem.fixed(&mut backing);
-    defer std.mem.end(move allocator);
-    var input = std.mem.allocate_or_panic(&mut allocator, PATH_CAPACITY, 0);
-    defer std.mem.release(move input);
-    {
-        const output = std.mem.slice_mut(&mut input);
-        var index: usize = 0;
-        while index < std.mem.len(source) {
-            if source[index] == 0 {
-                return Result.Err(error(ErrorKind.InvalidPath, 0, 0));
-            }
-            output[index] = source[index];
-            index = index + 1;
-        }
-    }
-    var result = NativeOpen { handle: std.mem.raw(&mut input), code: -1 };
+    const source = try path_view(path);
+    var result: NativeOpen;
+    // SAFETY: the native opener reads the validated path and retains no reference to it.
     unsafe {
-        result = zstd_file_open(std.mem.raw(&mut input), std.mem.len(source), mode_code(mode));
+        result = zstd_file_open(std.mem.raw_slice(source), std.mem.len(source), mode_code(mode));
     }
     if result.code != 0 {
         return Result.Err(error(ErrorKind.Native, result.code, 0));
     }
-    return Result.Ok(File { native: result.handle });
+    const append: i32 = match mode {
+        Mode.Append => 1,
+        _ => 0,
+    };
+    return Result.Ok(File { native: result.handle, append: append });
 }
 
 fn read_at(
@@ -643,7 +635,7 @@ pub fn write_some(file: &mut File, source: Slice) -> Result<usize, FileError> {
     }
     var result = NativeIo { count: 0, code: -1, eof: 0 };
     unsafe {
-        result = zstd_file_write((*file).native, std.mem.raw(&mut input), count);
+        result = zstd_file_write((*file).native, std.mem.raw(&mut input), count, (*file).append);
     }
     if result.code != 0 {
         return Result.Err(error(ErrorKind.Native, result.code, result.count));

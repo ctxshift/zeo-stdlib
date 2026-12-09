@@ -42,6 +42,17 @@ fn arguments_match(target: &mut SliceMut) -> bool {
     return true;
 }
 
+fn read_fixture() -> Result<bool, std.file.FileError> {
+    var file = try std.file.open("fixture.txt", std.file.Mode.Read);
+    defer {
+        _ = std.file.close(move file);
+    }
+    const metadata = try file.metadata();
+    var bytes: [u8; 3] = [0; 3];
+    try std.file.read_exact_slice(&mut file, std.mem.slice_mut_from_array(&mut bytes));
+    return Result.Ok(metadata.size == 3 && std.bytes.equal(std.mem.slice_from_array(&bytes), b"Zeo"));
+}
+
 fn check() -> Result<i32, AllocError> {
     var heap = std.mem.heap();
     defer std.mem.end(move heap);
@@ -193,6 +204,24 @@ fn check() -> Result<i32, AllocError> {
             }
         }
         Result.Err(_) => { return Result.Ok(26); }
+    }
+    match read_fixture() {
+        Result.Ok(passed) => {
+            if !passed {
+                return Result.Ok(33);
+            }
+        }
+        Result.Err(_) => { return Result.Ok(33); }
+    }
+    match std.console.print("café\n") {
+        Result.Ok => {
+        },
+        Result.Err(_) => { return Result.Ok(34); }
+    }
+    match std.console.eprint("ready\n") {
+        Result.Ok => {
+        },
+        Result.Err(_) => { return Result.Ok(35); }
     }
     return Result.Ok(37);
 }

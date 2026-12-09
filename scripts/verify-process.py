@@ -17,7 +17,9 @@ def main() -> None:
     target = ROOT / "target"
     target.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="process probe ", dir=target) as directory:
-        executable = Path(directory) / ("process.exe" if os.name == "nt" else "process")
+        root = Path(directory)
+        executable = root / ("process.exe" if os.name == "nt" else "process")
+        (root / "fixture.txt").write_bytes(b"Zeo")
         subprocess.run(
             [zeo, "build", "tests/consumer/package.toml", "--target", "probe_process",
              "--profile", "shipping", "--locked", "-o", executable],
@@ -31,17 +33,19 @@ def main() -> None:
             commands.append(" ".join((subprocess.list2cmdline(arguments[:4]), '"say ""hi"""',
                                       subprocess.list2cmdline(arguments[5:]))))
         for command in commands:
-            result = subprocess.run(command, env={**os.environ, "ZSTD_PROCESS_TEST": "value Ω"},
-                                    timeout=30)
-            if result.returncode != 37:
-                raise RuntimeError(f"process consumer returned {result.returncode}, expected 37")
+            result = subprocess.run(command, cwd=root, capture_output=True, timeout=30,
+                                    env={**os.environ, "ZSTD_PROCESS_TEST": "value Ω"})
+            if (result.returncode, result.stdout, result.stderr) != (37, "café\n".encode(), b"ready\n"):
+                raise RuntimeError(f"unexpected CLI file or console behavior: {result}")
         if os.name == "nt":
             imports = subprocess.check_output(
                 ["dumpbin", "/imports", executable], text=True, errors="replace", timeout=30,
             )
-            if "shell32.dll" in imports.lower():
-                raise RuntimeError(f"process consumer imported SHELL32.dll:\n{imports}")
-    print("Native process argument checks passed")
+            unwanted = ("shell32.dll", "GetTimeZoneInformation", "SystemTimeToTzSpecificLocalTime")
+            for name in unwanted:
+                if name.lower() in imports.lower():
+                    raise RuntimeError(f"CLI consumer imported {name}:\n{imports}")
+    print("Native process, file and console checks passed")
 
 
 if __name__ == "__main__":

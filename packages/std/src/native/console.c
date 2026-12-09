@@ -1,12 +1,10 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
-#include <stdio.h>
 #ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
 #include <windows.h>
 #else
+#include <stdio.h>
 #include <unistd.h>
 #endif
 
@@ -24,12 +22,10 @@ ConsoleRead zstd_console_read(uint8_t *bytes, uintptr_t length) {
     if (length == 0) return (ConsoleRead){ 0, 0 };
     if (length > INT_MAX) length = INT_MAX;
 #ifdef _WIN32
-    int fd = _fileno(stdin);
-    if (fd < 0) return (ConsoleRead){ 0, EBADF };
-    intptr_t raw = _get_osfhandle(fd);
-    if (raw == -1 || raw == -2) return (ConsoleRead){ 0, EBADF };
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    if (!input || input == INVALID_HANDLE_VALUE) return (ConsoleRead){ 0, ERROR_INVALID_HANDLE };
     DWORD count = 0;
-    if (!ReadFile((HANDLE)raw, bytes, (DWORD)length, &count, NULL)) {
+    if (!ReadFile(input, bytes, (DWORD)length, &count, NULL)) {
         DWORD error = GetLastError();
         if (error == ERROR_BROKEN_PIPE || error == ERROR_HANDLE_EOF) {
             return (ConsoleRead){ 0, 0 };
@@ -48,14 +44,24 @@ ConsoleRead zstd_console_read(uint8_t *bytes, uintptr_t length) {
 }
 
 ConsoleWrite zstd_console_write(uint8_t *bytes, uintptr_t length, int32_t stream) {
+#ifdef _WIN32
+    HANDLE output = GetStdHandle(stream == 2 ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    if (!output || output == INVALID_HANDLE_VALUE) return (ConsoleWrite){ 0, ERROR_INVALID_HANDLE };
+    uintptr_t written = 0;
+    while (written < length) {
+        uintptr_t remaining = length - written;
+        DWORD request = remaining > MAXDWORD ? MAXDWORD : (DWORD)remaining;
+        DWORD count = 0;
+        if (!WriteFile(output, bytes + written, request, &count, NULL)) {
+            return (ConsoleWrite){ written + count, (int32_t)GetLastError() };
+        }
+        if (count == 0) return (ConsoleWrite){ written, ERROR_WRITE_FAULT };
+        written += count;
+    }
+    return (ConsoleWrite){ written, 0 };
+#else
     FILE *output = stream == 2 ? stderr : stdout;
     errno = 0;
-#ifdef _WIN32
-    if (_setmode(_fileno(output), _O_BINARY) == -1) {
-        int code = errno;
-        return (ConsoleWrite){ 0, code != 0 ? code : EIO };
-    }
-#endif
     size_t written = fwrite(bytes, 1, (size_t)length, output);
     if (written != (size_t)length) {
         int code = errno;
@@ -66,4 +72,5 @@ ConsoleWrite zstd_console_write(uint8_t *bytes, uintptr_t length, int32_t stream
         return (ConsoleWrite){ (uintptr_t)written, code != 0 ? code : EIO };
     }
     return (ConsoleWrite){ (uintptr_t)written, 0 };
+#endif
 }

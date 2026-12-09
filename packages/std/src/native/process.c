@@ -303,7 +303,27 @@ ThreadId zstd_thread_current_id(void) {
 }
 
 uintptr_t zstd_thread_available_parallelism(void) {
+#ifdef _WIN32
+    DWORD count = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+    // On single-group systems the affinity mask describes the whole process.
+    if (GetActiveProcessorGroupCount() == 1) {
+        DWORD_PTR mask, system_mask;
+        if (GetProcessAffinityMask(GetCurrentProcess(), &mask, &system_mask) && mask != 0) {
+            uintptr_t available = 0;
+            while (mask) {
+                mask &= mask - 1;
+                available++;
+            }
+            return available;
+        }
+    }
+    if (count != 0) return count;
+    SYSTEM_INFO info;
+    GetSystemInfo(&info);
+    return info.dwNumberOfProcessors;
+#else
     return uv_available_parallelism();
+#endif
 }
 
 enum { PROCESS_STDIN, PROCESS_STDOUT, PROCESS_STDERR, PROCESS_STREAMS };
