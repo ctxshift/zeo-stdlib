@@ -3,6 +3,7 @@ use core.ascii;
 use core.binary;
 use core.bits;
 use core.bytes;
+use core.decimal;
 use core.ring;
 use core.text as text_ops;
 use core.path;
@@ -33,6 +34,27 @@ const BITSET_LENGTH: usize = 65;
 const BYTE_RING_CAPACITY: usize = 8;
 // Two typed slots make the third push wrap into the slot freed by a pop.
 const TYPED_RING_CAPACITY: usize = 2;
+
+pub fn integer_parsing() -> bool {
+    const decimal_value = match decimal.parse_i64_slice(b"-9223372036854775808") {
+        Result.Ok(value) => value,
+        Result.Err(_) => return false,
+    };
+    if decimal_value != -9223372036854775808 {
+        return false;
+    }
+    const radix_value = match decimal.parse_i64_radix_slice(b"+1f", 16) {
+        Result.Ok(value) => value,
+        Result.Err(_) => return false,
+    };
+    if radix_value != 31 {
+        return false;
+    }
+    return match decimal.parse_i64_radix_slice(b"7f!", 16) {
+        Result.Ok(_) => false,
+        Result.Err(_) => true,
+    };
+}
 
 pub fn ascii_classification() -> bool {
     if !(ascii.is_digit(b'9') && !ascii.is_digit(b':') && ascii.to_lower(b'Z') == b'z') {

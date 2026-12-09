@@ -77,7 +77,7 @@ def verify_object(path: Path, explanation: str) -> None:
         raise RuntimeError(f"{path} used native compilation or linking:\n{explanation}")
 
 
-def verify_decimal_rejection(zeo: Path) -> None:
+def verify_float_object_rejection(zeo: Path) -> None:
     scratch = Path(tempfile.mkdtemp(prefix="freestanding-decimal-", dir=ROOT / "target"))
     try:
         manifest = scratch / "package.toml"
@@ -105,8 +105,8 @@ root-module = "app"
             """use core.decimal;
 
 export C fn verify_decimal() -> i32 {
-    match decimal.parse_u128("7") {
-        Result.Ok(value) => { if value == 7 { return 0; } }
+    match decimal.parse_f64("1.25") {
+        Result.Ok(value) => { if value == 1.25 { return 0; } }
         Result.Err(error) => {}
     }
     return 1;
@@ -122,7 +122,7 @@ export C fn verify_decimal() -> i32 {
         )
         if "--emit-object does not support native sources" not in diagnostic or output.exists():
             raise RuntimeError(f"unexpected decimal object build result:\n{diagnostic}")
-        print("wasm64 decimal object rejected because it requires native sources")
+        print("wasm64 floating-point parse object rejected because it requires native sources")
     finally:
         shutil.rmtree(scratch)
 
@@ -145,7 +145,7 @@ def main() -> None:
         run("node", "-e", RUN_MODULE, module_path)
         print(f"{target} module has no host imports and verify_core returned 0")
 
-    verify_decimal_rejection(zeo)
+    verify_float_object_rejection(zeo)
     print(run(zeo, "test", FIXTURE, "--target", "host_test", "--locked"), end="")
 
 

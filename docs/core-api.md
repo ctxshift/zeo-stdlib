@@ -17,11 +17,11 @@ source, caller storage where needed, and zero heap allocation. A consumer with
 these imports can emit a relocatable Wasm object with `--emit-object` or build a
 Wasm module with zero host imports.
 
-The fixed-storage constructors used by `core.buffer`, `core.string_builder`,
-and `core.json` rely on fallible fixed allocation, which the Zeo 0.3.2 direct-Wasm
-backend cannot lower. `core.decimal` continues to compile its C float conversion
-sources on hosted and WASI targets. Importing `core.decimal` requires those native
-sources until a pure-Zeo float conversion replaces them.
+Zeo 0.3.4 also supports the `core.decimal` integer and radix parsers through 64
+bits on both freestanding targets. Calling a floating-point conversion still
+requires Core's C sources. The fixed-storage constructors used by `core.buffer`,
+`core.string_builder`, and `core.json` rely on fallible fixed allocation, which
+the Zeo 0.3.2 direct-Wasm backend cannot lower.
 
 Run the verification script from the repository root with a Node.js runtime
 that supports WebAssembly memory64 and a configured host C toolchain.
@@ -31,9 +31,9 @@ python scripts/verify-freestanding-core.py --zeo PATH_TO_ZEO
 ```
 
 The script checks both relocatable objects for their Wasm linking metadata and
-absence of native build steps, runs the same checks in both import-free Wasm
-modules and a hosted test executable, and confirms that a decimal import is
-rejected when emitting a freestanding object. The consumer fixture depends only
+absence of native build steps and runs the same checks in both import-free Wasm
+modules and a hosted test executable. It also checks that `--emit-object`
+rejects a float parser call because it needs C compilation. The fixture depends only
 on `zeo-core`. [Consumer manifest](../tests/freestanding-core-consumer/package.toml)
 
 ## ASCII and bytes

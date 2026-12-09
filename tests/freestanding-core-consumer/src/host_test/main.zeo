@@ -106,3 +106,7 @@ test "framed rings publish and read a wrapped header" {
 test "typed rings preserve FIFO order through storage wrap" {
     try checks.typed_ring_round_trip();
 }
+
+test "integer parsers handle signed limits and explicit radix" {
+    try core.testing.expect(checks.integer_parsing());
+}

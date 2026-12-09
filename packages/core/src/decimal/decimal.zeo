@@ -29,7 +29,9 @@ const DIGIT_ZERO: u8 = b'0';
 
 const DIGIT_NINE: u8 = b'9';
 
-const DECIMAL_RADIX: u128 = 10;
+const DECIMAL_RADIX: u64 = 10;
+
+const WIDE_DECIMAL_RADIX: u128 = 10;
 
 const PLUS_SIGN: u8 = b'+';
 
@@ -211,7 +213,7 @@ pub fn parse_u64(value: Text) -> Result<u64, ParseError> {
 }
 
 pub fn parse_u64_slice(value: Slice) -> Result<u64, ParseError> {
-    const parsed = try parse_magnitude(value, 0, core.num.assert_exact(u64, DECIMAL_RADIX), MAX_U64);
+    const parsed = try parse_magnitude(value, 0, DECIMAL_RADIX, MAX_U64);
     return require_complete::<u64>(parsed, core.mem.len(value));
 }
 
@@ -220,7 +222,7 @@ pub fn parse_i64(value: Text) -> Result<i64, ParseError> {
 }
 
 pub fn parse_i64_slice(value: Slice) -> Result<i64, ParseError> {
-    const parsed = try parse_signed_prefix(value, core.num.assert_exact(u64, DECIMAL_RADIX));
+    const parsed = try parse_signed_prefix(value, DECIMAL_RADIX);
     return require_complete::<i64>(parsed, core.mem.len(value));
 }
 
@@ -309,10 +311,10 @@ pub fn parse_u128(value: Text) -> Result<u128, ParseError> {
             return Result.Err(ParseError.InvalidDigit);
         }
         const digit = core.num.assert_exact(u128, byte - DIGIT_ZERO);
-        if result >(MAX_U128 - digit) / DECIMAL_RADIX {
+        if result >(MAX_U128 - digit) / WIDE_DECIMAL_RADIX {
             return Result.Err(ParseError.Overflow);
         }
-        result = result * DECIMAL_RADIX + digit;
+        result = result * WIDE_DECIMAL_RADIX + digit;
         index = index + 1;
     }
     return Result.Ok(result);
@@ -342,10 +344,10 @@ pub fn parse_i128(value: Text) -> Result<i128, ParseError> {
         if negative {
             limit = MAX_I128_MAGNITUDE + 1;
         }
-        if magnitude >(limit - digit) / DECIMAL_RADIX {
+        if magnitude >(limit - digit) / WIDE_DECIMAL_RADIX {
             return Result.Err(ParseError.Overflow);
         }
-        magnitude = magnitude * DECIMAL_RADIX + digit;
+        magnitude = magnitude * WIDE_DECIMAL_RADIX + digit;
         index = index + 1;
     }
     if negative {
@@ -360,8 +362,8 @@ pub fn parse_i128(value: Text) -> Result<i128, ParseError> {
 private fn digit_count(value: u128) -> usize {
     var remaining = value;
     var length: usize = 1;
-    while remaining >= DECIMAL_RADIX {
-        remaining = remaining / DECIMAL_RADIX;
+    while remaining >= WIDE_DECIMAL_RADIX {
+        remaining = remaining / WIDE_DECIMAL_RADIX;
         length = length + 1;
     }
     return length;
@@ -372,8 +374,8 @@ fn write_digits(output: &mut SliceMut, value: u128, first: usize, end: usize) ->
     var index = end;
     while index > first {
         index = index - 1;
-        (*output)[index] = core.num.assert_exact(u8, remaining % DECIMAL_RADIX) + DIGIT_ZERO;
-        remaining = remaining / DECIMAL_RADIX;
+        (*output)[index] = core.num.assert_exact(u8, remaining % WIDE_DECIMAL_RADIX) + DIGIT_ZERO;
+        remaining = remaining / WIDE_DECIMAL_RADIX;
     }
 }
 

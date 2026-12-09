@@ -37,7 +37,12 @@ const JSON_DOCUMENT_FAILURE: i32 = 20;
 
 const JSON_STATE_FAILURE: i32 = 21;
 
+const INTEGER_PARSE_FAILURE: i32 = 22;
+
 export C fn verify_core() -> i32 {
+    if !checks.integer_parsing() {
+        return INTEGER_PARSE_FAILURE;
+    }
     if !checks.ascii_classification() {
         return 1;
     }
