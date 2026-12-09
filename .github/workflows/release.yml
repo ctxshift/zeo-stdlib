@@ -16,9 +16,8 @@ on:
           - core-and-std
           - std-and-http
       zeo_version:
-        description: Zeo compiler release tag to test against
+        description: Zeo compiler release tag with native Arm64 parity
         required: true
-        default: v0.3.3
         type: string
       prerelease:
         description: Mark created GitHub Releases as pre-release
@@ -105,22 +104,22 @@ jobs:
             target: windows-x64
             archive_ext: zip
             python: python
-            supports_http: true
+          - os: windows-11-arm
+            target: windows-arm64
+            archive_ext: zip
+            python: python
           - os: ubuntu-24.04
             target: linux-x64
             archive_ext: tar.gz
             python: python3
-            supports_http: true
           - os: ubuntu-24.04-arm
             target: linux-arm64
             archive_ext: tar.gz
             python: python3
-            supports_http: false
           - os: macos-15
             target: macos-arm64
             archive_ext: tar.gz
             python: python3
-            supports_http: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,94 +152,39 @@ jobs:
             --dest "${{ runner.temp }}/zeo" \
             --github-output "$GITHUB_OUTPUT"
 
-      - name: Run package and consumer suites (Windows)
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 25.6.1
+          package-manager-cache: false
+
+      - name: Run native package and consumer suites (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          ZEO_BIN: ${{ steps.install.outputs.zeo_bin }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $zeo = '${{ steps.install.outputs.zeo_bin }}'
-          Invoke-Expression (& $zeo env powershell)
-          & $zeo --version
+          Invoke-Expression (& $env:ZEO_BIN env powershell)
+          $venv = Join-Path $env:RUNNER_TEMP 'stdlib-python'
+          python -m venv $venv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo fmt packages --check
+          $python = Join-Path $venv 'Scripts/python.exe'
+          & $python -m pip install h2==4.3.0
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo fmt tests --check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo test packages/core/package.toml --profile iteration --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo test packages/std/package.toml --profile iteration --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo test packages/http/package.toml --profile iteration --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo test tests/core-consumer/package.toml --profile iteration --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo test tests/consumer/package.toml --profile iteration --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $zeo test tests/freestanding-core-consumer/package.toml --profile iteration --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/verify-testing.py --zeo $zeo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/verify-freestanding-core.py --zeo $zeo
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/ci-release.py smoke-local `
-            --zeo $zeo `
-            --archives-dir build/releases `
-            --packages '${{ needs.plan.outputs.packages_csv }}' `
-            --include-http
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python scripts/verify-native-packages.py --zeo $env:ZEO_BIN --archives-dir build/releases
+          exit $LASTEXITCODE
 
-      - name: Check strict C11 compilation of std.unix shim (Unix)
+      - name: Run native package and consumer suites (Unix)
         if: runner.os != 'Windows'
         shell: bash
+        env:
+          ZEO_BIN: ${{ steps.install.outputs.zeo_bin }}
         run: |
-          set -euo pipefail
-          cc -std=c11 -Wall -Wextra -Werror -Wpedantic -c packages/std/src/native/unix.c -o /tmp/unix-shim.o
-
-      - name: Run package and consumer suites (Unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          zeo='${{ steps.install.outputs.zeo_bin }}'
-          "$zeo" --version
-          "$zeo" fmt packages --check
-          "$zeo" fmt tests --check
-          if [[ "${{ runner.arch }}" == "ARM64" ]]; then
-            # Zeo's native Arm64 C backend rejects strict floating-point code.
-            for target in test_core test_text test_time test_buffer test_json test_path test_testing; do
-              "$zeo" test packages/core/package.toml --target "$target" --profile iteration --locked
-            done
-            "$zeo" test packages/std/package.toml --target test_core --profile iteration --locked
-            for target in test_file test_filesystem test_tcp test_udp test_unix; do
-              "$zeo" test tests/consumer/package.toml --target "$target" --profile iteration --locked
-            done
-            python3 scripts/ci-release.py smoke-local \
-              --zeo "$zeo" \
-              --archives-dir build/releases \
-              --packages '${{ needs.plan.outputs.packages_csv }}' \
-              --std-file-smoke
-            exit 0
-          fi
-          "$zeo" test packages/core/package.toml --profile iteration --locked
-          "$zeo" test packages/std/package.toml --profile iteration --locked
-          "$zeo" test tests/core-consumer/package.toml --profile iteration --locked
-          "$zeo" test tests/consumer/package.toml --profile iteration --locked
-          "$zeo" test tests/freestanding-core-consumer/package.toml --profile iteration --locked
-          if [[ "${{ matrix.supports_http }}" == "true" ]]; then
-            "$zeo" test packages/http/package.toml --profile iteration --locked
-            python3 scripts/verify-testing.py --zeo "$zeo"
-            python3 scripts/verify-freestanding-core.py --zeo "$zeo"
-            python3 scripts/ci-release.py smoke-local \
-              --zeo "$zeo" \
-              --archives-dir build/releases \
-              --packages "${{ needs.plan.outputs.packages_csv }}" \
-              --include-http
-          else
-            python3 scripts/ci-release.py smoke-local \
-              --zeo "$zeo" \
-              --archives-dir build/releases \
-              --packages "${{ needs.plan.outputs.packages_csv }}"
-          fi
+          cc -std=c11 -Wall -Wextra -Werror -Wpedantic -c packages/std/src/native/unix.c -o "$RUNNER_TEMP/unix-shim.o"
+          python3 -m venv "$RUNNER_TEMP/stdlib-python"
+          python="$RUNNER_TEMP/stdlib-python/bin/python"
+          "$python" -m pip install h2==4.3.0
+          "$python" scripts/verify-native-packages.py --zeo "$ZEO_BIN" --archives-dir build/releases
 
   publish:
     name: Publish GitHub Releases

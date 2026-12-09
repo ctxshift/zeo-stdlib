@@ -92,10 +92,11 @@ executable and a WASI component.
 
 ## Verify a published preview
 
-The release workflow runs the full native suites on x64. Native Linux and
-macOS Arm64 use selected Core and Std suites and a fresh archive consumer.
-Zeo 0.3.3 rejects native Arm64 code that requires strict floating-point
-support. The x64 and Wasm checks exercise that support on validated targets.
+The release workflow runs the Core, Std, and HTTP suites on x64 and Arm64.
+It also exercises the source archives with a fresh package cache and runs a
+local HTTPS and HTTP/2 fixture. Select a compiler release that supports
+native Arm64 strict floating point and Windows Arm64 package assets. The
+native test workflow can validate a compiler branch or commit before a release.
 
 Use a compiler compatible with the archived preview. Create a fresh project
 with `zeo init DIRECTORY`, enter the directory, and run

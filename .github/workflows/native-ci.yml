@@ -1,0 +1,89 @@
+name: Native stdlib tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'ci/**']
+  workflow_dispatch:
+    inputs:
+      compiler_ref:
+        description: Zeo compiler branch or commit
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native packages (${{ matrix.host }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: windows-x64
+            runner: windows-latest
+          - host: windows-arm64
+            runner: windows-11-arm
+          - host: linux-x64
+            runner: ubuntu-24.04
+          - host: linux-arm64
+            runner: ubuntu-24.04-arm
+          - host: macos-arm64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: stdlib
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ctxshift/zeo
+          ref: ${{ inputs.compiler_ref || (github.ref_name == 'ci/arm64-parity' && github.ref_name || 'main') }}
+          path: zeo
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 25.6.1
+          package-manager-cache: false
+
+      - name: Install host C compiler (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential
+
+      - name: Build Zeo
+        working-directory: zeo
+        run: cargo build --locked --release --bin zeo
+
+      - name: Run native and WASI tests (Unix)
+        if: runner.os != 'Windows'
+        working-directory: stdlib
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/stdlib-python"
+          python="$RUNNER_TEMP/stdlib-python/bin/python"
+          "$python" -m pip install h2==4.3.0
+          "$python" scripts/verify-native-packages.py --zeo ../zeo/target/release/zeo --wasi
+
+      - name: Run native tests (Windows)
+        if: runner.os == 'Windows'
+        working-directory: stdlib
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP 'stdlib-python'
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $python = Join-Path $venv 'Scripts/python.exe'
+          & $python -m pip install h2==4.3.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zeo = (Resolve-Path ../zeo/target/release/zeo.exe).Path
+          Invoke-Expression (& $zeo env powershell)
+          & $python scripts/verify-native-packages.py --zeo $zeo --wasi
+          exit $LASTEXITCODE
