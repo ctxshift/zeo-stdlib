@@ -66,6 +66,10 @@ pub fn pop<T>(value: &mut Vec<T>) -> Option<T> {
     return core.storage.pop(&mut (*value).data);
 }
 
+pub fn clear<T: Copy>(value: &mut Vec<T>) -> void {
+    core.storage.clear(&mut (*value).data);
+}
+
 pub fn get<'a, T>(value: &'a Vec<T>, index: usize) -> &'a T {
     return core.storage.get(&(*value).data, index);
 }
@@ -74,6 +78,12 @@ pub fn get_mut<'a, T>(value: &'a mut Vec<T>, index: usize) -> &'a mut T {
     return core.storage.get_mut(&mut (*value).data, index);
 }
 
-pub fn release<T>(value: Vec<T>) -> void {
+pub fn release<T: Copy>(value: Vec<T>) -> void {
+    var owner = move value;
+    clear::<T>(&mut owner);
+    release_empty::<T>(move owner);
+}
+
+pub fn release_empty<T>(value: Vec<T>) -> void {
     core.storage.end(move value.data);
 }

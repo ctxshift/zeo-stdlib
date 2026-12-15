@@ -2,6 +2,15 @@ use core;
 use core.vector as vectors;
 use core.string_builder as strings;
 
+resource struct OwnedTicket {
+    allocator: HeapAllocator,
+    id: i32,
+}
+
+fn release_ticket(ticket: OwnedTicket) -> void {
+    core.mem.end(move ticket.allocator);
+}
+
 fn check_vector() -> Result<bool, AllocError> {
     var backing = [core.region.storage(i32); 1];
     var values = vectors.Vec::<i32> { data: core.storage.fixed(&mut backing) };
@@ -19,9 +28,18 @@ fn check_vector() -> Result<bool, AllocError> {
             }
         }
     }
+    vectors.clear::<i32>(&mut values);
+    if vectors.len::<i32>(&values) != 0 || vectors.capacity::<i32>(&values) != 1 {
+        return Result.Ok(false);
+    }
+    match vectors.push::<i32>(&mut values, 42) {
+        Result.Ok => {
+        }
+        Result.Err(item) => { return Result.Ok(false); }
+    }
     match vectors.pop::<i32>(&mut values) {
         Option.Some(item) => {
-            if !(item == 41) {
+            if !(item == 42) {
                 return Result.Ok(false);
             }
         }
@@ -50,4 +68,44 @@ test "external consumer uses core vector" {
         Result.Ok(passed) => { try core.testing.expect(passed); }
         Result.Err(error) => { try core.testing.expect(false); }
     }
+}
+
+test "external consumer can defer release of a nonempty heap vector" {
+    var heap = core.mem.heap();
+    defer core.mem.end(move heap);
+    var values = match vectors.heap::<i32>(&heap, 0) {
+        Result.Ok(owner) => move owner,
+        Result.Err(error) => { return Result.Err(1); }
+    };
+    defer vectors.release::<i32>(move values);
+    match vectors.push::<i32>(&mut values, 42) {
+        Result.Ok => {
+        }
+        Result.Err(item) => { return Result.Err(1); }
+    }
+    try core.testing.expect(*vectors.get::<i32>(&values, 0) == 42);
+}
+
+test "external consumer pops and releases a resource before releasing the vector" {
+    var backing = [core.region.storage(OwnedTicket); 1];
+    var values = vectors.Vec::<OwnedTicket> { data: core.storage.fixed(&mut backing) };
+    defer vectors.release_empty::<OwnedTicket>(move values);
+
+    const ticket = OwnedTicket { allocator: core.mem.heap(), id: 42 };
+    match vectors.push::<OwnedTicket>(&mut values, move ticket) {
+        Result.Ok => {
+        }
+        Result.Err(returned) => {
+            release_ticket(move returned);
+            return Result.Err(1);
+        }
+    }
+    match vectors.pop::<OwnedTicket>(&mut values) {
+        Option.Some(returned) => {
+            defer release_ticket(move returned);
+            try core.testing.expect(returned.id == 42);
+        }
+        Option.None => { return Result.Err(1); }
+    }
+    try core.testing.expect(vectors.len::<OwnedTicket>(&values) == 0);
 }

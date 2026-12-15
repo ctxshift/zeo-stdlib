@@ -106,17 +106,8 @@ pub fn heap<'a>(
 }
 
 pub fn release(value: Value) -> void {
-    var owner = move value;
-    while vectors.len::<Node>(&owner.nodes) > 0 {
-        match vectors.pop::<Node>(&mut owner.nodes) {
-            Option.Some(node) => {
-            }
-            Option.None => {
-            }
-        }
-    }
-    vectors.release::<Node>(move owner.nodes);
-    bytes.release(move owner.text);
+    vectors.release::<Node>(move value.nodes);
+    bytes.release(move value.text);
 }
 
 pub fn root(value: &Value) -> Option<usize> {

@@ -30,13 +30,17 @@ fn check_vector_and_builder() -> Result<bool, AllocError> {
     if !((*vectors.get::<Ticket>(&values, 0)).id == 20) {
         return Result.Ok(false);
     }
-    match vectors.pop::<Ticket>(&mut values) {
-        Option.Some(item) => {
-            if !(item.id == 20) {
-                return Result.Ok(false);
-            }
+    vectors.clear::<Ticket>(&mut values);
+    if vectors.len::<Ticket>(&values) != 0 || vectors.capacity::<Ticket>(&values) != 1 {
+        return Result.Ok(false);
+    }
+    match vectors.push::<Ticket>(&mut values, Ticket { id: 42 }) {
+        Result.Ok => {
         }
-        Option.None => { return Result.Ok(false); }
+        Result.Err(item) => { return Result.Ok(false); }
+    }
+    if (*vectors.get::<Ticket>(&values, 0)).id != 42 {
+        return Result.Ok(false);
     }
 
     var heap = core.mem.heap();
@@ -58,12 +62,18 @@ fn check_vector_and_builder() -> Result<bool, AllocError> {
     if !(*vectors.get::<i32>(&dynamic, 19) == 19) {
         return Result.Ok(false);
     }
-    while vectors.len::<i32>(&dynamic) > 0 {
-        match vectors.pop::<i32>(&mut dynamic) {
-            Option.Some(item) => {
-            }
-            Option.None => { return Result.Ok(false); }
+    const grown_capacity = vectors.capacity::<i32>(&dynamic);
+    vectors.clear::<i32>(&mut dynamic);
+    if vectors.len::<i32>(&dynamic) != 0 || vectors.capacity::<i32>(&dynamic) != grown_capacity {
+        return Result.Ok(false);
+    }
+    match vectors.push::<i32>(&mut dynamic, 42) {
+        Result.Ok => {
         }
+        Result.Err(item) => { return Result.Ok(false); }
+    }
+    if vectors.len::<i32>(&dynamic) != 1 || *vectors.get::<i32>(&dynamic, 0) != 42 {
+        return Result.Ok(false);
     }
 
     var bytes: [u8; 5] = [0; 5];
@@ -93,7 +103,7 @@ fn check_vector_and_builder() -> Result<bool, AllocError> {
     return Result.Ok(true);
 }
 
-test "vector growth and string building" {
+test "vector cleanup and string building" {
     match check_vector_and_builder() {
         Result.Ok(passed) => { try core.testing.expect(passed); }
         Result.Err(error) => { try core.testing.expect(false); }

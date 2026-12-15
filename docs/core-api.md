@@ -328,10 +328,19 @@ explicit heap allocator, or construct `Vec<T>` with `core.storage.fixed` for cal
 owned fixed slots. The storage field is public because fixed backing arrays
 cannot currently cross a Zeo function return while preserving their borrow.
 `push` grows capacity as needed and returns the original item on allocation
-failure. `reserve` retains existing elements on failure. `pop` transfers an
-element to the caller; `get` and `get_mut` borrow it. Empty the vector and
-release any owned elements before `release` ends the storage. The heap must
-remain live until then.
+failure. `reserve` retains existing elements on failure. `pop` transfers the
+last element to the caller. `get` and `get_mut` borrow an element.
+`clear<T: Copy>` resets the length to zero and retains capacity for reuse on
+both fixed and heap vectors. `release<T: Copy>` clears and consumes the vector,
+freeing heap backing storage even when the vector still contains elements.
+The heap allocator must outlive its vectors.
+
+Zeo's `Copy` bound excludes resource owners, borrow-carrying types, and pending
+`Result` values. For any supported element type outside that bound, call `pop`
+until the vector is empty and handle each returned element according to its
+ownership contract. Then call `release_empty<T>` to consume the vector. It traps
+if elements remain. Existing callers that use `release` on a drained non-`Copy`
+vector must switch to `release_empty`.
 
 `core.string_builder.StringBuilder` owns a byte buffer but accepts only
 validated `Text` through `append`. `view` returns borrowed validated `Text`;
