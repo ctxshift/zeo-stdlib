@@ -667,7 +667,15 @@ pub fn seek(file: &mut File, offset: i64, origin: SeekFrom) -> Result<i64, FileE
     var origin_code: i32 = 0;
     match origin {
         SeekFrom.Start => { origin_code = 0; }
-        SeekFrom.Current => { origin_code = 1; }
+        SeekFrom.Current => {
+            comptime if std.comptime.is_macos() {
+                // Darwin computes the relative offset before flushing buffered appends.
+                if (*file).append != 0 {
+                    try flush(&mut *file);
+                }
+            }
+            origin_code = 1;
+        }
         SeekFrom.End => { origin_code = 2; }
     }
     var result = NativePosition { position: 0, code: -1 };
