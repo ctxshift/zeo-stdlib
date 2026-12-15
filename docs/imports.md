@@ -7,14 +7,14 @@ when using its modules. Core itself has no hosted `std` dependency.
 
 | Need | `package.toml` dependency | Source import and call |
 | --- | --- | --- |
-| Decimal parsing and formatting | `core = { registry = "zeo", package = "zeo-core", version = "0.2.6" }` | `use core.decimal as decimal; decimal.parse_f64("1.25")` |
-| Files | `std = { registry = "zeo", package = "zeo-std", version = "0.2.10" }` | `use std; std.file.open(path, std.file.Mode.Read)` |
+| Decimal parsing and formatting | `core = { registry = "zeo", package = "zeo-core", version = "0.2.7" }` | `use core.decimal as decimal; decimal.parse_f64("1.25")` |
+| Files | `std = { registry = "zeo", package = "zeo-std", version = "0.2.11" }` | `use std; std.file.open(path, std.file.Mode.Read)` |
 | Clocks | same `std` dependency | `use std.time as time; time.utc_now()` |
 | Tasks | same `std` dependency | `use std; std.reactor.run::<Task<root>>()` |
-| HTTP client | `http = { registry = "zeo", package = "zeo-http", version = "0.2.6" }` | `use http.client as client; client.begin(...)` |
+| HTTP client | `http = { registry = "zeo", package = "zeo-http", version = "0.2.7" }` | `use http.client as client; client.begin(...)` |
 
-Core 0.2.6 and Std 0.2.10 require Zeo 0.3.3. HTTP 0.2.6 pins Std 0.2.9 and
-Core 0.2.5 through that dependency.
+Core 0.2.7 requires Zeo 0.3.3 or later. Std 0.2.11 and HTTP 0.2.7 require
+Zeo 0.3.4 or later. HTTP pins Std 0.2.11, which pins Core 0.2.7.
 
 These calls are exercised by locked, independent consumers:
 [Core decimal](../tests/wasi-core-consumer/src/app/main.zeo),

@@ -1,0 +1,3 @@
+- Added native Windows Arm64 support, including a bundled libuv archive.
+- Updated Windows argument parsing and console and file I/O to use Windows APIs directly.
+- Requires Zeo 0.3.4 or later and depends on Core 0.2.7.

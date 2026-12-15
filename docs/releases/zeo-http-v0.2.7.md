@@ -1,0 +1,3 @@
+- Added native HTTP client archives for Windows Arm64, Linux Arm64, and Apple Silicon macOS.
+- Removed an unintended dependency on the host's libssh2 installation from the native build.
+- Requires Zeo 0.3.4 or later and depends on Std 0.2.11.

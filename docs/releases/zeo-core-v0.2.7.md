@@ -1,0 +1,4 @@
+- Added `core.vector.clear<T: Copy>` to empty a fixed or heap vector while retaining its capacity.
+- Fixed a panic when releasing a nonempty vector of copyable values, including `Vec<i32>`.
+- **Breaking change.** `core.vector.release` now requires `T: Copy`. For non-`Copy` elements, pop and handle each value, then call `core.vector.release_empty<T>` on the drained vector.
+- Fixed decimal integer parsing in freestanding builds.
