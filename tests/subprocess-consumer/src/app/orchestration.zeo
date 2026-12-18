@@ -80,15 +80,35 @@ fn env_child() -> Result<i32, process.ProcessError> {
         return Result.Ok(32);
     }
     const count = try process.environment_count();
-    if count == 0 {
+    var platform_entries: usize = 0;
+    comptime if std.comptime.is_windows() {
+        // Windows on Arm can supply this entry even for an empty environment block.
+        if try env_is("PROCESSOR_ARCHITECTURE", "ARM64") {
+            platform_entries = 1;
+        }
+    }
+    if count == platform_entries {
         return Result.Ok(34);
     }
-    if count != 1 || !try env_is(ADD, "after clear") {
+    if count != platform_entries + 1 || !try env_is(ADD, "after clear") {
         return Result.Ok(35);
+    }
+    var added_index: usize = 0;
+    if platform_entries == 1 {
+        var first: [u8; 64] = [0; 64];
+        var first_target = std.mem.slice_mut_from_array(&mut first);
+        match try process.environment_entry_slice(0, &mut first_target) {
+            Option.Some(entry) => {
+                if std.text.equals(entry, "PROCESSOR_ARCHITECTURE=ARM64") {
+                    added_index = 1;
+                }
+            }
+            Option.None => { return Result.Ok(35); }
+        }
     }
     var small: [u8; 1] = [255; 1];
     var short_target = std.mem.slice_mut_from_array(&mut small);
-    match process.environment_entry_slice(0, &mut short_target) {
+    match process.environment_entry_slice(added_index, &mut short_target) {
         Result.Ok(_) => { return Result.Ok(35); }
         Result.Err(error) => {
             match error.kind {
@@ -106,7 +126,7 @@ fn env_child() -> Result<i32, process.ProcessError> {
     }
     var bytes: [u8; 32] = [0; 32];
     var target = std.mem.slice_mut_from_array(&mut bytes);
-    return match try process.environment_entry_slice(0, &mut target) {
+    return match try process.environment_entry_slice(added_index, &mut target) {
         Option.Some(entry) => {
             if std.text.equals(entry, "ZSTD_ORCH_ADD=after clear") {
                 Result.Ok(33)

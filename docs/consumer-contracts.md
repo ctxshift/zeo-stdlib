@@ -164,7 +164,8 @@ working directory, including drive-relative paths on the same drive. A rooted
 path without a drive uses the child directory's drive or UNC share. These rules
 also apply to verbatim working directories. A bare name can also be resolved
 through the command's effective `PATH`, with relative entries interpreted
-from the child directory. Windows may require a short alias to launch with a
+from the child directory. Windows on Arm can supply its own
+`PROCESSOR_ARCHITECTURE` entry even after `env_clear()`. Windows may require a short alias to launch with a
 working directory beyond its process creation length limit. If a verbatim
 working directory would change during Windows path normalization, spawning
 returns `Unsupported`. This includes names with a trailing dot or space in
