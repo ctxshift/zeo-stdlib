@@ -1,0 +1,5 @@
+- Added per-command environment overrides, removal, and clearing, plus access to inherited environment entries through `std.process`.
+- Added opt-in process groups and `Child.kill_group()` for terminating remaining members after the group leader exits.
+- Added `ChildReader.try_read_some()` to distinguish available bytes, an idle pipe, and end of file without blocking.
+- Added `std.console.is_tty` for checking stdout and stderr independently.
+- Requires Zeo 0.3.4 or later and pins Core 0.2.7. On WASI, environment access follows host grants and subprocess creation returns `Unsupported`.

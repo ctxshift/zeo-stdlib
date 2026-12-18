@@ -20,7 +20,7 @@ link-inputs = ["src/native/assets/macos-arm64/libuv.a"]
 
 [package]
 name = "zeo-std"
-version = "0.2.11"
+version = "0.2.12"
 source-root = "src"
 namespace = "std"
 minimum-compiler-version = "0.3.4"
