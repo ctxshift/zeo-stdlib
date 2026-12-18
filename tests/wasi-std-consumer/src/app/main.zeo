@@ -593,6 +593,44 @@ test "environment grant" {
     }
 }
 
+test "enumerates granted environment" {
+    const count = match std.process.environment_count() {
+        Result.Ok(value) => value,
+        Result.Err(_) => 2,
+    };
+    try std.testing.expect_eq_usize(1, count);
+    var backing: [u8; 32] = [0; 32];
+    var output = std.mem.slice_mut_from_array(&mut backing);
+    match std.process.environment_entry_slice(0, &mut output) {
+        Result.Ok(value) => {
+            match value {
+                Option.Some(entry) => { try std.testing.expect_eq_text("ZEO_WASI_FLAG=ok", entry); }
+                Option.None => { try std.testing.expect(false); }
+            }
+        }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+    match std.process.environment_entry_slice(count, &mut output) {
+        Result.Ok(value) => {
+            match value {
+                Option.None => {
+                }
+                Option.Some(_) => { try std.testing.expect(false); }
+            }
+        }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+}
+
+test "enumerates no environment without grants" {
+    match std.process.environment_count() {
+        Result.Ok(count) => { try std.testing.expect_eq_usize(0, count); }
+        Result.Err(_) => { try std.testing.expect(false); }
+    }
+    try std.testing.expect(!std.console.is_tty(std.console.Stream.Stdout));
+    try std.testing.expect(!std.console.is_tty(std.console.Stream.Stderr));
+}
+
 fn check_timer() -> bool {
     match reactor.open() {
         Result.Err(failure) => { return false; }

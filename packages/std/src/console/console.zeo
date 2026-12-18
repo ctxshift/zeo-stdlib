@@ -9,6 +9,17 @@ pub struct WriteError {
 
 pub enum Stream { Stdout, Stderr }
 
+fn stream_code(stream: Stream) -> i32 {
+    return match stream {
+        Stream.Stdout => 1,
+        Stream.Stderr => 2,
+    };
+}
+
+pub fn is_tty(stream: Stream) -> bool {
+    return std.console_native.is_tty(stream_code(stream));
+}
+
 pub struct ReadError {
     pub native_code: i32,
     pub read: usize,
@@ -64,10 +75,7 @@ pub fn read_line(target: SliceMut) -> Result<LineResult, ReadError> {
 
 private fn write_bytes(source: Slice, stream: Stream) -> Result<void, WriteError> {
     const chunk_capacity: usize = 1024;
-    const stream_code: i32 = match stream {
-        Stream.Stdout => 1,
-        Stream.Stderr => 2,
-    };
+    const code = stream_code(stream);
     var offset: usize = 0;
     while offset < std.mem.len(source) {
         var count = std.mem.len(source) - offset;
@@ -75,7 +83,7 @@ private fn write_bytes(source: Slice, stream: Stream) -> Result<void, WriteError
             count = chunk_capacity;
         }
         const view = std.mem.subslice(source, offset, count);
-        const outcome = std.console_native.write(view, stream_code);
+        const outcome = std.console_native.write(view, code);
         if outcome.code != 0 {
             return Result.Err(WriteError { native_code: outcome.code, written: offset + outcome.written });
         }

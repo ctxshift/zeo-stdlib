@@ -84,6 +84,15 @@ def main() -> None:
         "--profile", "iteration",
     )
     assert "1 passed; 0 failed" in granted.stdout, granted.stdout
+    for name, grants in (
+        ("enumerates granted environment", ("--allow-env", "ZEO_WASI_FLAG=ok")),
+        ("enumerates no environment without grants", ()),
+    ):
+        enumeration = run(
+            zeo, "test", "package.toml", "--target", "app", "--locked",
+            "--filter", name, "--profile", "iteration", *grants,
+        )
+        assert "1 passed; 0 failed" in enumeration.stdout, enumeration.stdout
     dns = run(
         zeo, "test", "package.toml", "--target", "app", "--locked",
         "--filter", "WASI DNS resolves", "--allow-net", "all",

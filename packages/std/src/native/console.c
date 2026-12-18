@@ -7,6 +7,9 @@
 #include <stdio.h>
 #include <unistd.h>
 #endif
+#ifdef __wasi__
+#include <wasi/__generated_wasip3.h>
+#endif
 
 typedef struct {
     uintptr_t written;
@@ -17,6 +20,22 @@ typedef struct {
     uintptr_t count;
     int32_t code;
 } ConsoleRead;
+
+int32_t zstd_console_is_tty(int32_t stream) {
+#ifdef _WIN32
+    HANDLE handle = GetStdHandle(stream == 2 ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
+    DWORD mode;
+    return handle && handle != INVALID_HANDLE_VALUE && GetConsoleMode(handle, &mode);
+#elif defined(__wasi__)
+    terminal_output_own_terminal_output_t terminal;
+    bool present = stream == 2 ? terminal_stderr_get_terminal_stderr(&terminal)
+                              : terminal_stdout_get_terminal_stdout(&terminal);
+    if (present) terminal_output_terminal_output_drop_own(terminal);
+    return present;
+#else
+    return isatty(stream == 2 ? STDERR_FILENO : STDOUT_FILENO) != 0;
+#endif
+}
 
 ConsoleRead zstd_console_read(uint8_t *bytes, uintptr_t length) {
     if (length == 0) return (ConsoleRead){ 0, 0 };

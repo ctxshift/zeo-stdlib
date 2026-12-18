@@ -1,0 +1,442 @@
+use std;
+use std.process;
+use std.time as clock;
+
+const KEEP: Text = "ZSTD_ORCH_KEEP";
+
+const REMOVE: Text = "ZSTD_ORCH_REMOVE";
+
+const REPLACE: Text = "ZSTD_ORCH_REPLACE";
+
+const ADD: Text = "ZSTD_ORCH_ADD";
+
+const STARTED: u8 = b'!';
+
+const TIMEOUT_NS: u64 = 5000000000;
+
+fn env_is(name: Text, expected: Text) -> Result<bool, process.ProcessError> {
+    var bytes: [u8; 128] = [0; 128];
+    var target = std.mem.slice_mut_from_array(&mut bytes);
+    return match try process.environment_slice(name, &mut target) {
+        Option.Some(value) => Result.Ok(std.text.equals(value, expected)),
+        Option.None => Result.Ok(false),
+    };
+}
+
+fn env_absent(name: Text) -> Result<bool, process.ProcessError> {
+    var bytes: [u8; 128] = [0; 128];
+    var target = std.mem.slice_mut_from_array(&mut bytes);
+    return match try process.environment_slice(name, &mut target) {
+        Option.Some(_) => Result.Ok(false),
+        Option.None => Result.Ok(true),
+    };
+}
+
+fn inherited_environment() -> Result<bool, process.ProcessError> {
+    return Result.Ok(
+        try env_is(KEEP, "parent Ω") && try env_is(REMOVE, "synthetic secret") && try env_is(REPLACE, "old") && try env_absent(ADD),
+    );
+}
+
+fn enumeration() -> Result<bool, process.ProcessError> {
+    const count = try process.environment_count();
+    if count == 0 {
+        return Result.Ok(false);
+    }
+    var bytes: [u8; 4096] = [0; 4096];
+    var target = std.mem.slice_mut_from_array(&mut bytes);
+    match try process.environment_entry_slice(count, &mut target) {
+        Option.Some(_) => { return Result.Ok(false); }
+        Option.None => {
+        }
+    }
+    var found_keep = false;
+    var found_secret = false;
+    var index: usize = 0;
+    while index < count {
+        match process.environment_entry_slice(index, &mut target) {
+            Result.Ok(entry) => {
+                match entry {
+                    Option.Some(text) => {
+                        found_keep = found_keep || std.text.equals(text, "ZSTD_ORCH_KEEP=parent Ω");
+                        found_secret = found_secret || std.text.equals(text, "ZSTD_ORCH_REMOVE=synthetic secret");
+                    }
+                    Option.None => { return Result.Ok(false); }
+                }
+            }
+            Result.Err(_) => {
+            }
+        }
+        index = index + 1;
+    }
+    return Result.Ok(found_keep && found_secret);
+}
+
+fn env_child() -> Result<i32, process.ProcessError> {
+    if try inherited_environment() {
+        return Result.Ok(31);
+    }
+    if try env_is(KEEP, "parent Ω") && try env_absent(REMOVE) && try env_is(REPLACE, "new=雪") && try env_is(ADD, "") {
+        return Result.Ok(32);
+    }
+    const count = try process.environment_count();
+    if count == 0 {
+        return Result.Ok(34);
+    }
+    if count != 1 || !try env_is(ADD, "after clear") {
+        return Result.Ok(35);
+    }
+    var small: [u8; 1] = [255; 1];
+    var short_target = std.mem.slice_mut_from_array(&mut small);
+    match process.environment_entry_slice(0, &mut short_target) {
+        Result.Ok(_) => { return Result.Ok(35); }
+        Result.Err(error) => {
+            match error.kind {
+                process.ErrorKind.InsufficientCapacity => {
+                    if error.required != std.mem.len(b"ZSTD_ORCH_ADD=after clear") {
+                        return Result.Ok(35);
+                    }
+                }
+                _ => { return Result.Ok(35); }
+            }
+        }
+    }
+    if small[0] != 255 {
+        return Result.Ok(35);
+    }
+    var bytes: [u8; 32] = [0; 32];
+    var target = std.mem.slice_mut_from_array(&mut bytes);
+    return match try process.environment_entry_slice(0, &mut target) {
+        Option.Some(entry) => {
+            if std.text.equals(entry, "ZSTD_ORCH_ADD=after clear") {
+                Result.Ok(33)
+            } else {
+                Result.Ok(35)
+            }
+        }
+        Option.None => Result.Ok(35),
+    };
+}
+
+fn spawn_env(command: &process.Command, expected: i64) -> Result<bool, process.ProcessError> {
+    const child = try (*command).spawn(process.ChildStdio {
+        stdin: process.Stdio.Null,
+        stdout: process.Stdio.Null,
+        stderr: process.Stdio.Inherit,
+    });
+    return Result.Ok(try process.Child.close(move child) == process.ExitStatus.Exited(expected));
+}
+
+fn child_environment(program: Text) -> Result<bool, process.ProcessError> {
+    if !try enumeration() {
+        return Result.Ok(false);
+    }
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg("orch-env");
+    if !try spawn_env(&command, 31) {
+        return Result.Ok(false);
+    }
+    try command.env(REPLACE, "intermediate");
+    comptime if std.comptime.is_windows() {
+        try command.env("zstd_orch_replace", "new=雪");
+        try command.env_remove("zstd_orch_remove");
+    } else {
+        try command.env(REPLACE, "new=雪");
+        try command.env_remove(REMOVE);
+    }
+    try command.env(ADD, "");
+    try command.env_remove("ZSTD_ORCH_ALREADY_ABSENT");
+    if !try spawn_env(&command, 32) || !try spawn_env(&command, 32) || !try inherited_environment() {
+        return Result.Ok(false);
+    }
+    match command.env("invalid=key", "value") {
+        Result.Ok => { return Result.Ok(false); }
+        Result.Err(error) => {
+            match error.kind {
+                process.ErrorKind.InvalidName => {
+                }
+                _ => { return Result.Ok(false); }
+            }
+        }
+    }
+    try command.env_clear();
+    if !try spawn_env(&command, 34) {
+        return Result.Ok(false);
+    }
+    try command.env(ADD, "after clear");
+    return Result.Ok(try spawn_env(&command, 33) && try inherited_environment());
+}
+
+fn hold_input() -> i32 {
+    var byte: [u8; 1] = [0; 1];
+    return match std.console.read_some(std.mem.slice_mut_from_array(&mut byte)) {
+        Result.Ok(read) => {
+            if read.eof {
+                0
+            } else {
+                41
+            }
+        }
+        Result.Err(_) => 42,
+    };
+}
+
+fn group_leader(live: bool) -> Result<i32, process.ProcessError> {
+    var path: [u8; 4096] = [0; 4096];
+    var target = std.mem.slice_mut_from_array(&mut path);
+    const program = try process.current_exe_slice(&mut target);
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg("orch-leaf");
+    // The custom Windows environment spawn leaves the leaf in the inherited
+    // job without also tying it to libuv's lifetime job in this process.
+    try command.env_remove("ZSTD_ORCH_ALREADY_ABSENT");
+    const leaf = try command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Inherit,
+        stdout: process.Stdio.Inherit,
+        stderr: process.Stdio.Inherit,
+    });
+    if live {
+        _ = try process.Child.close(move leaf);
+        return Result.Ok(0);
+    }
+    // This fixture immediately exits. The OS releases its handles while the
+    // test parent retains the group and the stdin writer controlling the leaf.
+    unsafe {
+        std.ownership.assume_released(move leaf);
+    }
+    return Result.Ok(0);
+}
+
+fn orchestration_child_mode(mode: Text) -> Result<Option<i32>, process.ProcessError> {
+    if std.bytes.starts_with(std.text.bytes(mode), b"lookup-") {
+        return Result.Ok(Option.Some(try lookup_mode(mode)));
+    }
+    if std.text.equals(mode, "orch-env") {
+        return Result.Ok(Option.Some(try env_child()));
+    }
+    if std.text.equals(mode, "orch-leaf") {
+        match std.console.print("!") {
+            Result.Ok => {
+            }
+            Result.Err(_) => {
+                _ = std.console.eprintln("group leaf failed to write stdout");
+                return Result.Ok(Option.Some(44));
+            }
+        }
+        return Result.Ok(Option.Some(hold_input()));
+    }
+    if std.text.equals(mode, "orch-out") {
+        _ = std.console.print("AZ");
+        return Result.Ok(Option.Some(hold_input()));
+    }
+    if std.text.equals(mode, "orch-err") {
+        _ = std.console.eprint("B");
+        return Result.Ok(Option.Some(hold_input()));
+    }
+    if std.text.equals(mode, "orch-group") {
+        return Result.Ok(Option.Some(try group_leader(true)));
+    }
+    if std.text.equals(mode, "orch-group-exit") {
+        return Result.Ok(Option.Some(try group_leader(false)));
+    }
+    if std.text.equals(mode, "orch-tty") {
+        if std.console.is_tty(std.console.Stream.Stdout) && !std.console.is_tty(std.console.Stream.Stderr) {
+            return Result.Ok(Option.Some(0));
+        }
+        return Result.Ok(Option.Some(43));
+    }
+    return Result.Ok(Option.None);
+}
+
+fn input_error() -> process.ProcessError {
+    return process.ProcessError { kind: process.ErrorKind.Unavailable, native_code: 0, required: 0 };
+}
+
+fn input_pipe(child: &mut process.Child) -> Result<process.ChildWriter, process.ProcessError> {
+    return match (*child).take_stdin() {
+        Option.Some(pipe) => Result.Ok(move pipe),
+        Option.None => Result.Err(input_error()),
+    };
+}
+
+fn output_pipe(
+    child: &mut process.Child,
+    error: bool,
+) -> Result<process.ChildReader, process.ProcessError> {
+    const output = if error {
+        (*child).take_stderr()
+    } else {
+        (*child).take_stdout()
+    };
+    return match move output {
+        Option.Some(pipe) => Result.Ok(move pipe),
+        Option.None => Result.Err(input_error()),
+    };
+}
+
+fn poll_byte(pipe: &mut process.ChildReader, expected: u8) -> Result<bool, process.ProcessError> {
+    var byte: [u8; 1] = [0; 1];
+    const start = clock.now().ticks_ns;
+    while clock.now().ticks_ns - start < TIMEOUT_NS {
+        const result = try (*pipe).try_read_some(std.mem.slice_mut_from_array(&mut byte));
+        match result {
+            process.PipePoll.Idle => {
+            }
+            process.PipePoll.Data(count) => { return Result.Ok(count == 1 && byte[0] == expected); }
+            process.PipePoll.Eof => { return Result.Ok(false); }
+        }
+    }
+    return Result.Ok(false);
+}
+
+fn poll_state(pipe: &mut process.ChildReader) -> Result<process.PipePoll, process.ProcessError> {
+    var byte: [u8; 1] = [0; 1];
+    return (*pipe).try_read_some(std.mem.slice_mut_from_array(&mut byte));
+}
+
+fn await_eof(pipe: &mut process.ChildReader) -> Result<bool, process.ProcessError> {
+    const start = clock.now().ticks_ns;
+    while clock.now().ticks_ns - start < TIMEOUT_NS {
+        const state = try poll_state(&mut *pipe);
+        if state != process.PipePoll.Idle {
+            return Result.Ok(state == process.PipePoll.Eof);
+        }
+    }
+    return Result.Ok(false);
+}
+
+fn piped_child(
+    program: Text,
+    mode: Text,
+    grouped: bool,
+) -> Result<process.Child, process.ProcessError> {
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.arg(mode);
+    if grouped {
+        try command.working_directory(".");
+        try command.process_group(true);
+    }
+    const error = if grouped {
+        process.Stdio.Inherit
+    } else {
+        process.Stdio.Piped
+    };
+    return command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Piped,
+        stdout: process.Stdio.Piped,
+        stderr: error,
+    });
+}
+
+fn poll_children(program: Text) -> Result<bool, process.ProcessError> {
+    var first = try piped_child(program, "orch-err", false);
+    defer {
+        _ = process.Child.close(move first);
+    }
+    var second = try piped_child(program, "orch-out", false);
+    defer {
+        _ = process.Child.close(move second);
+    }
+    var first_out = try output_pipe(&mut first, false);
+    defer {
+        _ = process.ChildReader.close(move first_out);
+    }
+    var first_err = try output_pipe(&mut first, true);
+    defer {
+        _ = process.ChildReader.close(move first_err);
+    }
+    var second_out = try output_pipe(&mut second, false);
+    defer {
+        _ = process.ChildReader.close(move second_out);
+    }
+    var second_err = try output_pipe(&mut second, true);
+    defer {
+        _ = process.ChildReader.close(move second_err);
+    }
+    if try poll_state(&mut first_out) != process.PipePoll.Idle || !try poll_byte(&mut first_err, b'B') || try poll_state(&mut second_err) != process.PipePoll.Idle || !try poll_byte(&mut second_out, b'A') {
+        return Result.Ok(false);
+    }
+    match first.kill_group() {
+        Result.Ok => { return Result.Ok(false); }
+        Result.Err(error) => {
+            match error.kind {
+                process.ErrorKind.InvalidArgument => {
+                }
+                _ => { return Result.Ok(false); }
+            }
+        }
+    }
+    if try first.wait() != process.ExitStatus.Exited(0) || try second.wait() != process.ExitStatus.Exited(0) {
+        return Result.Ok(false);
+    }
+    return Result.Ok(
+        try poll_byte(&mut second_out, b'Z') && try await_eof(&mut first_out) && try await_eof(&mut first_err) && try await_eof(&mut second_out) && try await_eof(&mut second_err),
+    );
+}
+
+fn group_termination(
+    program: Text,
+    mode: Text,
+    leader_exits: bool,
+) -> Result<bool, process.ProcessError> {
+    var child = try piped_child(program, mode, true);
+    defer {
+        _ = process.Child.close(move child);
+    }
+    const input = try input_pipe(&mut child);
+    defer {
+        _ = process.ChildWriter.close(move input);
+    }
+    var output = try output_pipe(&mut child, false);
+    defer {
+        _ = process.ChildReader.close(move output);
+    }
+    if !try poll_byte(&mut output, STARTED) {
+        _ = std.console.eprintln("group leaf did not send its ready byte");
+        _ = std.console.eprintln(mode);
+        return Result.Ok(false);
+    }
+    if leader_exits && try child.wait() != process.ExitStatus.Exited(0) {
+        _ = std.console.eprintln("group leader did not exit successfully");
+        return Result.Ok(false);
+    }
+    if try poll_state(&mut output) != process.PipePoll.Idle {
+        _ = std.console.eprintln("group leaf did not keep its pipe open");
+        return Result.Ok(false);
+    }
+    try child.kill_group();
+    if !try await_eof(&mut output) {
+        _ = std.console.eprintln("group leaf kept its pipe open after termination");
+        return Result.Ok(false);
+    }
+    const status = try child.wait();
+    if leader_exits {
+        return Result.Ok(status == process.ExitStatus.Exited(0));
+    }
+    return Result.Ok(status != process.ExitStatus.Exited(0));
+}
+
+fn run_orchestration(program: Text, exercise: bool) -> Result<bool, process.ProcessError> {
+    if exercise {
+        if std.console.is_tty(std.console.Stream.Stdout) || std.console.is_tty(std.console.Stream.Stderr) {
+            _ = std.console.eprintln("expected redirected output");
+            return Result.Ok(false);
+        }
+        if !try child_environment(program) {
+            _ = std.console.eprintln("child environment regression");
+            return Result.Ok(false);
+        }
+    }
+    if !try poll_children(program) {
+        _ = std.console.eprintln("child pipe polling regression");
+        return Result.Ok(false);
+    }
+    if !try group_termination(program, "orch-group", false) || !try group_termination(program, "orch-group-exit", true) {
+        _ = std.console.eprintln("child group regression");
+        return Result.Ok(false);
+    }
+    return Result.Ok(true);
+}

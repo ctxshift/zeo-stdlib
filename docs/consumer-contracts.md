@@ -133,6 +133,15 @@ status through their `main() -> i32` return value.
 `std.mem.slice_mut_from_array` to supply stack storage. Returned text borrows
 the slice, so use it before borrowing the slice for another call.
 
+Use `environment_count()` and `environment_entry(index, buffer)` or
+`environment_entry_slice(index, &mut slice)` to read inherited `key=value`
+entries, including empty values. An index at or beyond the end returns
+`None`. Entries follow host order, which can vary. Each call observes the
+current environment. If native code also edits the parent environment,
+synchronize those edits with enumeration and subprocess spawning. Windows
+excludes its internal per-drive directory records from enumeration. On WASI
+only variables exposed by the host are visible.
+
 The standalone `probe_process` target accepts one Unicode argument and an
 environment value of `ZSTD_PROCESS_TEST=value Ω`; it returns status 37 when
 all process input checks pass. The probe is built and invoked separately
@@ -140,21 +149,62 @@ because `zeo test` treats a nonzero exit status as failure.
 
 ## Subprocesses
 
-`std.process.Command` owns copied arguments and an optional working directory.
-It inherits the parent's environment. A command can spawn several children,
-and each spawn takes an explicit `ChildStdio` choice for stdin, stdout, and
-stderr. `Stdio.Piped` creates an endpoint that the caller can take once.
-`ChildReader` and `ChildWriter` own those endpoints independently of the child.
+`std.process.Command` owns copied arguments, environment edits, and an optional
+working directory. Each spawn inherits the current parent environment by
+default. Use `command.env(name, value)` to set or replace a value,
+`command.env_remove(name)` to suppress a key, or `command.env_clear()` to discard
+inheritance and any previous edits. Later edits win and apply to all future
+spawns from the command. An empty value sets an empty variable. Names must be
+nonempty and cannot contain `=` or a zero byte. Values cannot contain a zero
+byte. Key matching is case-insensitive on Windows and case-sensitive on Unix.
+The parent environment is unchanged. Use an absolute executable path when
+supplying a different child `PATH` for portable executable selection.
+On Windows, an explicit relative executable path is resolved from the child
+working directory, including drive-relative paths on the same drive. A rooted
+path without a drive uses the child directory's drive or UNC share. These rules
+also apply to verbatim working directories. A bare name can also be resolved
+through the command's effective `PATH`, with relative entries interpreted
+from the child directory. Windows may require a short alias to launch with a
+working directory beyond its process creation length limit. If a verbatim
+working directory would change during Windows path normalization, spawning
+returns `Unsupported`. This includes names with a trailing dot or space in
+the final component.
 
-`try_wait` polls for exit without blocking. `wait` reaps the child and closes
-its untaken stdin first. Drain piped output while a child can still write to
-it, and close any taken stdin when the child expects EOF. `kill` requests
-termination. `Child.close` closes untaken pipes and waits for the child.
-The exit result distinguishes a normal code from a signal. On WASI, creating
-a command returns `Unsupported`.
+A command can spawn several children. Each spawn takes a `ChildStdio` choice
+for stdin, stdout, and stderr. `Stdio.Piped` creates an endpoint that the caller
+can take once. `ChildReader` and `ChildWriter` own those endpoints independently
+of the child. Use `ChildReader.try_read_some` to scan stdout and stderr across
+children. With a nonempty buffer it returns `PipePoll.Idle` when no bytes are
+ready, `PipePoll.Data(count)` for bytes copied, or `PipePoll.Eof` once the writers
+have closed and buffered bytes are drained. The existing `read_some` blocks
+while the pipe is idle. `try_read_some` returns `InvalidArgument` for an empty
+buffer.
 
-`zeo run tests/subprocess-consumer/package.toml --target host --locked`
-exercises real child processes. Target `wasi` checks the unsupported result.
+`try_wait` polls for exit without blocking. `wait` waits for the child and closes
+its untaken stdin first. Drain piped output while the child can still write,
+and close any taken stdin when the child expects EOF. `Child.close` closes
+untaken pipes and waits for the child. Exit status distinguishes a normal
+exit code from a signal.
+
+Call `command.process_group(true)` before spawning to start a Unix process
+group or Windows job. `child.kill()` targets the direct child.
+`child.kill_group()` requests forced termination of every remaining group
+member, including descendants, even after the leader has exited. A caller can
+then wait for the leader and drain the pipes to EOF. A Unix process that leaves
+the group is outside this guarantee. Unix retains the leader's process ID
+until `Child.close` so group termination remains safe after `wait`.
+`kill_group()` on a child started without this option returns
+`InvalidArgument`. Closing the child releases the group handle. Use
+`kill_group()` before closing if remaining descendants must terminate.
+
+Subprocesses are supported on Windows, Linux, and macOS. On WASI,
+`Command.new` returns `Unsupported`. Run
+`python scripts/verify-subprocess.py --zeo PATH_TO_ZEO` to exercise real child
+processes. The consumer's `wasi` target checks the unsupported result.
+
+`std.console.is_tty(Stream.Stdout)` and `is_tty(Stream.Stderr)` test the
+selected output independently. Redirected files and pipes return false.
+On WASI, the answer reflects the host's terminal capability for that stream.
 
 ## Secure random bytes
 

@@ -58,6 +58,11 @@ check UTF-8 console output, process inputs, clocks, random bytes, a shipping
 build, and an environment test that fails at its Zeo source line without
 `--allow-env` and passes with the grant.
 
+`std.process.environment_count` and `environment_entry` enumerate only the
+variables the host exposes to the guest. `std.process.Command.new` returns
+`Unsupported`. `std.console.is_tty` checks for the selected stdout or stderr
+terminal capability and returns false when the host supplies only a stream.
+
 The synchronous filesystem backend uses the WASI SDK libc over host-preopened directories.
 Existing `std.file` ownership, partial reads and writes, seek, flush, close,
 bounded whole-file reads, metadata, listing, create/remove, and rename keep

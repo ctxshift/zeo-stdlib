@@ -17,6 +17,10 @@ extern C fn zstd_process_env(
     capacity: usize,
 ) -> NativeRead;
 
+extern C fn zstd_process_env_count() -> NativeRead;
+
+extern C fn zstd_process_env_entry(index: usize, target: RawPointer, capacity: usize) -> NativeRead;
+
 extern C fn zstd_process_cwd(target: RawPointer, capacity: usize) -> NativeRead;
 
 extern C fn zstd_process_exe(target: RawPointer, capacity: usize) -> NativeRead;
@@ -38,6 +42,8 @@ const READ_ABSENT: i32 = 1;
 const READ_SHORT_BUFFER: i32 = 2;
 
 const READ_FAILURE: i32 = 3;
+
+const READ_INVALID_TEXT: i32 = 4;
 
 pub struct ProcessError {
     pub kind: ErrorKind,
@@ -70,6 +76,9 @@ fn decode<'a>(result: NativeRead, target: Slice<'a>) -> Result<Option<Text<'a>>,
             native_code: 0,
             required: result.count,
         });
+    }
+    if result.code == READ_INVALID_TEXT {
+        return Result.Err(ProcessError { kind: ErrorKind.InvalidText, native_code: 0, required: 0 });
     }
     if result.code != READ_OK {
         return Result.Err(ProcessError {
@@ -123,6 +132,45 @@ fn environment_name<'a>(name: Text<'a>) -> Result<Slice<'a>, ProcessError> {
         index = index + 1;
     }
     return Result.Ok(source);
+}
+
+pub fn environment_count() -> Result<usize, ProcessError> {
+    var result: NativeRead;
+    unsafe {
+        result = zstd_process_env_count();
+    }
+    if result.code != READ_OK {
+        return Result.Err(ProcessError {
+            kind: ErrorKind.Native,
+            native_code: result.native_code,
+            required: 0,
+        });
+    }
+    return Result.Ok(result.count);
+}
+
+pub fn environment_entry<'a>(
+    index: usize,
+    target: &'a mut Buffer,
+) -> Result<Option<Text<'a>>, ProcessError> {
+    const capacity = std.mem.len(std.mem.slice(&*target));
+    var result: NativeRead;
+    unsafe {
+        result = zstd_process_env_entry(index, std.mem.raw(&mut *target), capacity);
+    }
+    return decode(result, std.mem.slice(&*target));
+}
+
+pub fn environment_entry_slice<'a>(
+    index: usize,
+    target: &'a mut SliceMut,
+) -> Result<Option<Text<'a>>, ProcessError> {
+    const capacity = std.mem.len(*target);
+    var result: NativeRead;
+    unsafe {
+        result = zstd_process_env_entry(index, std.mem.raw_slice_mut(&*target), capacity);
+    }
+    return decode(result, std.mem.slice_as_const(&*target));
 }
 
 pub fn environment<'a>(name: Text, target: &'a mut Buffer) -> Result<Option<Text<'a>>, ProcessError> {

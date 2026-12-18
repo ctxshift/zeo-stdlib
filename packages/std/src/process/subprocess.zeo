@@ -2,6 +2,12 @@ use std;
 
 const SUBPROCESS_UNSUPPORTED: i32 = 1;
 
+const SUBPROCESS_INVALID_ARGUMENT: i32 = 2;
+
+const PIPE_IDLE: i32 = 0;
+
+const PIPE_EOF: i32 = 2;
+
 const STDIN: i32 = 0;
 
 const STDOUT: i32 = 1;
@@ -25,11 +31,30 @@ repr(C) struct NativeProcessTransfer {
     pub code: i32,
 }
 
+repr(C) struct NativePipePoll {
+    pub count: usize,
+    pub state: i32,
+    pub code: i32,
+}
+
 extern C fn zstd_command_new(text: RawPointer, length: usize) -> NativeProcessOwner;
 
 extern C fn zstd_command_arg(command: RawPointer, text: RawPointer, length: usize) -> i32;
 
 extern C fn zstd_command_cwd(command: RawPointer, text: RawPointer, length: usize) -> i32;
+
+extern C fn zstd_command_env(
+    command: RawPointer,
+    key: RawPointer,
+    key_length: usize,
+    value: RawPointer,
+    value_length: usize,
+    remove: i32,
+) -> i32;
+
+extern C fn zstd_command_env_clear(command: RawPointer) -> i32;
+
+extern C fn zstd_command_process_group(command: RawPointer, enabled: i32) -> i32;
 
 extern C fn zstd_command_close(command: RawPointer) -> void;
 
@@ -52,11 +77,15 @@ extern C fn zstd_child_close(child: RawPointer) -> NativeProcessStatus;
 
 extern C fn zstd_child_kill(child: RawPointer) -> i32;
 
+extern C fn zstd_child_kill_group(child: RawPointer) -> i32;
+
 extern C fn zstd_child_take_pipe(child: RawPointer, stream: i32) -> i32;
 
 extern C fn zstd_child_close_pipe(fd: i32) -> i32;
 
 extern C fn zstd_child_read(fd: i32, target: RawPointer, length: usize) -> NativeProcessTransfer;
+
+extern C fn zstd_child_try_read(fd: i32, target: RawPointer, length: usize) -> NativePipePoll;
 
 extern C fn zstd_child_write(fd: i32, source: RawPointer, length: usize) -> NativeProcessTransfer;
 
@@ -95,12 +124,21 @@ pub struct PipeRead {
     pub eof: bool,
 }
 
+pub derive(Eq) enum PipePoll {
+    Idle,
+    Data(usize),
+    Eof,
+}
+
 fn subprocess_status(code: i32) -> Result<void, ProcessError> {
     if code == 0 {
         return Result.Ok();
     }
     if code == SUBPROCESS_UNSUPPORTED {
         return Result.Err(ProcessError { kind: ErrorKind.Unsupported, native_code: 0, required: 0 });
+    }
+    if code == SUBPROCESS_INVALID_ARGUMENT {
+        return Result.Err(invalid_argument());
     }
     return Result.Err(ProcessError { kind: ErrorKind.Native, native_code: code, required: 0 });
 }
@@ -114,6 +152,14 @@ fn argument_bytes(value: Text) -> Result<Slice, ProcessError> {
     return match std.bytes.find_byte(source, 0) {
         Option.Some(_) => Result.Err(invalid_argument()),
         Option.None => Result.Ok(source),
+    };
+}
+
+fn child_environment_key(name: Text) -> Result<Slice, ProcessError> {
+    const key = try environment_name(name);
+    return match std.bytes.find_byte(key, b'=') {
+        Option.Some(_) => Result.Err(ProcessError { kind: ErrorKind.InvalidName, native_code: 0, required: 0 }),
+        Option.None => Result.Ok(key),
     };
 }
 
@@ -171,6 +217,55 @@ impl Command {
         }
         unsafe {
             return subprocess_status(zstd_command_cwd((*self).native, std.mem.raw_slice(source), std.mem.len(source)));
+        }
+    }
+
+    pub fn env(self: &mut Self, name: Text, value: Text) -> Result<void,
+    ProcessError> {
+        const key = try child_environment_key(name);
+        const bytes = try argument_bytes(value);
+        unsafe {
+            return subprocess_status(zstd_command_env(
+                (*self).native,
+                std.mem.raw_slice(key),
+                std.mem.len(key),
+                std.mem.raw_slice(bytes),
+                std.mem.len(bytes),
+                0,
+            ));
+        }
+    }
+
+    pub fn env_remove(self: &mut Self, name: Text) -> Result<void,
+    ProcessError> {
+        const key = try child_environment_key(name);
+        unsafe {
+            return subprocess_status(zstd_command_env(
+                (*self).native,
+                std.mem.raw_slice(key),
+                std.mem.len(key),
+                std.mem.raw_slice(key),
+                0,
+                1,
+            ));
+        }
+    }
+
+    pub fn env_clear(self: &mut Self) -> Result<void,
+    ProcessError> {
+        unsafe {
+            return subprocess_status(zstd_command_env_clear((*self).native));
+        }
+    }
+
+    pub fn process_group(self: &mut Self, enabled: bool) -> Result<void,
+    ProcessError> {
+        var flag: i32 = 0;
+        if enabled {
+            flag = 1;
+        }
+        unsafe {
+            return subprocess_status(zstd_command_process_group((*self).native, flag));
         }
     }
 
@@ -243,6 +338,13 @@ impl Child {
         }
     }
 
+    pub fn kill_group(self: &mut Self) -> Result<void,
+    ProcessError> {
+        unsafe {
+            return subprocess_status(zstd_child_kill_group((*self).native));
+        }
+    }
+
     pub fn take_stdin(self: &mut Self) -> Option<ChildWriter> {
         var fd: i32;
         unsafe {
@@ -286,6 +388,26 @@ fn take_reader(child: &mut Child, stream: i32) -> Option<ChildReader> {
 }
 
 impl ChildReader {
+    pub fn try_read_some(self: &mut Self, target: SliceMut) -> Result<PipePoll,
+    ProcessError> {
+        const length = std.mem.len(target);
+        if length == 0 {
+            return Result.Err(invalid_argument());
+        }
+        var result: NativePipePoll;
+        unsafe {
+            result = zstd_child_try_read((*self).descriptor, std.mem.raw_slice_mut(&target), length);
+        }
+        try subprocess_status(result.code);
+        if result.state == PIPE_IDLE {
+            return Result.Ok(PipePoll.Idle);
+        }
+        if result.state == PIPE_EOF {
+            return Result.Ok(PipePoll.Eof);
+        }
+        return Result.Ok(PipePoll.Data(result.count));
+    }
+
     pub fn read_some(self: &mut Self, target: SliceMut) -> Result<PipeRead,
     ProcessError> {
         const length = std.mem.len(target);

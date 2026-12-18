@@ -1,0 +1,194 @@
+use std;
+use std.process;
+
+const LOOKUP_ARGUMENT: Text = "space \"quote\" trailing\\";
+
+enum LookupEnvironment {
+    Inherit,
+    Edit,
+    ReplacePath,
+    RemovePath,
+}
+
+fn lookup_child() -> Result<i32, process.ProcessError> {
+    const cwd_marker = match std.file.open("lookup-cwd.txt", std.file.Mode.Read) {
+        Result.Ok(file) => move file,
+        Result.Err(_) => { return Result.Ok(54); }
+    };
+    _ = std.file.close(move cwd_marker);
+    var args: [u8; 256] = [0; 256];
+    var target = std.mem.slice_mut_from_array(&mut args);
+    const expected = match try process.argument_slice(2, &mut target) {
+        Option.Some(value) => value,
+        Option.None => { return Result.Ok(41); }
+    };
+    var path: [u8; 4096] = [0; 4096];
+    var destination = std.mem.slice_mut_from_array(&mut path);
+    const actual = try process.current_exe_slice(&mut destination);
+    if !std.bytes.ends_with(std.text.bytes(actual), std.text.bytes(expected)) {
+        return Result.Ok(42);
+    }
+    match try process.argument_slice(3, &mut target) {
+        Option.Some(value) => {
+            if !std.text.equals(value, LOOKUP_ARGUMENT) {
+                return Result.Ok(43);
+            }
+        }
+        Option.None => { return Result.Ok(43); }
+    }
+    match try process.argument_slice(4, &mut target) {
+        Option.Some(value) => {
+            if std.text.len(value) != 0 {
+                return Result.Ok(44);
+            }
+        }
+        Option.None => { return Result.Ok(44); }
+    }
+    var argv_zero: [u8; 4096] = [0; 4096];
+    var expected_argv_zero: [u8; 4096] = [0; 4096];
+    var original = std.mem.slice_mut_from_array(&mut argv_zero);
+    var requested = std.mem.slice_mut_from_array(&mut expected_argv_zero);
+    const original_program = match try process.argument_slice(0, &mut original) {
+        Option.Some(value) => value,
+        Option.None => { return Result.Ok(53); }
+    };
+    const requested_program = match try process.argument_slice(5, &mut requested) {
+        Option.Some(value) => value,
+        Option.None => { return Result.Ok(53); }
+    };
+    if !std.text.equals(original_program, requested_program) {
+        return Result.Ok(53);
+    }
+    return Result.Ok(37);
+}
+
+fn lookup(
+    program: Text,
+    suffix: Text,
+    environment: LookupEnvironment,
+    grouped: bool,
+) -> Result<bool, process.ProcessError> {
+    return lookup_in_directory(program, suffix, environment, grouped, "child", false);
+}
+
+fn lookup_in_directory(
+    program: Text,
+    suffix: Text,
+    environment: LookupEnvironment,
+    grouped: bool,
+    cwd: Text,
+    allow_unsupported: bool,
+) -> Result<bool, process.ProcessError> {
+    var command = try process.Command.new(program);
+    defer process.Command.close(move command);
+    try command.working_directory(cwd);
+    match environment {
+        LookupEnvironment.Inherit => {
+        }
+        LookupEnvironment.Edit => { try command.env("ZSTD_ORCH_LOOKUP", "edited"); }
+        LookupEnvironment.ReplacePath => { try command.env("Path", "alternate"); }
+        LookupEnvironment.RemovePath => { try command.env_remove("PATH"); }
+    }
+    if grouped {
+        try command.process_group(true);
+    }
+    try command.arg("lookup-child");
+    try command.arg(suffix);
+    try command.arg(LOOKUP_ARGUMENT);
+    try command.arg("");
+    try command.arg(program);
+    const spawned = command.spawn(process.ChildStdio {
+        stdin: process.Stdio.Null,
+        stdout: process.Stdio.Null,
+        stderr: process.Stdio.Inherit,
+    });
+    const expect_image = std.text.len(suffix) != 0;
+    if !expect_image || allow_unsupported {
+        return match move spawned {
+            Result.Ok(child) => {
+                const status = try process.Child.close(move child);
+                Result.Ok(expect_image && status == process.ExitStatus.Exited(37))
+            }
+            Result.Err(error) => {
+                if allow_unsupported {
+                    return match error.kind {
+                        process.ErrorKind.Unsupported => Result.Ok(true),
+                        _ => Result.Err(error),
+                    };
+                }
+                Result.Ok(error.native_code == -4058)
+            }
+        };
+    }
+    const child = try move spawned;
+    return Result.Ok(try process.Child.close(move child) == process.ExitStatus.Exited(37));
+}
+
+fn lookup_mode(mode: Text) -> Result<i32, process.ProcessError> {
+    if std.text.equals(mode, "lookup-child") {
+        return lookup_child();
+    }
+    if std.text.equals(mode, "lookup-path") {
+        if !try lookup(
+            "path-only",
+            "\\child\\alternate\\path-only.exe",
+            LookupEnvironment.ReplacePath,
+            true,
+        ) {
+            return Result.Ok(45);
+        }
+        if !try lookup("path-only", "", LookupEnvironment.RemovePath, false) {
+            return Result.Ok(46);
+        }
+        return Result.Ok(0);
+    }
+    const grouped = std.text.equals(mode, "lookup-group");
+    const environment = if std.text.equals(mode, "lookup-edit") {
+        LookupEnvironment.Edit
+    } else {
+        LookupEnvironment.Inherit
+    };
+    var program_bytes: [u8; 4096] = [0; 4096];
+    var program_target = std.mem.slice_mut_from_array(&mut program_bytes);
+    match try process.argument_slice(2, &mut program_target) {
+        Option.Some(program) => {
+            var suffix_bytes: [u8; 256] = [0; 256];
+            var suffix_target = std.mem.slice_mut_from_array(&mut suffix_bytes);
+            const suffix = match try process.argument_slice(3, &mut suffix_target) {
+                Option.Some(value) => value,
+                Option.None => { return Result.Ok(51); }
+            };
+            var cwd_bytes: [u8; 4096] = [0; 4096];
+            var cwd_target = std.mem.slice_mut_from_array(&mut cwd_bytes);
+            const cwd = match try process.argument_slice(4, &mut cwd_target) {
+                Option.Some(value) => value,
+                Option.None => "child",
+            };
+            var expectation_bytes: [u8; 32] = [0; 32];
+            var expectation_target = std.mem.slice_mut_from_array(&mut expectation_bytes);
+            const allow_unsupported = match try process.argument_slice(5, &mut expectation_target) {
+                Option.Some(value) => std.text.equals(value, "unsupported-cwd"),
+                Option.None => false,
+            };
+            if !try lookup_in_directory(program, suffix, environment, grouped, cwd, allow_unsupported) {
+                return Result.Ok(52);
+            }
+            return Result.Ok(0);
+        }
+        Option.None => {
+        }
+    }
+    if !try lookup(".\\controlled.exe", "\\child\\controlled.exe", environment, grouped) {
+        return Result.Ok(47);
+    }
+    if !try lookup("controlled", "\\child\\controlled.exe", environment, grouped) {
+        return Result.Ok(48);
+    }
+    if !try lookup("path-only", "\\child\\path; with space\\path-only.exe", environment, grouped) {
+        return Result.Ok(49);
+    }
+    if !try lookup(".\\path-only.exe", "", environment, grouped) || !try lookup(".\\parent-only.exe", "", environment, grouped) || !try lookup("parent-only", "", environment, grouped) {
+        return Result.Ok(50);
+    }
+    return Result.Ok(0);
+}

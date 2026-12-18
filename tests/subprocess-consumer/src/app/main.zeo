@@ -200,8 +200,17 @@ fn invalid_program() -> Result<bool, process.ProcessError> {
 fn run_host() -> Result<i32, process.ProcessError> {
     var bytes: [u8; 32] = [0; 32];
     var target = std.mem.slice_mut_from_array(&mut bytes);
+    var exercise = false;
     match try process.argument_slice(1, &mut target) {
-        Option.Some(mode) => { return Result.Ok(child_mode(mode)); }
+        Option.Some(mode) => {
+            if !std.text.equals(mode, "exercise") {
+                return match try orchestration_child_mode(mode) {
+                    Option.Some(code) => Result.Ok(code),
+                    Option.None => Result.Ok(child_mode(mode)),
+                };
+            }
+            exercise = true;
+        }
         Option.None => {
         }
     }
@@ -222,6 +231,9 @@ fn run_host() -> Result<i32, process.ProcessError> {
     }
     if !try invalid_program() {
         return Result.Ok(6);
+    }
+    if !try run_orchestration(program, exercise) {
+        return Result.Ok(8);
     }
     return Result.Ok(0);
 }

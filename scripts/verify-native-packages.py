@@ -35,10 +35,9 @@ def main() -> None:
     ):
         run(zeo, "test", manifest, "--profile", "iteration", "--locked")
     for test in ("verify-testing.py", "verify-freestanding-core.py", "verify-reactor-events.py",
-                 "verify-process.py"):
+                 "verify-process.py", "verify-subprocess.py"):
         run(sys.executable, f"scripts/{test}", "--zeo", zeo)
     run(sys.executable, "scripts/verify-console-input.py", "--zeo", zeo, "--target", "host")
-    run(zeo, "run", "tests/subprocess-consumer/package.toml", "--target", "host", "--locked")
     run(zeo, "run", "tests/http-native-consumer/package.toml", "--profile", "iteration", "--locked")
     run(
         sys.executable, "tests/http-fixture/serve.py",
@@ -58,6 +57,7 @@ def main() -> None:
         run(zeo, "setup", "wasm")
         run(zeo, "doctor", "wasm")
         run(zeo, "test", "tests/wasi-core-consumer/package.toml", "--target", "app", "--locked")
+        run(zeo, "run", "tests/subprocess-consumer/package.toml", "--target", "wasi", "--locked")
         run(sys.executable, "scripts/verify-wasi-std.py", "--zeo", zeo, timeout=900)
 
 
